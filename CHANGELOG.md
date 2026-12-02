@@ -1,9 +1,10 @@
 # Changelog
 
-## Em revisão — Sprint 1
+## Aprovada em 2026-12-02 — Sprint 1
 
 - Incorporação do ciclo de desenvolvimento, evidências e aprovação à governança.
 - Descoberta do PNCP com matriz de fontes, contrato OpenAPI, leituras pontuais e lacunas operacionais.
+- Nova rodada de validação pública com controles de paginação, CNPJ, atualização, resposta vazia e detalhe, além de diagnóstico do acesso HTTP.
 
 ## Em revisão — Sprint 0
 

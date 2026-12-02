@@ -64,3 +64,26 @@ A revisão independente conferiu fontes e o diff documental, sem achados altos o
 Os critérios S1-CA-01, S1-CA-02 e S1-CA-04 têm evidência para revisão. S1-CA-03 está PARTIAL. Não houve resposta HTTP 200 ou 204 nas listagens de dados. A causa dos timeouts, 403 e 502 permanece indeterminada.
 
 **Status** — BLOCKED na validação positiva de S1-03. A retomada deve validar paginação, filtros e incrementais em execução que obtenha resposta útil. Revisão do Product Owner pendente. A sprint preservou o índice e o commit base, sem push ou merge.
+
+## 2026-12-02 — Sprint 1 — Retomada da S1-03
+
+O Product Owner autorizou a retomada. A inspeção encontrou `main` limpa em `efb7f25` e `origin/codex/01-pncp-discovery` em `8b308b7`. O comando `git switch -c codex/01-pncp-discovery --track origin/codex/01-pncp-discovery` falhou inicialmente com código 1 por falta de permissão para gravar `.git/index.lock`. A execução autorizada fora do sandbox retornou 0 e criou a branch dedicada.
+
+### Execução e evidências
+
+- O catálogo oficial e os manuais confirmaram as versões documentadas de Consultas (v1.0) e Integração (v2.6). A listagem pública forneceu o controle de publicação. O OpenAPI direto voltou a atingir o timeout. Sua versão permanece referenciada pela leitura bem-sucedida de 2026-12-01.
+- O primeiro GET local com `curl.exe` retornou código 6 por falha de DNS no sandbox. Fora dele, os GETs com `curl.exe` e `Invoke-WebRequest` foram executados com prazo finito e TLS normal, usando somente amostras públicas. Os scripts registraram os resultados por caso e saíram com código 0.
+- Em 17 GETs de dados houve sete HTTP 200, um 204, um 502 e oito timeouts. O filtro por CNPJ recuperou a contratação de controle e o detalhe confirmou seu identificador. Com os mesmos filtros no Maranhão, as páginas 1 e 2 retornaram dez identificadores cada, sem interseção. A atualização de contratações retornou dados e a janela de controle retornou 204 sem corpo. [Parâmetros, códigos e tempos](../docs/integrations/PNCP_VALIDATION.md#retomada-em-2026-12-02).
+- Foram atualizados a descoberta, a validação, o roteiro da Sprint 1, o estado atual, o changelog e este registro. Dados retornados ficaram em memória e a evidência preserva apenas projeções. Testes de aplicação, downloads e GETs de dados da base de Integração ficaram **NOT_EXECUTED**.
+
+### Verificação e revisão
+
+- **PASS** — `git diff --check` e `git diff --cached --exit-code`, código 0. O índice permaneceu sem alterações.
+- **PASS** — Verificação local com `node -`, código 0. Conferidos UTF-8 sem BOM, finais LF, padrões selecionados de credenciais, 23 links locais incluindo três âncoras, 17 casos de dados, três diagnósticos, quatro critérios e quatro tarefas. A primeira execução do verificador falhou na asserção de texto acentuado por causa da codificação de entrada do console. A asserção corrigida com escapes Unicode passou.
+- A revisão independente recalculou os resultados e encontrou uma ambiguidade de baixa gravidade. A interpretação de 2026-12-01 foi datada para distinguir as lacunas daquela rodada das observações de 2026-12-02. A revisão não encontrou problemas de gravidade alta ou crítica.
+
+**Status** — READY_FOR_REVIEW. S1-CA-03 tem resultado positivo nas amostras. Ordenação em produção, limites, cobertura temporal e recursos adicionais seguem pendentes. O trabalho ficou no diff local, com aceite da Sprint 1 pendente.
+
+### Aceite e autorização de avanço
+
+Em 2026-12-02, após receber o relatório de revisão, o Product Owner respondeu “Pode commitar e fazer o push e seguir para a próxima fase.” A Sprint 1 passou a **APPROVED**. A autorização abrange o commit e o push de encerramento na branch da Sprint 1 e o início da Sprint 2.

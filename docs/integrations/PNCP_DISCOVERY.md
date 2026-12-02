@@ -15,6 +15,8 @@ Verificação em **2026-12-01** na Sprint 1. **VERIFIED** identifica evidência 
 
 A [interface Swagger](https://pncp.gov.br/api/consulta/swagger-ui/index.html) apresentou timeout. F2 não declara esquema de autenticação global ou nas rotas mapeadas. A API de Integração descreve acesso JWT. A presença de `401` no OpenAPI de Consultas indica resposta possível e não estabelece por si só exigência de credencial.
 
+Em 2026-12-02, o catálogo F4 continuava indicando o Manual de Consultas v1.0 e o Manual de Integração v2.6. O GET direto de F2 atingiu o timeout na nova rodada. A matriz abaixo usa a leitura do OpenAPI obtida em 2026-12-01. Os resultados operacionais por rodada estão no [registro de validação](PNCP_VALIDATION.md).
+
 ## Operações na API de Consultas
 
 Rotas relativas a `/api/consulta`. Entradas de listagem ficam na query. Datas usam `AAAAMMDD` conforme F1. O intervalo indicado é o tamanho de página documentado em F2.
@@ -54,7 +56,8 @@ As rotas abaixo são relativas a `/api/pncp` em F3. São **VERIFIED** como docum
 - F1 menciona cabeçalho para as entradas de §6.3. Exemplos e F2 as colocam na query. F1 admite página de até 500 em publicação e propostas. F2 declara 10–50 nessas rotas e no incremental de contratações. P07 confirmou a rejeição do tamanho 2 em publicação. Usar provisoriamente a faixa mais restrita.
 - F1 §6.4 diverge internamente sobre modalidade em propostas abertas. F2 marca modalidade como opcional. Confirmação operacional PENDING.
 - F1 §6.6 e F3 §13.10 documentam `numeroControlePNCPCompra`. F2 declara `numeroControlePncpCompra` no schema de contrato. Registrar a diferença por contrato de integração e verificar a grafia em resposta real antes de definir o adaptador.
-- Quota de tráfego, ordenação estável, precisão dos timestamps, presença dos campos na prática, janelas máximas e periodicidade de atualização permanecem PENDING.
+- Quota de tráfego, ordenação estável, precisão dos timestamps, presença de campos fora das amostras, janelas máximas e periodicidade de atualização permanecem PENDING.
+- A rodada de 2026-12-02 confirmou, nas amostras, filtro por CNPJ, detalhe, duas páginas sob os mesmos filtros, retorno da atualização de contratações e HTTP 204 sem corpo. A página 2 nacional e o incremental por UF ficaram sem resposta HTTP. A cobertura operacional está delimitada nos [resultados de S1-CA-03](PNCP_VALIDATION.md#resultado-do-aceite-s1-ca-03).
 - O PNCP registra [manutenções programadas](https://www.gov.br/pncp/pt-br/central-de-conteudo/comunicados/2026/no-10-26-manutencao-preventiva-na-api-de-consulta-do-pncp-no-ambiente-de-producao-entre-os-dias-23-e-26-10-26). O [Comunicado 11/26](https://www.gov.br/pncp/pt-br/central-de-conteudo/comunicados/2026/no-11-26-atualizacao-tecnica-plataformas-adaptem-as-urls-usadas-para-acessar-as-apis-do-pncp) prevê alteração no tratamento de barras finais em produção em 17/12/2026. Usar as rotas documentadas sem barra final e reconfirmar após a mudança.
 
 ## Implicações propostas
