@@ -1,0 +1,20 @@
+# Questões abertas
+
+Todos os itens estão **PENDING**.
+
+| Questão | Impacto no planejamento |
+| --- | --- |
+| Quantos municípios e CNPJs compõem a carteira inicial? | Capacidade de coleta e escopo de acesso |
+| Qual volume de contratações e documentos é esperado, inclusive picos? | Dimensionamento e testes de carga |
+| Qual infraestrutura está disponível? | Ambientes, capacidade e recuperação |
+| Qual provedor de IA poderá ser usado e em quais condições de tratamento? | Integração, privacidade e qualidade |
+| Qual orçamento de processamento por mês e por carteira? | Limites, priorização e alarmes |
+| Quais prazos e regras de retenção se aplicam a cada classe? | Expurgo, backups e evidências |
+| Qual provedor de identidade e quais políticas de autenticação? | Sessões, MFA e provisionamento |
+| Quais canais de notificação estreiam e quem autoriza destinatários? | Provedores e fluxo de envio |
+| Qual política de aprovação e segregação? Um analista pode aprovar sua própria análise? | Controle de revisão |
+| Quem valida normas, vigência, aplicabilidade e exceções? | Governança de regras jurídicas |
+| Quais metas de serviço e recuperação são esperadas? | Critérios de carga, infraestrutura e disponibilidade |
+| Qual identidade visual deve orientar o painel e os relatórios? | Projeto de interface |
+| Quais fontes complementares podem ser usadas e com qual cobertura? | Estratégia de integração |
+| Quem recebe relatos de segurança e solicitações relacionadas a dados pessoais? | Resposta a incidentes e atendimento |

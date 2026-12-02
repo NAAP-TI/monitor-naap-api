@@ -1,0 +1,23 @@
+# Matriz preliminar de acesso
+
+Matriz **PROPOSED**. Negação por padrão. A concessão depende de identidade ativa, papel, permissão de ação e escopo. Acesso a município exige atribuição explícita inclusive para papéis administrativos quando a ação alcança recursos municipais.
+
+**E** indica permissão condicionada ao escopo explícito de cliente e, quando aplicável, de município. **—** indica negação. A administração pode criar cadastros no cliente atribuído. A concessão de acesso aos recursos do novo município segue ação separada e auditada.
+
+| Ação | Administrador | Supervisor | Analista | Revisor | Consulta |
+| --- | --- | --- | --- | --- | --- |
+| Gestão de usuários e atribuições | E | — | — | — | — |
+| Cadastro de municípios | E | E | — | — | — |
+| Cadastro de CNPJs | E | E | — | — | — |
+| Consulta de licitações | E | E | E | E | E |
+| Consulta de documentos | E | E | E | E | E |
+| Edição de análises | — | — | E | E | — |
+| Aprovação de notificações | — | E | — | E | — |
+| Envio de notificações | — | E | — | — | — |
+| Gestão de regras | E | E | — | — | — |
+| Consulta de auditoria | E | E | — | — | — |
+| Configurações operacionais | E | E | — | — | — |
+
+O envio humano autoriza a solicitação somente com aprovação válida. O worker usa identidade de serviço dedicada, com acesso apenas ao trabalho autorizado e revalidação de versão, escopo e destino. Alterações de papel, atribuição, decisão, versionamento e envio geram trilha auditável. A autorização também deve abranger downloads, exports, pesquisas e processos de fundo.
+
+**PENDING** — decidir se um analista pode aprovar a própria análise. A política inicial nega autoaprovação, inclusive por acúmulo de papéis, até decisão do Product Owner.
