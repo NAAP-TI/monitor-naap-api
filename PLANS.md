@@ -2,6 +2,8 @@
 
 A Sprint 0 prepara a fundação. As fases seguintes dependem de aceite da etapa anterior, pré-requisitos e autorização do Product Owner. Segurança, testes e documentação são transversais desde a primeira fase. A Sprint 13 verifica e reforça controles desenvolvidos ao longo do projeto.
 
+O Product Owner autorizou especificamente o início da Sprint 1 antes de registrar o aceite formal da Sprint 0. Consulte o [estado atual](harness/context/CURRENT_STATE.md) para decisões vigentes.
+
 | Sprint | Objetivo |
 | --- | --- |
 | 0 | [Fundação e governança](harness/build/phase-00-project-foundation.md) |

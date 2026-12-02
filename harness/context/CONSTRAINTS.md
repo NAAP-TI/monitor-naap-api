@@ -1,5 +1,7 @@
 # Restrições vigentes
 
-A Sprint 0 autoriza documentação, configurações estáticas e verificações locais não destrutivas. A fundação encerra antes da descoberta do PNCP. Código de aplicação, dependências, contêineres, bancos, migrações, integrações operacionais, notificações, pipelines executáveis e deploy exigem fase própria.
+A Sprint 0 entregou a fundação estática. A Sprint 1 recebeu autorização explícita para incorporação da governança, descoberta documental e consultas GET públicas pontuais do PNCP. O aceite formal da Sprint 0 continua pendente. Use apenas fontes oficiais e amostras públicas, sem dados da carteira, credenciais, arquivos baixados ou publicação no PNCP.
+
+Código de aplicação, dependências, contêineres, bancos, migrações, integrações operacionais, notificações, pipelines executáveis e deploy exigem fase própria. A autorização da Sprint 1 cobre sua execução. O aceite dessa entrega e a autorização de qualquer fase posterior são decisões separadas.
 
 Preserve trabalho preexistente. Alterações destrutivas, commits, publicação e merge dependem de autorização explícita. Mantenha código, dados, segredos e infraestrutura independentes do NAAP RADAR. Registre lacunas e evite transferir dados reais para serviços externos sem autorização.

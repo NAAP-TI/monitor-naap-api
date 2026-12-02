@@ -1,6 +1,6 @@
 # Sprint 1 — Descoberta e validação do PNCP
 
-**Status** — PROPOSED. Roteiro preliminar sujeito à autorização da fase.
+**Status** — BLOCKED na validação positiva em produção. Início, incorporação da governança e leituras públicas pontuais autorizados em 2026-12-01.
 
 ## Objetivo
 
@@ -16,7 +16,7 @@ Coletor, scheduler e consumo em produção.
 
 ## Pré-requisitos
 
-Aceite da Sprint 0 e autorização explícita da Sprint 1.
+Autorização explícita da Sprint 1 confirmada. O Product Owner autorizou o início separadamente do aceite formal da Sprint 0.
 
 ## Entregáveis
 
@@ -24,7 +24,21 @@ Matriz operação–evidência, limitações e lacunas.
 
 ## Critérios de aceite
 
-Operações e campos confirmados citam fonte, versão e data. Lacunas ficam registradas.
+| ID | Critério | Resultado e evidência |
+| --- | --- | --- |
+| S1-CA-01 | Fontes oficiais, versões e data registradas. Consulta pública, leitura por recurso e manutenção diferenciadas. | PASS — [Inventário de fontes e fronteiras](../../docs/integrations/PNCP_DISCOVERY.md). |
+| S1-CA-02 | Matriz documenta operações, métodos, entradas, schemas, paginação, autenticação, limites e divergências com evidências. | PASS documental — [Contrato e lacunas](../../docs/integrations/PNCP_DISCOVERY.md). |
+| S1-CA-03 | Consultas pontuais registram parâmetros, HTTP e resultado observado ou falha de conexão, com lacunas explícitas. A validação em produção exige resposta útil. | PARTIAL — 12 GETs, mínimo de página verificado em publicação e nenhuma resposta 200 ou 204 de dados. [Registro das consultas](../../docs/integrations/PNCP_VALIDATION.md). |
+| S1-CA-04 | Recomendações de coleta, identidade, segurança e retomada têm vínculo com evidências e hipóteses. Revisão e estado ficam registrados. | PASS — [Implicações propostas](../../docs/integrations/PNCP_DISCOVERY.md), [estado](../context/CURRENT_STATE.md) e [build log](../build-log.md). |
+
+## Tarefas
+
+| ID | Objetivo e escopo | Dependências | Arquivos | Aceite e testes | Risco | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| S1-01 | Inventariar manuais, portal e OpenAPI em leitura | Fontes oficiais | `docs/integrations/PNCP_DISCOVERY.md` | S1-CA-01, comparar versões, bases e escopo | Manual divergir do serviço | READY_FOR_REVIEW |
+| S1-02 | Mapear operações, parâmetros e dados relevantes | S1-01 | `docs/integrations/PNCP_DISCOVERY.md` | S1-CA-02, verificar parâmetros e campos nas fontes | Semântica incompleta | READY_FOR_REVIEW |
+| S1-03 | Validar amostras públicas pontuais | S1-02, autorizações | `docs/integrations/PNCP_VALIDATION.md` | S1-CA-03, GET de páginas pequenas e casos positivos e negativos | Timeout e dados externos não confiáveis | BLOCKED |
+| S1-04 | Revisar, documentar e preparar decisão do Product Owner | S1-01 a S1-03, incluindo resultados parciais | Harness e changelog | S1-CA-04, revisar diff, links e pendências | Escopo futuro inferido além da evidência | READY_FOR_REVIEW |
 
 ## Riscos
 

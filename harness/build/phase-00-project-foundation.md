@@ -24,7 +24,7 @@ Estrutura, ADRs, STRIDE, roadmap e relatório.
 
 ## Critérios de aceite
 
-Os 20 critérios de fundação têm evidência e classificação.
+Os 20 critérios de fundação têm evidência e classificação na [matriz de aceite](sprint-00-acceptance.md).
 
 ## Riscos
 

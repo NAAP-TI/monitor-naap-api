@@ -18,3 +18,15 @@ Todos os itens estão **PENDING**.
 | Qual identidade visual deve orientar o painel e os relatórios? | Projeto de interface |
 | Quais fontes complementares podem ser usadas e com qual cobertura? | Estratégia de integração |
 | Quem recebe relatos de segurança e solicitações relacionadas a dados pessoais? | Resposta a incidentes e atendimento |
+
+## PNCP
+
+| Questão | Impacto |
+| --- | --- |
+| Qual é a quota de requisições, o atraso observado e a janela máxima permitida por operação? | Frequência de monitoramento e dimensionamento. |
+| Como a API ordena páginas em janelas móveis e como representa ajustes tardios e exclusões? | Checkpoint, replay e reconciliação. |
+| Os filtros de CNPJ aceitam registros alfanuméricos em produção e como tratam órgãos sub-rogados? | Cobertura da carteira. |
+| Quais GETs por recurso da API de Integração atendem consumidores públicos e quais exigem credencial? | Disponibilidade de arquivos, resultados, histórico e termos. |
+| Qual é a fase responsável por resultados e homologações e qual evidência por item integra o aceite? | Rastreabilidade entre objetivo do produto, requisito e entrega. |
+
+Evidências e lacunas específicas estão na [descoberta do PNCP](../../docs/integrations/PNCP_DISCOVERY.md).

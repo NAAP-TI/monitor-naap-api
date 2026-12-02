@@ -37,3 +37,30 @@
 As [questões abertas](context/OPEN_QUESTIONS.md), os [ADRs](../docs/adr/README.md) e a evidência do PNCP aguardam as decisões e a fase apropriadas. A Sprint 1 depende de aceite e autorização do Product Owner.
 
 **Status** — READY_FOR_REVIEW. Aceite do Product Owner PENDING.
+
+## 2026-12-01 — Sprint 1 — Descoberta e validação do PNCP
+
+**Branch** — `codex/01-pncp-discovery`, a partir de `efb7f25`. O Product Owner autorizou a incorporação da governança, a Sprint 1 e leituras públicas pontuais. O aceite formal da Sprint 0 continua pendente na [matriz histórica](build/sprint-00-acceptance.md).
+
+**Objetivo** — consolidar o ciclo de desenvolvimento e confirmar o contrato documental e o comportamento observável do PNCP.
+
+### Alterações
+
+- Criados `docs/integrations/PNCP_VALIDATION.md` e `harness/build/sprint-00-acceptance.md`.
+- Atualizados `AGENTS.md`, `CHANGELOG.md`, `PLANS.md`, `docs/integrations/PNCP_DISCOVERY.md`, `harness/README.md`, este build log, os roteiros das fases 0 e 1 e os documentos de contexto de estado, restrições e pendências.
+- Nenhum arquivo removido. Nenhuma aplicação, dependência ou configuração executável introduzida.
+
+### Execução e testes
+
+- `git status --short --branch` e `git log -3`: base `main` inicialmente limpa em `efb7f25`. `git switch -c codex/01-pncp-discovery` criou branch local dedicada.
+- Consulta oficial e extração com `Invoke-WebRequest` e `ConvertFrom-Json`: consulta do Swagger HTML expirou. A configuração foi obtida com HTTP 200 e apontou para o OpenAPI 3.1.0, também HTTP 200. Contratos e diferenças estão na [descoberta](../docs/integrations/PNCP_DISCOVERY.md).
+- Sandbox local bloqueou o acesso de rede inicial. Com a leitura escalonada, foram feitos 12 GETs de dados. Os comandos PowerShell trataram as falhas e encerraram com código 0. Os resultados HTTP foram dois 400, um 403 e um 502. Oito pedidos atingiram o timeout sem HTTP. Uma resposta 400 confirmou mínimo de página 10 na publicação. Parâmetros, orçamentos e limitações estão no [registro de validação](../docs/integrations/PNCP_VALIDATION.md).
+- `git diff --check HEAD` e verificação PowerShell saíram com código 0. Foram conferidos 13 Markdown (11 modificados e dois novos), UTF-8 com LF, 59 links locais, padrões estáticos de segredos, 20 critérios da Sprint 0, quatro critérios da Sprint 1 e 12 casos de dados. Testes de aplicação e GETs de dados da API de Integração ficaram NOT_EXECUTED.
+
+### Revisão e resultado
+
+A revisão independente conferiu fontes e o diff documental, sem achados altos ou críticos. As correções registram filtros e tempos limite para reproduzir as amostras, persistem os resultados de aceite, preservam a convenção de nomes dos 16 roteiros e distinguem grafias do campo de vínculo conforme a fonte.
+
+Os critérios S1-CA-01, S1-CA-02 e S1-CA-04 têm evidência para revisão. S1-CA-03 está PARTIAL. Não houve resposta HTTP 200 ou 204 nas listagens de dados. A causa dos timeouts, 403 e 502 permanece indeterminada.
+
+**Status** — BLOCKED na validação positiva de S1-03. A retomada deve validar paginação, filtros e incrementais em execução que obtenha resposta útil. Revisão do Product Owner pendente. A sprint preservou o índice e o commit base, sem push ou merge.
