@@ -87,3 +87,43 @@ O Product Owner autorizou a retomada. A inspeção encontrou `main` limpa em `ef
 ### Aceite e autorização de avanço
 
 Em 2026-12-02, após receber o relatório de revisão, o Product Owner respondeu “Pode commitar e fazer o push e seguir para a próxima fase.” A Sprint 1 passou a **APPROVED**. A autorização abrange o commit e o push de encerramento na branch da Sprint 1 e o início da Sprint 2.
+
+## 2026-12-02 — Sprint 2 — Base Docker de desenvolvimento
+
+O commit `2c9fb26` da Sprint 1 foi publicado com `git push origin HEAD:refs/heads/codex/01-pncp-discovery`, código 0. A Sprint 2 partiu desse commit em `codex/02-infrastructure`, com trabalho local.
+
+Foram definidos dois serviços de desenvolvimento com imagens oficiais fixadas por digest no Docker Hub, rede privada sem publicação de portas, volumes nomeados e segredos em arquivos locais. O workflow prepara credenciais descartáveis e verifica saúde, autenticação, isolamento e persistência com dados sintéticos. O armazenamento de objetos e os runtimes de aplicação continuam em avaliação. Permanecem os limites de escopo e aprovação dos ADRs.
+
+### Verificações
+
+| Comando ou evidência | Resultado |
+| --- | --- |
+| `docker-compose -f infrastructure/compose.yaml config --quiet` e `config --format json`, Compose 5.8.1 verificado pelo SHA-256 do release | **PASS**, código 0. Dois serviços, digests, rede interna, nome de projeto substituível, ausência de portas, volumes, healthchecks e atribuições de segredos conferidos. |
+| `git check-ignore --no-index` nos dois caminhos de segredo | **PASS**, código 0. Os arquivos de senha e configuração Redis ficam fora do Git. |
+| `actionlint -no-color .github/workflows/infrastructure.yml`, versão 1.7.12 verificada pelo SHA-256 do pacote | **PASS**, código 0. O primeiro comando, que usava uma opção de cor inválida, foi corrigido. |
+| `bash --noprofile --norc -n -s` em dois blocos do workflow | **PASS**, código 0. Foi necessário usar Git Bash fora do sandbox após a inicialização MSYS ser negada no sandbox. |
+| `git diff --check`, `git diff --cached --exit-code` e verificação local com `node -` | **PASS**, código 0. Conferidos dez arquivos, UTF-8 sem BOM, finais LF, 32 referências locais e padrões selecionados de credenciais. O índice permaneceu sem mudanças. |
+| `docker-compose -f infrastructure/compose.yaml ps` e `wsl.exe --status` | Compose saiu com código 1 por falta do pipe `docker_engine`. Fora do sandbox, WSL informou indisponibilidade e saiu com código 50. Docker e Podman ficaram ausentes no PATH. |
+| Inicialização, autenticação, isolamento e persistência com contêineres e execução do GitHub Actions | **NOT_EXECUTED**. Docker Engine indisponível neste host e workflow local. |
+
+A revisão independente apontou o risco de compartilhar o nome do projeto entre checkouts no mesmo daemon. O procedimento agora orienta nome distinto por ambiente. A geração de segredo no CI também passou a propagar a falha do OpenSSL antes de gravar a configuração. A revisão estática final não encontrou achados médios, altos ou críticos remanescentes.
+
+**Status** — BLOCKED na validação de execução. Prosseguir com o teste sintético em Docker Engine autorizado. Aceite da Sprint 2 pendente.
+
+### Preparação do Ubuntu de testes
+
+O Product Owner informou que dispõe de Ubuntu com Docker e indicou o destino SSH de testes. O destino permanece fora do código e dos pacotes. A Sprint 2 usa o servidor para validação sintética temporária. Implantação persistente e produção permanecem na fase de implantação.
+
+- `deploy-test.ps1` empacota apenas o Compose e o teste sintético. O pacote segue pelo stdin de uma sessão SSH com chave de host verificada e sem encaminhamentos. O bootstrap confere SHA-256, e o teste recusa colisões por nome ou rótulo antes de criar recursos.
+- `smoke-test.sh` passou a ser o ponto de entrada do Ubuntu e do GitHub Actions. Ele usa socket Unix local, cria credenciais sintéticas, confirma persistência dos volumes após recriar os contêineres e limpa os recursos temporários do próprio projeto.
+- **PASS** — Parser do PowerShell, conteúdo do tar, exclusão de `.deploy.local` e arquivos de segredo, `actionlint` e `bash -n` do teste e do bootstrap. A tentativa com nome de projeto fora do padrão foi recusada com código 2.
+- **PASS** — Fixture local de SSH com PowerShell 7, código 0. Conferiu a seleção do executável, as opções SSH, o argumento remoto, os bytes do tar sem BOM, o hash e a lista de entradas. A revisão independente motivou a sessão única, a propagação de falhas de decodificação, o teste de colisões por nome e a codificação binária explícita.
+- **PASS** — Fixture de Docker apresentou um volume preexistente sem rótulo com o nome esperado. O teste recusou o projeto com código 2 antes de criar recursos.
+- **BLOCKED** — Checagem SSH somente leitura com `BatchMode=yes`, verificação estrita da chave e tempo limite de conexão de 12 s. Código 255, timeout na porta 22. O pacote não foi transferido e S2-CA-03 continua **NOT_EXECUTED**.
+- **BLOCKED na autenticação** — Após reconectar a rede, a checagem SSH chegou à etapa de autenticação e retornou código 255 com `Permission denied (publickey,password)`. Entre os sete caminhos de identidade configurados, nenhum arquivo estava presente, e o `ssh-add -l` retornou código 2. A checagem de diagnóstico registrou zero chaves oferecidas. A validação do Docker e S2-CA-03 continuam **NOT_EXECUTED**. Nenhum pacote foi enviado.
+- **PASS em simulação local** — A opção `-Interactive` habilita o prompt do SSH no terminal do operador. O teste com executável SSH simulado verificou os dois valores de `BatchMode`, verificação estrita da chave do host e integridade binária do pacote. A autenticação e o teste no Ubuntu aguardam execução pelo operador.
+- **FAIL no Ubuntu** — Na execução interativa reportada pelo operador, Docker Engine 29.9.3 e Compose 5.7.1 baixaram as imagens e inicializaram os dois serviços. O teste parou quando o PostgreSQL aceitou a senha inválida via TCP em `127.0.0.1`. A saída registra a remoção dos dois contêineres, dos volumes e da rede de teste. A persistência após recriação não foi exercitada.
+- **Correção e verificação local** — O Compose passa `--auth-host=scram-sha-256` ao `initdb` em volumes novos. O teste negativo requer a mensagem de rejeição por autenticação e recusa falhas de transporte como evidência. `docker-compose config --format json`, `bash -n`, fixture Bash de três resultados e `git diff --check` passaram com código 0. A revisão independente ficou sem achados. A correção aguarda nova execução no Ubuntu.
+- **PASS no Ubuntu** — O Product Owner enviou a saída final de `deploy-test.ps1 -Interactive` para o projeto `naap-monitor-test-5e0c68ac99fc4bc985524ccbfcf202e7`. O trecho contém `PASS: volumes preservados após recriação.` e `Validação da infraestrutura concluída.` O teste só chega a esses marcadores após saúde dos serviços, rede interna, ausência de portas publicadas, verificações de credenciais e releitura dos dados sintéticos de PostgreSQL e Redis após recriação. A saída confirma a remoção dos dois contêineres, dos dois volumes temporários e da rede de teste. O trecho não exibe código de saída numérico. A execução do workflow no GitHub continua **NOT_EXECUTED**.
+
+**Status atualizado** — READY_FOR_REVIEW. Aceite da Sprint 2 pendente.

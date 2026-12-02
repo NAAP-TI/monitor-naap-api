@@ -2,19 +2,20 @@
 
 | Campo | Estado |
 | --- | --- |
-| Sprint | 1 — Descoberta e validação do PNCP |
-| Tarefas | S1-01 a S1-04 concluídas. Sprint 1 APPROVED em 2026-12-02. |
-| Branch ativa | `codex/01-pncp-discovery` |
-| Base e revisão de trabalho | `efb7f25` é a fundação da Sprint 0. `8b308b7` é a descoberta inicial da Sprint 1, seguida pelo registro de validação e aceite de 2026-12-02. |
-| Última atividade concluída | Retomada da S1-03 com resultados positivos para CNPJ, detalhe, paginação, incremental e resposta vazia. |
-| Arquivos relevantes | [Descoberta](../../docs/integrations/PNCP_DISCOVERY.md), [validação](../../docs/integrations/PNCP_VALIDATION.md), [roteiro Sprint 1](../build/phase-01-pncp-discovery.md) e [build log](../build-log.md). |
-| Funcionalidades implementadas | Fundação documental e configurações estáticas. |
-| Funcionalidades pendentes | Backend, frontend, banco, autenticação, coletor, documentos, IA, regras, revisão, notificações e operação. |
-| Resultados de testes | Em 17 GETs de dados da retomada houve sete HTTP 200, um 204, um 502 e oito timeouts. Páginas 1 e 2 do Maranhão sem identificadores repetidos entre si na amostra. |
-| Decisões autorizadas | O Product Owner autorizou a retomada de S1-03, o commit e o push da Sprint 1 e o início da Sprint 2 em 2026-12-02. |
-| Decisões propostas e pendentes | Aceite da Sprint 0, cinco ADRs, matriz de acesso, metas e decisões do PNCP. |
-| Riscos | Latência e erros intermitentes observados. Cobertura de alterações, limites, ordenação e acesso a recursos da API de Integração seguem pendentes. |
-| Bloqueios | Capacidade do ambiente local e versões suportadas serão verificadas na Sprint 2. |
-| Próxima atividade autorizada | Publicar o commit de encerramento da Sprint 1 e iniciar a Sprint 2 em branch dedicada. |
+| Sprint | 2 — Infraestrutura Docker. READY_FOR_REVIEW. |
+| Tarefas | S2-01 a S2-04 READY_FOR_REVIEW. |
+| Branch ativa | `codex/02-infrastructure` |
+| Último commit relevante | `2c9fb26` — encerramento da Sprint 1, publicado em `origin/codex/01-pncp-discovery`. |
+| Última sprint aprovada | Sprint 1, APPROVED em 2026-12-02. |
+| Última atividade concluída | Validação no Ubuntu da autenticação e da persistência após recriar os contêineres temporários. |
+| Arquivos relevantes | [Compose](../../infrastructure/compose.yaml), [procedimentos](../../infrastructure/README.md), [envio por SSH](../../infrastructure/deploy-test.ps1), [teste sintético](../../infrastructure/smoke-test.sh), [roteiro Sprint 2](../build/phase-02-infrastructure.md) e [build log](../build-log.md). |
+| Funcionalidades implementadas | Fundação, descoberta do PNCP e configuração Docker de desenvolvimento para PostgreSQL e Redis. |
+| Funcionalidades pendentes | Schema e papéis de banco, backend, frontend, autenticação da aplicação, coletor, documentos, IA, regras, revisão, notificações e operação. |
+| Resultados de testes | PASS do teste sintético no Ubuntu, conforme saída enviada pelo Product Owner. Persistência e limpeza dos recursos temporários confirmadas. Execução do workflow no GitHub permanece NOT_EXECUTED. |
+| Decisões autorizadas | Aceite, commit e push da Sprint 1 e início da Sprint 2 em 2026-12-02. |
+| Decisões propostas e pendentes | Aceites das Sprints 0 e 2, cinco ADRs, armazenamento de objetos, versões de runtime restantes, matriz de acesso, metas e decisões do PNCP. |
+| Riscos | Capacidade do host para workloads da aplicação e execução no GitHub Actions ainda sem evidência. |
+| Bloqueios | Aceite da Sprint 2 e autorização para iniciar a Sprint 3 pendentes. |
+| Próxima atividade autorizada | Revisão da entrega da Sprint 2 pelo Product Owner. |
 
 Consulte as [restrições](CONSTRAINTS.md), as [questões abertas](OPEN_QUESTIONS.md) e a [matriz histórica da Sprint 0](../build/sprint-00-acceptance.md).

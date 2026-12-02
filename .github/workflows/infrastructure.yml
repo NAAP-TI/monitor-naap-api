@@ -1,0 +1,25 @@
+name: Infraestrutura local
+
+on:
+  pull_request:
+    paths:
+      - infrastructure/compose.yaml
+      - infrastructure/smoke-test.sh
+      - .github/workflows/infrastructure.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      COMPOSE_PROJECT_NAME: naap-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Verificar saúde, isolamento, autenticação e volumes
+        run: bash infrastructure/smoke-test.sh "$COMPOSE_PROJECT_NAME"

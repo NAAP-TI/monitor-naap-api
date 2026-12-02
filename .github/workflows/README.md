@@ -1,3 +1,3 @@
 # Workflows
 
-Destino futuro dos pipelines de GitHub Actions. A configuração executável depende da fase autorizada de infraestrutura e dos critérios de qualidade aplicáveis.
+O [workflow de infraestrutura](infrastructure.yml) valida o Compose em ambiente sintético e verifica saúde, isolamento, autenticação e volumes. Ele usa permissão de leitura do repositório e um projeto Docker distinto por execução. Consulte o [roteiro da Sprint 2](../../harness/build/phase-02-infrastructure.md) para o estado da validação.

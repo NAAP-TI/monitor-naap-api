@@ -4,4 +4,6 @@ A Sprint 0 entregou a fundação estática. A Sprint 1 recebeu autorização exp
 
 Código de aplicação, dependências, contêineres, bancos, migrações, integrações operacionais, notificações, pipelines executáveis e deploy exigem fase própria. A autorização da Sprint 1 cobre sua execução. O aceite dessa entrega e a autorização de qualquer fase posterior são decisões separadas.
 
+A Sprint 2 foi autorizada em 2026-12-02 para infraestrutura de desenvolvimento, versões, redes, volumes e pipeline inicial. Use dados sintéticos e arquivos de segredo por ambiente. Alterações no sistema operacional do host, serviços pagos, infraestrutura externa e implantação exigem autorização específica. O schema e os papéis da aplicação pertencem à Sprint 3.
+
 Preserve trabalho preexistente. Alterações destrutivas, commits, publicação e merge dependem de autorização explícita. Mantenha código, dados, segredos e infraestrutura independentes do NAAP RADAR. Registre lacunas e evite transferir dados reais para serviços externos sem autorização.

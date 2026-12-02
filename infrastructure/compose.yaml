@@ -1,0 +1,60 @@
+name: naap-monitor-local
+
+services:
+  postgres:
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-naap_monitor}
+      POSTGRES_USER: ${POSTGRES_USER:-naap_monitor_local_admin}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    networks: [private]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    secrets:
+      - postgres_password
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  redis:
+    image: redis:8.2.11-bookworm@sha256:bb302517211721bf85ae3152b663c848a7cb36e79b02d69239ce20b5ddce95be
+    command: ["redis-server", "/run/secrets/redis_config", "--protected-mode", "yes", "--appendonly", "yes"]
+    networks: [private]
+    volumes:
+      - redis_data:/data
+    secrets:
+      - redis_config
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          password="$$(awk '$$1 == "requirepass" { print $$2 }' /run/secrets/redis_config)"
+          && test -n "$$password"
+          && REDISCLI_AUTH="$$password" redis-cli --raw ping | grep -qx PONG
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+networks:
+  private:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  redis_config:
+    file: ./secrets/redis.conf
