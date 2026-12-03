@@ -1,9 +1,9 @@
 # Objetivos
 
-- Cobrir apenas clientes, municípios, órgãos e CNPJs cadastrados e autorizados.
+- Monitorar continuamente as carteiras atribuídas aos grupos e contadores, com isolamento por tenant. Manter consulta pontual de dados públicos do PNCP para outras prefeituras.
 - Identificar novas contratações e mudanças, como retificações, suspensões e alterações, conforme a cobertura verificada das fontes.
 - Preservar documentos e evidências para análises executivas e verificações determinísticas reproduzíveis.
-- Submeter análises à revisão humana e vincular as notificações à aprovação da versão efetivamente enviada.
+- Entregar alertas factuais automaticamente por Slack, e-mail e WhatsApp aos responsáveis autorizados. Submeter análises e recomendações à revisão humana antes do envio.
 - Acompanhar resultados, homologações, contratos, aditivos e vencimentos e fornecer relatórios operacionais e executivos.
 - Rastrear coleta, revisão, regras, decisões, entregas e eventos administrativos.
 

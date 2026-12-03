@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151a24">
+  <title>NAAP Monitor — Licitações</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir para o conteúdo</a>
+  <aside class="sidebar" aria-label="Navegação">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>NAAP <strong>Monitor</strong></span></div>
+    <nav aria-label="Seções">
+      <a class="active" href="/" aria-current="page"><span class="nav-icon nav-grid" aria-hidden="true"></span>Consulta pública</a>
+      <a href="/minhas-carteiras"><span class="nav-icon nav-folder" aria-hidden="true"></span>Minhas Carteiras</a>
+    </nav>
+    <div class="sidebar-footer">
+      <span>Fonte oficial</span>
+      <a href="https://pncp.gov.br/app/editais" target="_blank" rel="noopener noreferrer">Portal Nacional de<br>Contratações Públicas</a>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div class="workspace-bar"><span>NAAP Monitor <span aria-hidden="true">/</span> <strong>Consulta pública</strong></span><div id="source" class="source"><i aria-hidden="true"></i><span>PNCP</span></div></div>
+    <header class="page-header">
+      <div><h1>Consulta de licitações</h1><p>Consulte publicações oficiais por período, modalidade e órgão.</p></div>
+      <a class="primary" href="#filters">Filtrar licitações</a>
+    </header>
+
+    <section class="metrics" aria-label="Indicadores da consulta">
+      <article class="panel metric"><span>Total no PNCP</span><strong id="total">—</strong><p>Registros para o filtro aplicado</p></article>
+      <article class="panel metric"><span>Contratações nesta página</span><strong id="shown">—</strong><p id="page-metric">Aguardando consulta</p></article>
+      <article class="panel metric"><span>Municípios nesta página</span><strong id="cities">—</strong><p>Municípios distintos nos resultados</p></article>
+      <article class="panel metric"><span>Valor estimado na página</span><strong id="page-value">—</strong><p id="value-context">Soma dos valores informados</p></article>
+    </section>
+
+    <section class="overview-grid" aria-label="Distribuição dos resultados da página">
+      <article class="panel overview-panel">
+        <div class="heading"><h2>Contratações por município</h2><p>Até cinco municípios com mais registros na página</p></div>
+        <p id="municipality-empty" class="chart-empty">Aguardando resultados da consulta.</p>
+        <ul id="municipality-chart" class="bars" hidden></ul>
+      </article>
+      <article class="panel overview-panel">
+        <div class="heading"><h2>Situação das contratações</h2><p>Distribuição dos registros da página exibida</p></div>
+        <p id="situation-empty" class="chart-empty">Aguardando resultados da consulta.</p>
+        <div id="situation-chart" class="distribution" hidden>
+          <div class="donut" aria-hidden="true"><canvas id="situation-ring" width="256" height="256"></canvas><strong id="situation-total"></strong></div>
+          <ul id="situation-legend" class="distribution-legend"></ul>
+        </div>
+      </article>
+    </section>
+
+    <section id="filters" class="panel filters" aria-labelledby="filter-title">
+      <div class="heading">
+        <h2 id="filter-title">Filtros de consulta</h2>
+        <p>O período se refere à data de publicação no PNCP.</p>
+      </div>
+      <form id="search-form">
+        <div class="fields">
+          <label>Data inicial<input required name="start" type="date" value="2026-12-01"></label>
+          <label>Data final<input required name="end" type="date" value="2026-12-01"></label>
+          <label>Modalidade<select name="modality">
+            <option value="6">Pregão eletrônico</option>
+            <option value="7">Pregão presencial</option>
+            <option value="8">Dispensa de licitação</option>
+            <option value="9">Inexigibilidade</option>
+          </select></label>
+          <label>UF<select name="uf" id="uf"><option value="">Todas</option></select></label>
+          <label class="cnpj">CNPJ do órgão <span>Opcional</span><input name="cnpj" type="text" maxlength="18" autocomplete="off" placeholder="Somente letras e números"></label>
+        </div>
+        <div class="filter-footer">
+          <p id="query-status" role="status" aria-live="polite">Buscando a última consulta salva…</p>
+          <button class="primary" id="run-query" type="submit" disabled>Consultar PNCP</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="results" class="panel results" aria-labelledby="result-title">
+      <div class="result-heading">
+        <div class="heading"><h2 id="result-title">Licitações publicadas</h2><p id="result-context">Nenhum filtro consultado nesta sessão</p></div>
+        <label class="quick-filter">Buscar nesta página<input id="quick-filter" type="search" placeholder="Objeto, órgão ou município" disabled></label>
+      </div>
+      <div id="empty" class="empty"><strong>Aguardando consulta</strong><p>Selecione os filtros e consulte o PNCP para carregar os resultados.</p></div>
+      <div class="table-scroll" id="table-wrap" hidden tabindex="0" role="region" aria-label="Tabela de licitações">
+        <table>
+          <thead><tr><th scope="col">Contratação</th><th scope="col">Município</th><th scope="col">Publicação</th><th scope="col">Valor estimado</th><th scope="col">Situação</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="table-footer"><p id="page-label" aria-live="polite">—</p><div>
+        <button id="prev" type="button" disabled>Anterior</button><button id="next" type="button" disabled>Próxima</button>
+      </div></div>
+    </section>
+    <footer class="footer">Dados públicos do PNCP. As alterações são exibidas após nova consulta.</footer>
+  </main>
+
+  <dialog id="details" aria-labelledby="detail-title">
+    <div class="detail-header"><h2 id="detail-title">Detalhes da contratação</h2><form method="dialog"><button type="submit">Fechar</button></form></div>
+    <p id="detail-object"></p>
+    <dl id="detail-fields"></dl>
+    <a class="primary" id="detail-source" target="_blank" rel="noopener noreferrer">Abrir registro do PNCP</a>
+  </dialog>
+</body>
+</html>

@@ -21,7 +21,7 @@ Estratégia **PROPOSED**. Use amostras sintéticas e preserve amostras externas 
 
 - Coleta repetida converge para a mesma contratação. Falha de página ou indisponibilidade temporária permite retomada sem perder a faixa.
 - Documento malformado permanece isolado. Prompt injection não altera instruções ou permissões. Saída de IA inválida é retida.
-- Acesso cruzado entre municípios e envio sem aprovação são recusados. Alteração após aprovação exige nova aprovação.
+- Acesso cruzado entre tenants e destino de alerta fora da carteira são recusados. Alertas factuais oficiais podem ser enviados automaticamente aos destinos autorizados. Análise ou recomendação requer aprovação humana, que deve ser renovada após alteração do conteúdo.
 - Falha de entrega fica registrada e pode ser reconciliada. Restauração de backup confirma integridade e escopo.
 
 Na Sprint 0 a validação abrange a estrutura, Markdown, configurações estáticas, Git e inventário. Os testes de aplicação pertencem às respectivas fases.

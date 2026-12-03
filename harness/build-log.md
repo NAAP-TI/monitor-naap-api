@@ -127,3 +127,71 @@ O Product Owner informou que dispõe de Ubuntu com Docker e indicou o destino SS
 - **PASS no Ubuntu** — O Product Owner enviou a saída final de `deploy-test.ps1 -Interactive` para o projeto `naap-monitor-test-5e0c68ac99fc4bc985524ccbfcf202e7`. O trecho contém `PASS: volumes preservados após recriação.` e `Validação da infraestrutura concluída.` O teste só chega a esses marcadores após saúde dos serviços, rede interna, ausência de portas publicadas, verificações de credenciais e releitura dos dados sintéticos de PostgreSQL e Redis após recriação. A saída confirma a remoção dos dois contêineres, dos dois volumes temporários e da rede de teste. O trecho não exibe código de saída numérico. A execução do workflow no GitHub continua **NOT_EXECUTED**.
 
 **Status atualizado** — READY_FOR_REVIEW. Aceite da Sprint 2 pendente.
+
+## 2026-12-02 — MVP local de licitações do PNCP
+
+O Product Owner aprovou a Sprint 2 e autorizou um demonstrador com consumo real. O pull com permissão de gravação em `.git` confirmou `main` sincronizada com `origin/main` em `73fc218`. A implementação foi feita em `codex/mvp-pncp`.
+
+- Criados backend FastAPI, adaptador HTTPX, armazenamento via Psycopg, painel sem etapa de build, Compose do MVP, bootstrap do PostgreSQL, script de início, teste ao vivo e [roteiro](build/mvp-pncp.md). Os segredos gerados permanecem em caminhos ignorados e fora do contexto de build.
+- Imagem oficial Python 3.12 em Bookworm fixada por digest verificado no pull. Versões diretas do backend verificadas no PyPI oficial. PostgreSQL reutiliza a imagem fixada na Sprint 2.
+- **PASS** — `infrastructure/mvp/start.ps1` validou o Compose, construiu a imagem e iniciou os serviços saudáveis. Apenas o painel publicou porta no host, em `127.0.0.1:8010`. A página e `/api/saude` retornaram HTTP 200.
+- **PASS** — Intervalo invertido foi rejeitado com HTTP 422 e origem web externa foi rejeitada com HTTP 403.
+- **PASS** — `infrastructure/mvp/verify-live.ps1`, código 0. Pregões eletrônicos do Maranhão de 01/12/2026, 33 registros em quatro páginas. A primeira retornou dez registros em 26,89 s e a segunda dez em 19,90 s. Não houve sobreposição de identificadores. O PostgreSQL devolveu os mesmos identificadores e horário de coleta em ambas.
+- **PASS** — Navegador mostrou os dados reais. Buscar Timon reduziu a primeira página a dois resultados, o detalhe mostrou o vínculo com o registro oficial, a segunda página salva teve dez registros e a consulta iniciada pelo botão mostrou `Resposta do PNCP`.
+- **PASS** — `node --check`, `python -m compileall`, parser PowerShell e `git diff --check HEAD`. O ambiente Docker local está disponível e permaneceu ativo para a demonstração.
+- A revisão independente apontou quatro melhorias de média severidade em reexibição após falha, identificação dos filtros iniciais, prazo total de rede e recuperação da inicialização. Os pontos foram tratados com restauração da consulta salva, identificação da janela de demonstração, timeout absoluto e procedimento de recuperação sem exclusão do volume. O painel também passou a mostrar horário de encerramento quando disponível. Validação de CNPJ é de formato.
+
+**Status** — READY_FOR_REVIEW. Sem publicação, commit ou push nesta entrega. O MVP usa uma consulta manual e dados públicos em ambiente local, sem definir o escopo das demais sprints.
+
+## 2026-12-02 — Registro da visão de produto
+
+O Product Owner confirmou monitoramento contínuo por carteira, isolamento por grupo e entrega de alertas factuais oficiais por Slack, e-mail e WhatsApp. Mensagens com análise ou recomendação continuam sujeitas a revisão humana. Esta decisão orienta o desenho dos canais e não autoriza um disparo nesta sessão.
+
+O [documento de produto](../docs/requirements/PRODUCT_REQUIREMENTS.md) registra, para uma etapa futura, checklist do contador, acompanhamento da equipe pelo líder, evolução do trabalho no dashboard e possíveis premiações. A sessão atualiza apenas documentação. As regras de reconhecimento ficam pendentes.
+
+## 2026-12-02 — Sprint 3 — Banco de carteiras por tenant
+
+O Product Owner autorizou a Sprint 3 com PostgreSQL compartilhado, grupo como fronteira do tenant e validação em banco separado. A branch `codex/mvp-pncp` foi mantida para preservar o trabalho local em andamento.
+
+- Criados migração 0001, trilha de versões, schema de carteiras, auditoria e suíte local de validação. O papel de execução tem RLS e permissões restritas. O [guia](../infrastructure/database/README.md) registra a fronteira de confiança e a conexão por transação.
+- **PASS** — `pwsh -File infrastructure/database/verify.ps1`, código 0, PostgreSQL 17.12 em contêiner descartável sem rede. A suíte confirmou reaplicação sem duplicar a versão, rollback diante de papel preexistente, integridade das atribuições, acesso restrito por tenant e auditoria persistida. Duas escritas concorrentes registraram um único evento.
+- **PASS** — Backup e restauração em outro banco do mesmo cluster recuperaram registros, auditoria e RLS com o papel global existente. Restauração em outro cluster ficou **NOT_EXECUTED**.
+- **PASS** — `git diff --check HEAD`, parser PowerShell, formatação dos arquivos novos e configuração Compose do MVP. A saúde HTTP do MVP retornou `ok`. O volume do MVP permaneceu fora dos testes.
+- Revisão independente sem achados altos ou críticos. Foram explicitados o uso de tenant confiável na transação, o escopo da restauração e os casos de entidade na prefeitura errada e alteração não permitida de vínculo.
+
+**Status** — READY_FOR_REVIEW. A autenticação, a autorização por contador, a coleta e os canais de entrega pertencem às próximas fases. Sem commit ou push.
+
+## 2026-12-02 — Sprint 4 — Login e Minhas Carteiras
+
+O Product Owner aprovou a Sprint 3, autorizou login e Minhas Carteiras e solicitou documentação de deploy em VPS Ubuntu administrado com Portainer. A entrega usa credenciais locais provisionadas pelo operador e a mesma branch de trabalho `codex/mvp-pncp`.
+
+- **PASS** — `pwsh -File infrastructure/auth/verify.ps1`, código 0. Stack, imagem e segredos de teste exclusivos. A suíte verificou autenticação, limite de tentativas, proteção contra retorno da senha em erro de validação, tenant derivado da sessão, isolamento entre contadores e entidades, revogação, expiração, logout e desativação. A consulta pública retornou HTTP 200 sem sessão e sem fazer requisição externa durante o teste.
+- **PASS** — Configuração JSON gerada para o Portainer e validada por `docker compose -f - config --quiet`. PostgreSQL interno, migração antes da aplicação e apenas a porta local no loopback. Implantação em Portainer remoto, certificado HTTPS e SSO/MFA ficaram **NOT_EXECUTED**.
+- **PASS** — Atualização de `naap-monitor-mvp` no Docker local. Migrações com saída 0, API saudável, mesma identidade de volume e dez registros já salvos do PNCP conferidos antes e depois. A página Minhas Carteiras retorna 200 e a API protegida retorna 401 sem login. A tela de login foi aberta no navegador.
+- Revisão independente sem achados altos ou críticos. Ajustados tag descartável, limite por usuário, revalidação de sessão ao retornar à aba e normalização da origem HTTPS.
+
+**Status** — READY_FOR_REVIEW do recorte local. O [guia Ubuntu com Portainer](../infrastructure/DEPLOY_UBUNTU_PORTAINER.md) descreve instalação e primeiro acesso. As contas de teste ficaram na stack descartável. Sem commit, push ou implantação remota.
+
+## 2026-12-02 — Sprint 4 — Interface e administração temporária local
+
+**Tarefa S4-ADMIN-LOCAL**. O pedido autorizou melhorias de interface e uma conta temporária para testar o cadastro de usuários e times de contadores. O fluxo reaproveita login, provisionamento, tenant por grupo e auditoria. A referência visual orientou a navegação escura e os cartões compactos. A primeira etapa do fluxo é criar um grupo, seguida pelo cadastro de um contador vinculado.
+
+- **PASS**, código 0 — `pwsh -NoProfile -File infrastructure/auth/verify.ps1`. A stack descartável aplicou a migração 0003 e confirmou grupo criado, contador criado e autenticado, contagem, auditoria, expiração, rejeição de grupos de outro administrador, negação a contador, validação de entrada, rejeição de papéis extras, origem obrigatória e tratamento de duplicatas. Os testes anteriores de sessão, revogação, consulta pública e escopo de carteiras também passaram.
+- **PASS**, código 0 — `pwsh -NoProfile -File infrastructure/mvp/temporary-admin.ps1`. A stack local ficou saudável com o mesmo volume e dez registros de cache antes e depois da atualização. A conta criada expira em 24 horas. A senha ficou em arquivo ignorado pelo Git, protegido pela conta Windows.
+- **PASS**, código 0 — Playwright com Chrome headless. Em 375, 768 e 1440 px, login, consulta e administração couberam na largura da tela, com a rolagem da tabela localizada. Foram exercitados entrada pelo teclado, acesso à administração, estado sem grupos, logout, busca local por Timon, abertura de detalhe e fechamento com Escape. A primeira rodada consultou o estado desabilitado no próprio `fieldset`, e a segunda tentou pressionar Enter antes de o link aparecer. A rodada final aguardou o link e conferiu o controle herdado desabilitado.
+- **PASS**, código 0 — `node --check`, `python -m compileall`, parser PowerShell, `git diff --check HEAD` e Compose do Portainer gerado e validado. O gerador removeu o modo de teste mesmo com a variável local ativada.
+
+A revisão conferiu negação fora do escopo, expiração na autenticação e nas operações de escrita, consultas parametrizadas, ausência de permissões diretas de escrita para a API e separação da credencial da versão do código. Sem achados altos ou críticos após a revisão. O modo de teste fica desabilitado em configuração padrão e com origem pública. Os contadores e grupos persistem para o operador depois da expiração da conta administrativa. Atribuições de municípios seguem pelo operador. Implantação remota e MFA privilegiado ficaram **NOT_EXECUTED** neste recorte.
+
+**Status** — READY_FOR_REVIEW. Sugestão de commit: `feat: adicionar administração temporária de grupos no MVP local`.
+
+## 2026-12-02 — MVP local — Redesenho da interface
+
+**Tarefa MVP-INTERFACE**. Após a revisão do Product Owner, a interface foi recomposta com base na referência enviada. A consulta pública passou a ter navegação grafite, faixa de quatro indicadores, gráficos de municípios e de situações, e filtros abaixo da visão geral. Os gráficos e o valor estimado usam os registros da página do PNCP. Minhas Carteiras ganhou uma entrada em duas colunas e cartões de perfil e carteira. Administração reaproveita o mesmo layout. A entrega envolve HTML, CSS e JavaScript do MVP local.
+
+- **PASS**, código 0 — `pwsh -NoProfile -File infrastructure/mvp/start.ps1`. Imagem refeita e aplicação saudável no Docker local, com o PostgreSQL existente e o modo de administração anterior.
+- **PASS**, código 0 — Playwright e Chrome headless em 375, 768 e 1440 px. Conferidos soma e contagens com a resposta salva, gráficos, filtro local, detalhe pelo teclado, página seguinte, login, carteiras e administração autenticadas. Respostas sintéticas exercitaram ausência de cache, município omitido, situações distintas e distinção entre zero e valor ausente.
+- **PASS** — A aba aberta de Minhas Carteiras foi recarregada no Chrome e apresentou a nova área do contador. As capturas do painel e do login foram inspecionadas.
+- **PASS**, código 0 — `node --check frontend/mvp/dashboard.js` e `git diff --check HEAD`.
+
+**Status** — READY_FOR_REVIEW. Sugestão de commit `feat: redesenhar painel e telas de acesso do MVP`.

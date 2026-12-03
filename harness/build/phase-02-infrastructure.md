@@ -1,6 +1,6 @@
 # Sprint 2 — Infraestrutura Docker
 
-**Status** — READY_FOR_REVIEW. Validação no Ubuntu concluída. Aceite do Product Owner PENDING.
+**Status** — APPROVED pelo Product Owner em 2026-12-02. Validação no Ubuntu concluída.
 
 ## Objetivo
 
@@ -54,4 +54,4 @@ Executar o pipeline ou suas verificações em Docker Engine autorizado com proje
 
 ## Condições de bloqueio
 
-O avanço para a Sprint 3 depende do aceite da Sprint 2 e da autorização do Product Owner.
+A Sprint 2 foi aprovada. O Product Owner autorizou o [MVP local](mvp-pncp.md) como recorte para apresentação. A implementação completa da Sprint 3 segue o roteiro próprio.

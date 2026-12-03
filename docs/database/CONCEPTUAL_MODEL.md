@@ -5,6 +5,7 @@ Modelo **PROPOSED** para orientar as decisões de persistência. Identificadores
 | Entidade | Relações e responsabilidade |
 | --- | --- |
 | Cliente | Delimita carteira e escopo administrativo. Tem vínculos com municípios monitorados. |
+| Grupo de contadores | Fronteira de acesso dos usuários à carteira, ao histórico e às entregas. O modelo físico do tenant permanece pendente. |
 | Município | Delimita recursos e atribuições dentro do cliente. Contém órgãos e vínculos monitoráveis. |
 | Órgão | Pertence ao município no escopo e associa CNPJs autorizáveis. |
 | CNPJ | Identificador textual ligado a um órgão e ao escopo monitorado. Mantém histórico de autorização. |
@@ -21,7 +22,7 @@ Modelo **PROPOSED** para orientar as decisões de persistência. Identificadores
 | Regra | Versão de expressão determinística, fonte, vigência e aprovação jurídica. |
 | Resultado de regra | Aplicação a entradas identificadas, com versão, resultado e justificativa. |
 | Aprovação | Decisão humana ligada à versão exata, conteúdo, destino, revisor e vigência. |
-| Notificação | Intenção de comunicação aprovada vinculada ao escopo, versão e destino. |
+| Notificação | Intenção de entrega vinculada ao tenant e ao destino. Referencia um evento factual oficial ou uma versão com aprovação humana. |
 | Entrega | Registro de tentativa, estado, chave de idempotência e referência do canal quando disponível. |
 | Contrato | Entidade vinculada à contratação quando a fonte sustentar a relação. |
 | Aditivo | Versão ou evento vinculado ao contrato, com origem e efeito temporal a validar. |
@@ -30,7 +31,7 @@ Modelo **PROPOSED** para orientar as decisões de persistência. Identificadores
 
 ## Integridade
 
-- Vínculos internos preservam o mesmo cliente e município em todo o ciclo de vida. Revogação de acesso afeta usos futuros, mantendo a trilha autorizada.
+- Vínculos internos preservam o tenant do grupo e os escopos aplicáveis de cliente e município. Revogação de acesso afeta usos futuros, mantendo a trilha autorizada.
 - CNPJs serão tratados como texto para aceitar representação numérica e alfanumérica e preservar zeros ou caracteres significativos. Normalização, formato, dígitos verificadores e aceitação pelo PNCP serão confirmados pela especificação oficial aplicável.
 - A chave lógica da contratação depende de identidade externa confirmada e é única dentro do escopo estabelecido. Uma observação nova cria um evento quando representa mudança efetiva.
 - Documentos, evidências, análises e regras referenciam versões identificáveis. Alterações invalidam a aprovação anterior para envio de conteúdo atualizado.

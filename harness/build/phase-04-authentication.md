@@ -1,6 +1,6 @@
 # Sprint 4 — Autenticação e autorização
 
-**Status** — PROPOSED. Roteiro preliminar sujeito à autorização da fase.
+**Status** — READY_FOR_REVIEW no recorte autorizado de conta local e Minhas Carteiras.
 
 ## Objetivo
 
@@ -8,23 +8,29 @@ Controlar acesso por identidade, papel e recurso.
 
 ## Escopo
 
-Identidade, sessões, MFA privilegiado, usuários, permissões e atribuições.
+Sessões locais de contador, provisionamento pelo operador, revogação e leitura de carteiras atribuídas. O grupo e a conta são derivados da sessão. O recorte de teste local inclui uma conta administrativa de 24 horas para criar grupos isolados e provisionar contadores nos grupos que ela criar. Administração operacional, SSO e MFA privilegiado permanecem pendentes.
 
 ## Fora do escopo
 
-Coleta e notificações.
+Coleta automatizada, notificações e implantação no VPS de destino.
 
 ## Pré-requisitos
 
-Provedor decidido, matriz revisada e banco disponível.
+PostgreSQL com migração da Sprint 3, operador com acesso ao Docker e conta provisionada. O recorte atual usa identidade local.
 
 ## Entregáveis
 
-Autenticação, gestão de usuários e verificações de escopo.
+Login, logout, comandos administrativos, tela Minhas Carteiras e [guia Ubuntu com Portainer](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md).
 
 ## Critérios de aceite
 
-Sessão expirada é recusada e usuário sem atribuição é impedido de acessar o recurso.
+| ID | Estado | Evidência |
+| --- | --- | --- |
+| S4-CA-01 | PASS | Sessão válida, senha rejeitada, bloqueio por tentativas, expiração, logout e desativação verificados via HTTP em stack descartável. |
+| S4-CA-02 | PASS | Três contadores em dois grupos. A API respeita tenant, conta e entidade, e a revogação remove a atribuição da resposta. |
+| S4-CA-03 | PASS | Tela de login aberta no navegador local. A API retorna 401 sem sessão e a consulta pública permanece disponível. |
+| S4-CA-04 | PASS local | Definição Portainer gerada e validada por Compose. Execução no VPS e proxy HTTPS real ficaram NOT_EXECUTED. |
+| S4-CA-05 | PASS | Em Docker descartável, criação de grupos e de contas, login de contador, auditoria e isolamento entre administradores. Um contador, um grupo externo e uma sessão expirada foram recusados. |
 
 ## Riscos
 
@@ -36,8 +42,8 @@ Sprint 3, ADR-0003.
 
 ## Testes previstos
 
-Sessão, MFA, operações sem permissão e acesso entre municípios.
+Sessão, operações sem permissão, acesso entre grupos, acesso entre contadores do mesmo grupo e acesso por entidade. MFA será testado na etapa que o implementar.
 
 ## Condições de bloqueio
 
-Provedor ou regras de autorização indisponíveis.
+O uso local requer uma conta provisionada e um destino autorizado para o acesso. A próxima sprint depende de revisão e autorização.

@@ -6,7 +6,7 @@ Fluxos **PROPOSED**. Identificadores e capacidade do PNCP serão investigados na
 
 ```mermaid
 flowchart LR
-    Scope["CNPJs autorizados"] --> Collect["Coleta e reconciliação"]
+    Scope["Carteiras por tenant e CNPJs autorizados"] --> Collect["Coleta e reconciliação"]
     Src["PNCP"] --> Collect
     Collect --> Facts["Contratações e eventos versionados"]
     Collect --> Q["Documentos em quarentena"]
@@ -14,6 +14,8 @@ flowchart LR
     Extract --> AI["Análise com evidências"]
     Extract --> Rule["Regras determinísticas"]
     Facts --> Rule
+    Facts --> Factual["Evento factual oficial e destino autorizado"]
+    Factual --> Delivery
     AI --> Review["Revisão humana"]
     Rule --> Review
     Review --> Approve["Aprovação por versão e destino"]

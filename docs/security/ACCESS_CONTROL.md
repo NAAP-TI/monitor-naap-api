@@ -18,6 +18,6 @@ Matriz **PROPOSED**. Negação por padrão. A concessão depende de identidade a
 | Consulta de auditoria | E | E | — | — | — |
 | Configurações operacionais | E | E | — | — | — |
 
-O envio humano autoriza a solicitação somente com aprovação válida. O worker usa identidade de serviço dedicada, com acesso apenas ao trabalho autorizado e revalidação de versão, escopo e destino. Alterações de papel, atribuição, decisão, versionamento e envio geram trilha auditável. A autorização também deve abranger downloads, exports, pesquisas e processos de fundo.
+O worker usa identidade de serviço dedicada e revalida o vínculo do destinatário com a carteira no mesmo tenant. Alertas factuais oficiais podem ser enviados automaticamente. Mensagens com análise ou recomendação exigem aprovação humana da versão e do destino. Alterações de papel, atribuição, decisão, versionamento e envio geram trilha auditável. A autorização também abrange downloads, exportações, pesquisas e processos de fundo.
 
 **PENDING** — decidir se um analista pode aprovar a própria análise. A política inicial nega autoaprovação, inclusive por acúmulo de papéis, até decisão do Product Owner.

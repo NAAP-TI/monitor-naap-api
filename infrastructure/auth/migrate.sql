@@ -1,0 +1,154 @@
+\set ON_ERROR_STOP on
+
+BEGIN;
+SELECT pg_advisory_xact_lock(737773730003::bigint);
+SET LOCAL search_path TO pg_catalog, naap_portfolio;
+SET LOCAL password_encryption TO 'scram-sha-256';
+
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 2
+) AS auth_v2_applied \gset
+
+\if :auth_v2_applied
+    \echo Migration 0002 already applied.
+\else
+    \getenv auth_db_password NAAP_AUTH_DB_PASSWORD
+
+    CREATE ROLE naap_portfolio_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+        NOREPLICATION NOBYPASSRLS;
+    ALTER ROLE naap_portfolio_api PASSWORD :'auth_db_password';
+    GRANT naap_portfolio_runtime TO naap_portfolio_api WITH INHERIT FALSE, SET TRUE;
+
+    CREATE SCHEMA naap_auth;
+    REVOKE ALL ON SCHEMA naap_auth FROM PUBLIC;
+
+    CREATE TABLE naap_auth.credential (
+        username text PRIMARY KEY CHECK (username ~ '^[a-z0-9][a-z0-9._-]{2,63}$'),
+        tenant_id uuid NOT NULL,
+        account_id uuid NOT NULL,
+        password_hash text NOT NULL,
+        enabled boolean NOT NULL DEFAULT true,
+        UNIQUE (tenant_id, account_id),
+        FOREIGN KEY (tenant_id, account_id) REFERENCES naap_portfolio.account (tenant_id, account_id)
+    );
+
+    CREATE TABLE naap_auth.session (
+        token_digest text PRIMARY KEY CHECK (token_digest ~ '^[0-9a-f]{64}$'),
+        username text NOT NULL REFERENCES naap_auth.credential,
+        expires_at timestamptz NOT NULL
+    );
+
+    CREATE INDEX session_expiration ON naap_auth.session (expires_at);
+
+    GRANT USAGE ON SCHEMA naap_auth TO naap_portfolio_api;
+    GRANT SELECT ON naap_auth.credential TO naap_portfolio_api;
+    GRANT SELECT, INSERT, DELETE ON naap_auth.session TO naap_portfolio_api;
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (2);
+    \unset auth_db_password
+\endif
+
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 3
+) AS auth_v3_applied \gset
+
+\if :auth_v3_applied
+    \echo Migration 0003 already applied.
+\else
+    ALTER TABLE naap_auth.credential ADD COLUMN temporary_admin_until timestamptz;
+
+    CREATE TABLE naap_auth.demo_group (
+        owner_username text NOT NULL REFERENCES naap_auth.credential,
+        normalized_name text NOT NULL,
+        tenant_id uuid PRIMARY KEY REFERENCES naap_portfolio.tenant,
+        UNIQUE (owner_username, normalized_name)
+    );
+
+    CREATE FUNCTION naap_auth.require_demo_admin(session_digest text)
+        RETURNS naap_auth.credential
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+    AS $function$
+    DECLARE
+        actor naap_auth.credential;
+    BEGIN
+        SELECT c.* INTO actor
+        FROM naap_auth.credential AS c JOIN naap_auth.session AS s USING (username)
+        WHERE s.token_digest = session_digest AND s.expires_at > clock_timestamp()
+          AND c.enabled AND c.temporary_admin_until > clock_timestamp()
+        FOR UPDATE OF c;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Temporary administrator required' USING ERRCODE = '42501';
+        END IF;
+        RETURN actor;
+    END;
+    $function$;
+
+    CREATE FUNCTION naap_auth.list_demo_groups(session_digest text)
+        RETURNS TABLE (id uuid, name text, members bigint, expires_at timestamptz)
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+    AS $function$
+    DECLARE
+        actor naap_auth.credential := naap_auth.require_demo_admin(session_digest);
+    BEGIN
+        RETURN QUERY
+        SELECT t.tenant_id, t.name, count(c.username), actor.temporary_admin_until
+        FROM (SELECT 1) AS anchor
+        LEFT JOIN naap_auth.demo_group AS g ON g.owner_username = actor.username
+        LEFT JOIN naap_portfolio.tenant AS t USING (tenant_id)
+        LEFT JOIN naap_auth.credential AS c USING (tenant_id)
+        GROUP BY t.tenant_id, t.name
+        ORDER BY t.name, t.tenant_id;
+    END;
+    $function$;
+
+    CREATE FUNCTION naap_auth.create_demo_group(session_digest text, group_name text)
+        RETURNS uuid
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+    AS $function$
+    DECLARE
+        actor naap_auth.credential := naap_auth.require_demo_admin(session_digest);
+        new_tenant uuid;
+    BEGIN
+        INSERT INTO naap_portfolio.tenant (name) VALUES (group_name) RETURNING tenant_id INTO new_tenant;
+        INSERT INTO naap_auth.demo_group (owner_username, normalized_name, tenant_id)
+        VALUES (actor.username, lower(group_name), new_tenant);
+        INSERT INTO naap_portfolio.audit_event
+            (tenant_id, actor_account_id, action, resource_type, resource_key, outcome)
+        VALUES (actor.tenant_id, actor.account_id, 'group.created', 'tenant', new_tenant::text, 'success');
+        RETURN new_tenant;
+    END;
+    $function$;
+
+    CREATE FUNCTION naap_auth.create_demo_account(
+        session_digest text, target_tenant uuid, new_username text, person_name text, stored_password text
+    ) RETURNS void
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+    AS $function$
+    DECLARE
+        actor naap_auth.credential := naap_auth.require_demo_admin(session_digest);
+        new_account uuid;
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM naap_auth.demo_group
+            WHERE tenant_id = target_tenant AND owner_username = actor.username
+        ) THEN
+            RAISE EXCEPTION 'Group outside scope' USING ERRCODE = '42501';
+        END IF;
+        INSERT INTO naap_portfolio.account (tenant_id, display_name)
+        VALUES (target_tenant, person_name) RETURNING account_id INTO new_account;
+        INSERT INTO naap_auth.credential (username, tenant_id, account_id, password_hash)
+        VALUES (new_username, target_tenant, new_account, stored_password);
+        INSERT INTO naap_portfolio.audit_event
+            (tenant_id, actor_account_id, action, resource_type, resource_key, outcome)
+        VALUES (actor.tenant_id, actor.account_id, 'account.created', 'account', new_account::text, 'success');
+    END;
+    $function$;
+
+    REVOKE ALL ON FUNCTION naap_auth.require_demo_admin(text), naap_auth.list_demo_groups(text),
+        naap_auth.create_demo_group(text, text),
+        naap_auth.create_demo_account(text, uuid, text, text, text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION naap_auth.list_demo_groups(text), naap_auth.create_demo_group(text, text),
+        naap_auth.create_demo_account(text, uuid, text, text, text) TO naap_portfolio_api;
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (3);
+\endif
+
+COMMIT;

@@ -4,15 +4,15 @@
 
 ## Objetivo
 
-Entregar conteúdo aprovado e rastrear tentativas.
+Entregar alertas factuais e mensagens de análise autorizadas aos responsáveis, com registro de tentativas.
 
 ## Escopo
 
-Telegram, WhatsApp oficial conforme autorização, histórico e retentativas.
+Slack, e-mail e WhatsApp oficial, com isolamento por tenant, histórico e retentativas.
 
 ## Fora do escopo
 
-Disparos sem aprovação e canais não autorizados.
+Disparos a destinos não autorizados e envio de análise ou recomendação sem aprovação humana.
 
 ## Pré-requisitos
 
@@ -24,7 +24,7 @@ Adaptadores autorizados, entregas e reconciliação.
 
 ## Critérios de aceite
 
-Envio sem aprovação é bloqueado e resultado ambíguo é reconciliado antes de nova tentativa.
+Alerta factual oficial pode sair automaticamente para o destino autorizado no mesmo tenant. Mensagem com análise ou recomendação exige aprovação da versão e do destino. Resultados ambíguos são reconciliados antes de nova tentativa.
 
 ## Riscos
 
@@ -32,11 +32,11 @@ Duplicidade, entrega ao destino errado e sucesso remoto sem registro local.
 
 ## Dependências
 
-Sprint 9, ADR-0004 e ADR-0005.
+Carteiras e monitoramento. A trilha de análises depende da Sprint 9. As decisões de implementação devem alinhar ADR-0004 e ADR-0005 aos [requisitos do produto](../../docs/requirements/PRODUCT_REQUIREMENTS.md).
 
 ## Testes previstos
 
-Falha de entrega, reprocessamento, mudança de versão e resposta ambígua.
+Alerta automático válido, destino de outro tenant, análise sem aprovação, falha de entrega, reprocessamento, mudança de versão e resposta ambígua.
 
 ## Condições de bloqueio
 

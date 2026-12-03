@@ -2,7 +2,7 @@
 
 ## Status
 
-**PROPOSED**
+**APPROVED** para a Sprint 3 em 2026-12-02. O Product Owner autorizou PostgreSQL compartilhado com isolamento por grupo e validação em banco separado.
 
 ## Contexto
 
@@ -19,6 +19,10 @@ Banco por cliente, esquema por cliente ou banco compartilhado com escopo explíc
 ## Decisão proposta
 
 Propor banco compartilhado com escopo por cliente e município, autorização por recurso e avaliação de políticas adicionais no banco.
+
+## Decisão aplicada na Sprint 3
+
+O grupo de contadores é o tenant. Município e entidade identificam recursos da carteira dentro dele. Use chaves compostas por tenant para preservar a integridade dos vínculos e regras de segurança por linha (RLS) para limitar leitura e escrita ao tenant autorizado da transação. Mantenha a consulta pública do PNCP separada dos dados internos de carteira. As permissões por contador dentro do grupo pertencem à fase de autenticação e autorização. Consulte o [schema de carteiras](../../infrastructure/database/README.md).
 
 ## Justificativa
 

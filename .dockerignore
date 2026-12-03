@@ -1,0 +1,11 @@
+**
+!backend/
+!backend/mvp/
+!backend/mvp/*.py
+!backend/mvp/requirements.txt
+!backend/mvp/Dockerfile
+!frontend/
+!frontend/mvp/
+!frontend/mvp/*.html
+!frontend/mvp/*.css
+!frontend/mvp/*.js

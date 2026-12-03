@@ -1,0 +1,84 @@
+services:
+  postgres:
+    volumes:
+      - ./mvp/init.sh:/docker-entrypoint-initdb.d/01-naap-mvp.sh:ro
+    secrets:
+      - mvp_db_password
+
+  mvp:
+    image: ${NAAP_APP_IMAGE:-naap-monitor:local}
+    build:
+      context: ..
+      dockerfile: backend/mvp/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      portfolio-migrations:
+        condition: service_completed_successfully
+    environment:
+      NAAP_MVP_DB_NAME: ${POSTGRES_DB:-naap_monitor}
+      NAAP_MVP_DB_PASSWORD_FILE: /run/secrets/mvp_db_password
+      NAAP_AUTH_DB_PASSWORD_FILE: /run/secrets/auth_db_password
+      NAAP_PUBLIC_ORIGIN: ${NAAP_PUBLIC_ORIGIN:-}
+      NAAP_LOCAL_ADMIN_DEMO: ${NAAP_LOCAL_ADMIN_DEMO:-0}
+    secrets:
+      - mvp_db_password
+      - auth_db_password
+    networks: [private, egress]
+    ports:
+      - "127.0.0.1:${NAAP_HTTP_PORT:-8010}:8010"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8010/api/saude', timeout=5).close()"]
+      interval: 5s
+      timeout: 6s
+      retries: 8
+
+  portfolio-migrations:
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/naap-auth/migrate.sh"]
+    user: postgres
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-naap_monitor}
+      PGUSER: ${POSTGRES_USER:-naap_monitor_local_admin}
+    networks: [private]
+    volumes:
+      - ./database:/naap-db:ro
+      - ./auth:/naap-auth:ro
+    secrets: [postgres_password, auth_db_password]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  accounts-admin:
+    image: ${NAAP_APP_IMAGE:-naap-monitor:local}
+    profiles: [admin]
+    entrypoint: ["python", "-m", "backend.mvp.provision"]
+    environment:
+      NAAP_MVP_DB_NAME: ${POSTGRES_DB:-naap_monitor}
+      NAAP_DB_ADMIN_USER: ${POSTGRES_USER:-naap_monitor_local_admin}
+      NAAP_DB_ADMIN_PASSWORD_FILE: /run/secrets/postgres_password
+    networks: [private]
+    secrets: [postgres_password]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  egress:
+    driver: bridge
+
+secrets:
+  postgres_password:
+    file: ${NAAP_SECRET_DIR:-./secrets/mvp}/postgres_password
+  mvp_db_password:
+    file: ${NAAP_SECRET_DIR:-./secrets/mvp}/mvp_db_password
+  auth_db_password:
+    file: ${NAAP_SECRET_DIR:-./secrets/mvp}/auth_db_password

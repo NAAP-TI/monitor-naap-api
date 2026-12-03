@@ -11,8 +11,9 @@ Todos os itens estão **PENDING**.
 | Qual orçamento de processamento por mês e por carteira? | Limites, priorização e alarmes |
 | Quais prazos e regras de retenção se aplicam a cada classe? | Expurgo, backups e evidências |
 | Qual provedor de identidade e quais políticas de autenticação? | Sessões, MFA e provisionamento |
-| Quais canais de notificação estreiam e quem autoriza destinatários? | Provedores e fluxo de envio |
-| Qual política de aprovação e segregação? Um analista pode aprovar sua própria análise? | Controle de revisão |
+| Em que ordem Slack, e-mail e WhatsApp serão integrados e quem autoriza destinatários por tenant? | Provedores e fluxo de envio |
+| Quem pode revisar uma análise ou recomendação? Um analista pode aprovar a própria análise? | Segregação da revisão humana |
+| Que permissões diferenciam contador, líder e administração dentro de cada grupo? | Visibilidade de carteiras e atribuições |
 | Quem valida normas, vigência, aplicabilidade e exceções? | Governança de regras jurídicas |
 | Quais metas de serviço e recuperação são esperadas? | Critérios de carga, infraestrutura e disponibilidade |
 | Qual identidade visual deve orientar o painel e os relatórios? | Projeto de interface |

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151a24">
+  <title>NAAP Monitor — Minhas Carteiras</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/portfolio.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir para o conteúdo</a>
+  <aside class="sidebar" aria-label="Navegação">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>NAAP <strong>Monitor</strong></span></div>
+    <nav aria-label="Seções">
+      <a href="/"><span class="nav-icon nav-grid" aria-hidden="true"></span>Consulta pública</a>
+      <a class="active" href="/minhas-carteiras" aria-current="page"><span class="nav-icon nav-folder" aria-hidden="true"></span>Minhas Carteiras</a>
+      <a id="admin-link" href="/administracao" hidden><span class="nav-icon nav-team" aria-hidden="true"></span>Administração</a>
+    </nav>
+    <div class="sidebar-footer"><span>Fonte oficial</span><a href="https://pncp.gov.br/app/editais" target="_blank" rel="noopener noreferrer">Portal Nacional de<br>Contratações Públicas</a></div>
+  </aside>
+
+  <main id="main">
+    <div class="workspace-bar"><span>NAAP Monitor <span aria-hidden="true">/</span> <strong>Minhas Carteiras</strong></span><button id="sign-out" type="button" hidden>Sair</button></div>
+    <header class="page-header">
+      <div><h1>Minhas Carteiras</h1><p>Prefeituras e entidades atribuídas à sua conta.</p></div>
+    </header>
+    <p id="portfolio-status" class="portfolio-message" role="status" aria-live="polite">Verificando a sessão…</p>
+
+    <section class="panel login-panel" id="login-panel" aria-labelledby="login-title" hidden>
+      <div class="login-cover">
+        <div class="login-emblem" aria-hidden="true"><i></i><i></i><i></i></div>
+        <h2>Área do contador</h2>
+        <p>Acesse as prefeituras e os órgãos vinculados ao seu grupo.</p>
+        <a href="/">Consultar licitações públicas <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="login-body">
+      <div class="heading"><h2 id="login-title">Acesse sua conta</h2><p>Use as credenciais fornecidas pelo administrador do escritório.</p></div>
+      <form id="login-form" method="post">
+        <label>Usuário<input name="username" autocomplete="username" required minlength="3" maxlength="64" autocapitalize="none" spellcheck="false"></label>
+        <label>Senha<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <button id="sign-in" class="primary" type="submit">Entrar</button>
+      </form>
+      </div>
+    </section>
+
+    <section id="portfolio" aria-labelledby="portfolio-title" hidden>
+      <div class="metrics portfolio-metrics">
+        <article class="panel metric identity-metric"><span>Seu perfil</span><h2 id="portfolio-title"></h2><p id="portfolio-group"></p></article>
+        <article class="panel metric"><span>Prefeituras</span><strong id="portfolio-count">0</strong><p>Municípios atribuídos</p></article>
+        <article class="panel metric"><span>Entidades</span><strong id="entity-count">0</strong><p>Órgãos na sua carteira</p></article>
+      </div>
+      <div class="portfolio-grid" id="municipalities"></div>
+      <div id="portfolio-empty" class="panel empty" hidden>
+        <strong>Nenhuma carteira atribuída</strong>
+        <p>As prefeituras aparecem aqui quando o administrador faz a atribuição.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

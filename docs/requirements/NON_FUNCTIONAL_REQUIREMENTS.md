@@ -23,4 +23,4 @@ Metas **PROPOSED**. O SLA, os limites de capacidade e objetivos numéricos de re
 
 O intervalo inicial de consulta proposto é de **5 minutos**, ajustável conforme disponibilidade e limites confirmados da API. O tempo efetivo de detecção também depende da disponibilização pela fonte, paginação, fila e recuperação de falhas. Meça o atraso separadamente quando a fonte fornecer timestamps válidos.
 
-Testes devem evidenciar bloqueio de acesso entre municípios, bloqueio de envio externo sem aprovação, ausência de duplicação lógica, rastreabilidade da análise e recuperação após falhas.
+Testes devem evidenciar isolamento entre tenants, bloqueio de envio a destinatário fora da carteira autorizada, entrega de alerta factual sem revisão individual e bloqueio de análise ou recomendação sem aprovação. Devem comprovar também ausência de duplicação lógica, rastreabilidade e recuperação após falhas.

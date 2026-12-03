@@ -2,20 +2,23 @@
 
 | Campo | Estado |
 | --- | --- |
-| Sprint | 2 — Infraestrutura Docker. READY_FOR_REVIEW. |
-| Tarefas | S2-01 a S2-04 READY_FOR_REVIEW. |
-| Branch ativa | `codex/02-infrastructure` |
-| Último commit relevante | `2c9fb26` — encerramento da Sprint 1, publicado em `origin/codex/01-pncp-discovery`. |
-| Última sprint aprovada | Sprint 1, APPROVED em 2026-12-02. |
-| Última atividade concluída | Validação no Ubuntu da autenticação e da persistência após recriar os contêineres temporários. |
-| Arquivos relevantes | [Compose](../../infrastructure/compose.yaml), [procedimentos](../../infrastructure/README.md), [envio por SSH](../../infrastructure/deploy-test.ps1), [teste sintético](../../infrastructure/smoke-test.sh), [roteiro Sprint 2](../build/phase-02-infrastructure.md) e [build log](../build-log.md). |
-| Funcionalidades implementadas | Fundação, descoberta do PNCP e configuração Docker de desenvolvimento para PostgreSQL e Redis. |
-| Funcionalidades pendentes | Schema e papéis de banco, backend, frontend, autenticação da aplicação, coletor, documentos, IA, regras, revisão, notificações e operação. |
-| Resultados de testes | PASS do teste sintético no Ubuntu, conforme saída enviada pelo Product Owner. Persistência e limpeza dos recursos temporários confirmadas. Execução do workflow no GitHub permanece NOT_EXECUTED. |
-| Decisões autorizadas | Aceite, commit e push da Sprint 1 e início da Sprint 2 em 2026-12-02. |
-| Decisões propostas e pendentes | Aceites das Sprints 0 e 2, cinco ADRs, armazenamento de objetos, versões de runtime restantes, matriz de acesso, metas e decisões do PNCP. |
-| Riscos | Capacidade do host para workloads da aplicação e execução no GitHub Actions ainda sem evidência. |
-| Bloqueios | Aceite da Sprint 2 e autorização para iniciar a Sprint 3 pendentes. |
-| Próxima atividade autorizada | Revisão da entrega da Sprint 2 pelo Product Owner. |
+| Fase | Sprint 4 — Login local e Minhas Carteiras. READY_FOR_REVIEW. |
+| Tarefas | Sessões, escopo por conta e tenant, provisionamento e guia de deploy da [Sprint 4](../build/phase-04-authentication.md). |
+| Branch ativa | `codex/mvp-pncp` |
+| Último commit relevante | `73fc218` — infraestrutura e testes de fumaça, sincronizado de `origin/main`. |
+| Última sprint aprovada | Sprint 3, APPROVED em 2026-12-02. |
+| Última atividade concluída | Redesenho do painel de consulta, de Minhas Carteiras e da administração, validado no Chrome e ativo no Docker local. |
+| Arquivos relevantes | [Banco de carteiras](../../infrastructure/database/README.md), [Sprint 4](../build/phase-04-authentication.md), [guia Ubuntu com Portainer](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md) e [build log](../build-log.md). |
+| Funcionalidades implementadas | Base de carteiras e auditoria, login e sessões, provisionamento por CLI, visualização da carteira atribuída, consulta pública separada e administração temporária local de novos grupos e contadores. |
+| Funcionalidades pendentes | Administração operacional, SSO, MFA privilegiado, coleta agendada, documentos, IA, revisão, notificações e implantação no VPS. |
+| Resultados de testes | PASS de login, revogação, expiração, isolamento de tenant e conta, Compose gerado e saúde do Docker local. |
+| Decisões autorizadas | Aceite da Sprint 3 e recorte Sprint 4 com autenticação, Minhas Carteiras e documentação para Ubuntu e Portainer. |
+| Prioridade de produto confirmada | Monitoramento contínuo das carteiras, grupos isolados por tenant e alertas factuais automáticos por Slack, e-mail e WhatsApp. Análises e recomendações exigem revisão humana. |
+| Decisões propostas e pendentes | Aceite da Sprint 0, do MVP e do recorte Sprint 4. SSO e permissões administrativas permanecem pendentes. |
+| Riscos | A instalação no VPS depende dos arquivos de segredo, do volume correto e da configuração de acesso privado por SSH ou proxy HTTPS. |
+| Bloqueios | O acesso administrativo local exige conta temporária ativa. A Sprint 5 depende de autorização. |
+| Próxima atividade autorizada | Revisão da Sprint 4 e do procedimento de deploy pelo Product Owner. |
 
 Consulte as [restrições](CONSTRAINTS.md), as [questões abertas](OPEN_QUESTIONS.md) e a [matriz histórica da Sprint 0](../build/sprint-00-acceptance.md).
+
+Para retomar em outro chat, leia os [requisitos do produto](../../docs/requirements/PRODUCT_REQUIREMENTS.md). O mesmo documento registra a visão futura de checklist do contador, acompanhamento pela liderança, dashboard de evolução e possíveis premiações.
