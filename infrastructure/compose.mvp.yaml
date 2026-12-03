@@ -52,7 +52,7 @@ services:
     volumes:
       - ./database:/naap-db:ro
       - ./auth:/naap-auth:ro
-    secrets: [postgres_password, auth_db_password]
+    secrets: [postgres_password, auth_db_password, mvp_db_password]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

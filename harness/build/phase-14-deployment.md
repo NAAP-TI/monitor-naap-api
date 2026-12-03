@@ -22,6 +22,8 @@ Infraestrutura aprovada e hardening revisado.
 
 Procedimentos de implantação, rollback, restauração e monitoramento.
 
+Os guias de [deploy no Ubuntu](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md) e [migração para outro servidor](../../infrastructure/MIGRACAO_SERVIDOR.md) documentam o estado do MVP. A validação de operação da Sprint 14 continua pendente.
+
 ## Critérios de aceite
 
 Equipe demonstra checagens de saúde, alertas, rollback e restauração em ambiente autorizado.

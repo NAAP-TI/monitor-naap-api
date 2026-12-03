@@ -20,6 +20,9 @@ def parser():
     temporary = commands.add_parser("temporary-admin")
     temporary.add_argument("username")
     temporary.add_argument("--password-stdin", action="store_true")
+    bootstrap = commands.add_parser("bootstrap-admin", help="Cria o primeiro administrador geral.")
+    bootstrap.add_argument("username")
+    bootstrap.add_argument("name")
     municipality = commands.add_parser("municipality")
     municipality.add_argument("tenant", type=UUID)
     municipality.add_argument("ibge")
@@ -57,7 +60,13 @@ def manage(db, args, stored_password):
         ).fetchone()[0]
         audit(db, tenant, "group.created", "tenant", tenant)
         return str(tenant)
-    if args.command in {"account", "temporary-admin"}:
+    if args.command in {"account", "temporary-admin", "bootstrap-admin"}:
+        general_admin = args.command == "bootstrap-admin"
+        if general_admin:
+            db.execute("SELECT pg_advisory_xact_lock(737773730004::bigint)")
+            if db.execute("SELECT 1 FROM naap_auth.credential WHERE general_admin").fetchone():
+                raise ValueError("O administrador geral inicial já foi criado.")
+            args.tenant = manage(db, argparse.Namespace(command="group", name="Administração geral"), None)
         if args.command == "temporary-admin":
             args.tenant = manage(db, argparse.Namespace(command="group", name="Administração de teste"), None)
             args.name = "Administrador temporário"
@@ -70,12 +79,14 @@ def manage(db, args, stored_password):
         ).fetchone()[0]
         db.execute(
             """
-            INSERT INTO naap_auth.credential (username, tenant_id, account_id, password_hash)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO naap_auth.credential (username, tenant_id, account_id, password_hash, general_admin)
+            VALUES (%s, %s, %s, %s, %s)
             """,
-            (args.username, args.tenant, account, stored_password),
+            (args.username, args.tenant, account, stored_password, general_admin),
         )
         audit(db, args.tenant, "account.created", "account", account)
+        if general_admin:
+            audit(db, args.tenant, "general_admin.granted", "account", account)
         if args.command == "temporary-admin":
             db.execute(
                 """
@@ -112,6 +123,7 @@ def manage(db, args, stored_password):
     if args.command == "disable":
         db.execute("UPDATE naap_auth.credential SET enabled = false WHERE username = %s", (args.username,))
         db.execute("DELETE FROM naap_auth.session WHERE username = %s", (args.username,))
+        db.execute("DELETE FROM naap_auth.general_session WHERE username = %s", (args.username,))
         audit(db, tenant, "account.disabled", "account", account_id)
         return args.username
     if args.command == "assign":
@@ -147,7 +159,11 @@ def main():
         if not USERNAME_PATTERN.fullmatch(args.username):
             cli.error("Usuário deve ter 3 a 64 caracteres: letras ASCII, números, ponto, hífen ou sublinhado.")
     stored_password = None
-    if args.command in {"account", "temporary-admin"}:
+    if args.command == "bootstrap-admin":
+        args.name = args.name.strip()
+        if not 1 <= len(args.name) <= 100:
+            cli.error("Informe um nome de 1 a 100 caracteres.")
+    if args.command in {"account", "temporary-admin", "bootstrap-admin"}:
         if getattr(args, "password_stdin", False):
             if sys.stdin.isatty():
                 cli.error("Use um pipe seguro ou omita --password-stdin.")

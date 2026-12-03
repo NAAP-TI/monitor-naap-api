@@ -20,7 +20,7 @@ O uso previsto é individual e local. Autenticação de usuários, carteira de c
 
 ## Apresentação
 
-1. Abra [o painel local](http://127.0.0.1:8010/). A janela inicial exibe pregões eletrônicos do Maranhão publicados em 01/12/2026.
+1. Abra [o painel local](http://127.0.0.1:8010/), entre com uma conta provisionada e selecione **Consulta de licitações** em **Meu perfil**. Os filtros iniciais selecionam pregões eletrônicos do Maranhão publicados em 01/12/2026.
 2. Clique em **Consultar PNCP** para buscar ao vivo. Compare o total do PNCP com a quantidade nesta página. O PNCP pode levar dezenas de segundos.
 3. Use **Buscar nesta página** para localizar um município ou texto do objeto. Abra uma contratação e confira o controle, a situação, a publicação e o link ao registro oficial.
 4. Use **Próxima** para mudar de página. Páginas já obtidas são lidas do banco e o painel exibe a hora da coleta. Se o PNCP falhar, a interface mantém o último resultado disponível com seu contexto.

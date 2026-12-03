@@ -39,6 +39,7 @@ def session_digest(request: Request, *, write: bool = False) -> str:
     digest = auth.read_token(request)
     if not digest:
         raise HTTPException(401, "Entre com a conta temporária de administração.")
+    auth.require_browser_session(request, auth.Session(digest))
     return digest
 
 

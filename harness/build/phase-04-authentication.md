@@ -8,11 +8,11 @@ Controlar acesso por identidade, papel e recurso.
 
 ## Escopo
 
-Sessões locais de contador, provisionamento pelo operador, revogação e leitura de carteiras atribuídas. O grupo e a conta são derivados da sessão. O recorte de teste local inclui uma conta administrativa de 24 horas para criar grupos isolados e provisionar contadores nos grupos que ela criar. Administração operacional, SSO e MFA privilegiado permanecem pendentes.
+Sessões locais de contador, provisionamento pelo operador, revogação e leitura de carteiras atribuídas. O grupo e a conta são derivados da sessão. A homologação privada também inclui um administrador geral inicial, sem CNPJ e carteira, com gestão de grupos, usuários, municípios, entidades e concessões. O laboratório possui uma conta administrativa de 24 horas restrita aos grupos que ela criar. SSO, MFA privilegiado e administração em origem pública permanecem pendentes.
 
 ## Fora do escopo
 
-Coleta automatizada, notificações e implantação no VPS de destino.
+Coleta automatizada, envio de notificações e implantação no VPS de destino. A refatoração autorizada inclui o acesso autenticado à consulta pontual e o registro de preferências pessoais de avisos no perfil.
 
 ## Pré-requisitos
 
@@ -20,7 +20,7 @@ PostgreSQL com migração da Sprint 3, operador com acesso ao Docker e conta pro
 
 ## Entregáveis
 
-Login, logout, comandos administrativos, tela Minhas Carteiras e [guia Ubuntu com Portainer](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md).
+Login, logout, comandos administrativos, tela Minhas Carteiras, [guia Ubuntu com Portainer](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md) e [roteiro de primeiro administrador e acessos](../../docs/security/PRIMEIRO_ADMIN.md).
 
 ## Critérios de aceite
 
@@ -31,6 +31,8 @@ Login, logout, comandos administrativos, tela Minhas Carteiras e [guia Ubuntu co
 | S4-CA-03 | PASS | Tela de login aberta no navegador local. A API retorna 401 sem sessão e a consulta pública permanece disponível. |
 | S4-CA-04 | PASS local | Definição Portainer gerada e validada por Compose. Execução no VPS e proxy HTTPS real ficaram NOT_EXECUTED. |
 | S4-CA-05 | PASS | Em Docker descartável, criação de grupos e de contas, login de contador, auditoria e isolamento entre administradores. Um contador, um grupo externo e uma sessão expirada foram recusados. |
+| S4-CA-06 | PARTIAL | PostgreSQL 17.12 local e API HTTP confirmaram bootstrap único sem CNPJ, login, gestão, auditoria, isolamento da sessão privilegiada e revogação. Atualização, criação nominal e teste de navegador no Ubuntu aguardam execução interativa. |
+| S4-CA-07 | PARTIAL | A API local confirmou login obrigatório na consulta e no perfil, preferências persistentes e isoladas, rejeição de sessão antiga e proteção da navegação. Atualização e navegação no Ubuntu aguardam homologação. |
 
 ## Riscos
 

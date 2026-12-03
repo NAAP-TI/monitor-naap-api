@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NAAP Monitor — Gestão</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/session.js" defer></script>
+  <script src="/static/management.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir para o conteúdo</a>
+  <aside class="sidebar" aria-label="Navegação">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>NAAP <strong>Monitor</strong></span></div>
+    <nav aria-label="Seções">
+      <a href="/perfil">Meu perfil</a>
+      <a href="/perfil/licitacoes"><span class="nav-icon nav-grid" aria-hidden="true"></span>Consulta de licitações</a>
+      <a class="active" href="/gestao" aria-current="page"><span class="nav-icon nav-team" aria-hidden="true"></span>Gestão</a>
+    </nav>
+  </aside>
+  <main id="main">
+    <div class="workspace-bar"><strong>NAAP Monitor</strong><button id="sign-out" type="button" hidden>Sair</button></div>
+    <header class="page-header"><h1>Gestão de cadastros e acessos</h1></header>
+    <p id="session-status" class="portfolio-message error" role="status"></p>
+    <p id="management-status" class="portfolio-message" role="status">Verificando o acesso…</p>
+    <a href="/minhas-carteiras" id="management-login" hidden>Voltar para Minhas Carteiras</a>
+    <div id="management-content" hidden>
+      <div class="admin-grid">
+        <section class="panel admin-panel">
+          <h2>Criar grupo</h2>
+          <form data-operation="create-group" method="post">
+            <label>Nome do grupo<input name="name" required maxlength="100"></label>
+            <button class="primary" type="submit">Criar grupo</button>
+          </form>
+        </section>
+        <section class="panel admin-panel">
+          <h2>Grupo em gestão</h2>
+          <label>Grupo<select id="management-group"></select></label>
+        </section>
+      </div>
+      <div id="group-content" hidden>
+        <div class="admin-grid">
+          <section class="panel admin-panel">
+            <h2>Cadastrar usuário</h2>
+            <form data-operation="create-account" method="post">
+              <label>Nome<input name="name" required maxlength="100"></label>
+              <label>Usuário<input name="username" required minlength="3" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+              <label>Senha inicial (15 a 128 caracteres)<input name="password" type="password" required minlength="15" maxlength="128" autocomplete="new-password"></label>
+              <button class="primary" type="submit">Cadastrar usuário</button>
+            </form>
+            <ul id="management-users" class="entity-list admin-groups"></ul>
+          </section>
+          <section class="panel admin-panel">
+            <h2>Cadastrar município</h2>
+            <form data-operation="create-municipality" method="post">
+              <label>Nome<input name="name" required maxlength="100"></label>
+              <label>Código IBGE<input name="ibge" inputmode="numeric" pattern="[0-9]{7}" required></label>
+              <button class="primary" type="submit">Cadastrar município</button>
+            </form>
+            <ul id="management-municipalities" class="entity-list"></ul>
+          </section>
+          <section class="panel admin-panel">
+            <h2>Cadastrar entidade</h2>
+            <form data-operation="create-entity" method="post">
+              <label>Município<select name="ibge" data-municipality required></select></label>
+              <label>Nome<input name="name" required maxlength="100"></label>
+              <label>CNPJ sem pontuação<input name="cnpj" pattern="[A-Za-z0-9]{12}[0-9]{2}" required></label>
+              <button class="primary" type="submit">Cadastrar entidade</button>
+            </form>
+            <ul id="management-entities" class="entity-list"></ul>
+          </section>
+          <section class="panel admin-panel">
+            <h2>Conceder acesso</h2>
+            <form id="assign-form" data-operation="assign" method="post">
+              <label>Usuário<select name="username" required></select></label>
+              <label>Município<select name="ibge" data-municipality required></select></label>
+              <label>Escopo<select name="cnpj" required></select></label>
+              <button class="primary" type="submit">Conceder acesso</button>
+            </form>
+            <ul id="management-assignments" class="entity-list admin-groups"></ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

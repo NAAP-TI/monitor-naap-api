@@ -31,3 +31,7 @@ Todos os itens estão **PENDING**.
 | Qual é a fase responsável por resultados e homologações e qual evidência por item integra o aceite? | Rastreabilidade entre objetivo do produto, requisito e entrega. |
 
 Evidências e lacunas específicas estão na [descoberta do PNCP](../../docs/integrations/PNCP_DISCOVERY.md).
+
+## Lances em pregões eletrônicos
+
+**PENDING** — Identificar o portal de disputa observado pelo Product Owner. Ele relatou lances cobertos quase imediatamente. A causa da velocidade não foi confirmada. Verificar nas fontes oficiais do portal se existe opção nativa de lance automático, integração oficial e quais controles o portal aplica. Essa descoberta é separada da consulta e do monitoramento do PNCP.

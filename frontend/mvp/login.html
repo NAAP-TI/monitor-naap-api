@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar — NAAP Monitor</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/login.js" defer></script>
+</head>
+<body class="login-page">
+  <main>
+    <section class="panel login-panel" aria-labelledby="login-title">
+      <div class="login-cover">
+        <div class="login-emblem" aria-hidden="true"><i></i><i></i><i></i></div>
+        <h1>NAAP Monitor</h1>
+        <p>Carteiras de clientes e acompanhamento de licitações.</p>
+      </div>
+      <div class="login-body">
+        <div class="heading"><h2 id="login-title">Acesse sua conta</h2><p>Use as credenciais fornecidas pelo administrador.</p></div>
+        <form id="login-form" method="post" action="/api/sessao">
+          <label>Usuário<input name="username" autocomplete="username" required minlength="3" maxlength="64" autocapitalize="none" spellcheck="false"></label>
+          <label>Senha<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+          <button class="primary" type="submit">Entrar</button>
+        </form>
+        <p id="login-status" class="portfolio-message" role="status"></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

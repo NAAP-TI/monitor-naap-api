@@ -1,15 +1,11 @@
 "use strict";
 
 const find = (id) => document.getElementById(id);
-const status = find("portfolio-status");
-const form = find("login-form");
-const signIn = find("sign-in");
-const signOut = find("sign-out");
-const loginPanel = find("login-panel");
-const portfolio = find("portfolio");
 const grid = find("municipalities");
-const adminLink = find("admin-link");
-let verification = 0;
+const preferences = find("notification-form");
+const preferenceFields = preferences.querySelector("fieldset");
+const preferenceStatus = find("notification-status");
+const events = ["publications", "changes", "deadlines"];
 
 function element(tag, value, className) {
   const item = document.createElement(tag);
@@ -18,36 +14,7 @@ function element(tag, value, className) {
   return item;
 }
 
-function message(value, error = false) {
-  status.hidden = !value;
-  status.textContent = value;
-  status.classList.toggle("error", error);
-}
-
-async function request(path, options) {
-  const response = await fetch(path, options);
-  if (response.status === 204) return null;
-  const payload = await response.json();
-  if (!response.ok) {
-    const error = new Error(typeof payload.detail === "string" ? payload.detail : "Verifique os campos informados.");
-    error.status = response.status;
-    throw error;
-  }
-  return payload;
-}
-
-function showLogin() {
-  grid.replaceChildren();
-  find("portfolio-title").textContent = "";
-  find("portfolio-group").textContent = "";
-  portfolio.hidden = true;
-  signOut.hidden = true;
-  adminLink.hidden = true;
-  loginPanel.hidden = false;
-}
-
 function showPortfolio(data) {
-  grid.replaceChildren();
   let totalEntities = 0;
   for (const city of data.municipalities) {
     const card = element("article", "", "panel municipality-card");
@@ -70,77 +37,50 @@ function showPortfolio(data) {
   find("portfolio-group").textContent = data.group;
   find("portfolio-count").textContent = data.municipalities.length;
   find("entity-count").textContent = totalEntities;
-  find("portfolio-empty").hidden = data.municipalities.length > 0;
-  loginPanel.hidden = true;
-  portfolio.hidden = false;
-  signOut.hidden = false;
-  adminLink.hidden = !data.temporary_admin;
-  message("");
+  find("portfolio-empty").hidden = Boolean(data.general_admin) || data.municipalities.length > 0;
+  find("admin-link").hidden = !data.temporary_admin;
+  find("management-link").hidden = !data.general_admin;
+  find("carteiras").hidden = false;
+  find("portfolio-status").textContent = "";
+  if (location.hash === "#carteiras") find("carteiras").scrollIntoView();
 }
 
-async function loadPortfolio() {
-  const current = ++verification;
-  try {
-    const data = await request("/api/minhas-carteiras");
-    if (current === verification) showPortfolio(data);
-  } catch (error) {
-    if (current !== verification) return;
-    showLogin();
-    message(error.status === 401 ? "" : error.message, error.status !== 401);
-  }
+function showPreferences(data) {
+  for (const name of events) preferences.elements[name].checked = data[name];
 }
 
-form.addEventListener("submit", async (event) => {
+preferences.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (signIn.disabled) return;
-  signIn.disabled = true;
-  message("Entrando…");
-  const data = new FormData(form);
+  if (preferenceFields.disabled) return;
+  const choices = Object.fromEntries(events.map((name) => [name, preferences.elements[name].checked]));
+  preferenceFields.disabled = true;
+  preferenceStatus.classList.remove("error");
+  preferenceStatus.textContent = "Salvando…";
   try {
-    await request("/api/sessao", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: data.get("username"), password: data.get("password") }),
+    const saved = await window.naapRequest("/api/perfil/notificacoes", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(choices),
     });
-    form.reset();
-    await loadPortfolio();
+    showPreferences(saved);
+    preferenceStatus.textContent = "Preferências salvas.";
   } catch (error) {
-    form.elements.password.value = "";
-    message(error.message, true);
-    form.elements.password.focus();
+    preferenceStatus.classList.add("error");
+    preferenceStatus.textContent = error.message;
   } finally {
-    signIn.disabled = false;
+    preferenceFields.disabled = false;
   }
 });
 
-signOut.addEventListener("click", async () => {
-  signOut.disabled = true;
-  try {
-    await request("/api/sessao", { method: "DELETE" });
-    verification += 1;
-    showLogin();
-    message("Sessão encerrada.");
-    form.elements.username.focus();
-  } catch (error) {
-    message(error.message, true);
-  } finally {
-    signOut.disabled = false;
-  }
+window.naapRequest("/api/minhas-carteiras").then(showPortfolio).catch((error) => {
+  const status = find("portfolio-status");
+  status.classList.add("error");
+  status.textContent = error.message;
 });
 
-function recheckSession() {
-  if (!signIn.disabled && !signOut.disabled) {
-    portfolio.hidden = true;
-    adminLink.hidden = true;
-    grid.replaceChildren();
-    loadPortfolio();
-  }
-}
-
-window.addEventListener("pageshow", (event) => {
-  if (event.persisted) recheckSession();
+window.naapRequest("/api/perfil/notificacoes").then((data) => {
+  showPreferences(data);
+  preferenceFields.disabled = false;
+  preferenceStatus.textContent = "";
+}).catch((error) => {
+  preferenceStatus.classList.add("error");
+  preferenceStatus.textContent = error.message;
 });
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") recheckSession();
-});
-loadPortfolio();

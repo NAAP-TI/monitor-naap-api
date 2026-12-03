@@ -195,3 +195,62 @@ A revisão conferiu negação fora do escopo, expiração na autenticação e na
 - **PASS**, código 0 — `node --check frontend/mvp/dashboard.js` e `git diff --check HEAD`.
 
 **Status** — READY_FOR_REVIEW. Sugestão de commit `feat: redesenhar painel e telas de acesso do MVP`.
+
+## 2026-12-03 — Sincronização e guias operacionais
+
+O Product Owner autorizou a sincronização das atualizações feitas em casa e solicitou documentação de deploy, migração e primeiro administrador. `git fetch origin` encontrou `0a3d927` em `origin/main`. O rascunho local da Sprint 3, incluindo os arquivos não rastreados, foi preservado no stash identificado como “NAAP: preserve local Sprint 3 draft before syncing home changes”. O commit remoto traz a implementação de banco de carteiras em `infrastructure/database/`.
+
+`git pull --ff-only origin main` atualizou `main` de `73fc218` para `0a3d927`, código 0. `git branch --no-merged main` não apontou branches locais com commits a integrar. A documentação ficou em `codex/docs-deploy-security`, com trabalho local.
+
+- **PASS** — Revisão dos três guias contra os arquivos Compose, renderizador do Portainer, migrações, CLI e telas do MVP. A revisão independente motivou correções na homologação HTTPS, na verificação de concessões sobrepostas e na validação do diretório de backup.
+- **PASS**, código 0 — Checagem `bash -n` dos 21 exemplos Bash, validação de links locais e `git diff --check`.
+- **PASS**, código 0 — `docker-compose config --format json`, `python infrastructure/auth/render-portainer.py` e validação da definição gerada com `docker-compose config --quiet`. A definição gerada conservou o bind em loopback e desabilitou a administração temporária.
+- **NOT_EXECUTED** — Implantação em Ubuntu/VPS, restauração entre hosts e operação real na tela de administração. O fluxo permanente de administração está documentado como proposta e aguarda implementação e aceite.
+
+## 2026-12-03 — Preparação da homologação persistente no Ubuntu local
+
+O Product Owner autorizou iniciar a implantação de teste no Ubuntu local. O pré-teste SSH, com verificação estrita da chave e `BatchMode=yes`, chegou à autenticação e saiu com código 255 e `Permission denied (publickey,password)`. Nenhum arquivo foi enviado nessa tentativa.
+
+Foi criado um pacote via `git archive` com caminhos selecionados da revisão `0a3d927`, fora do conteúdo versionado em `tmp/naap-homolog-0a3d927/`. O lançador interativo verifica SHA-256, prepara `~/naap-monitor-homolog/stack` e usa o projeto Docker `naap-monitor-homolog`, volume próprio e HTTP em `127.0.0.1:8011`. Gera segredos no Ubuntu e mantém a administração temporária desabilitada. A revisão independente motivou preservar os modos de leitura do tar para os mounts, tornar a preparação atômica e vincular a retomada ao mesmo Engine.
+
+- **PASS**, código 0 — Parser PowerShell, `bash -n`, verificação de caminhos no arquivo, transporte binário com SSH simulado e `docker-compose config --format json`. A configuração confirmou bind de loopback, porta 8011, volume dedicado e administração temporária desabilitada.
+- **NOT_EXECUTED** — Construção, inicialização, migrações e acesso por túnel no Ubuntu. O próximo passo é executar o lançador no terminal do operador com autenticação interativa.
+
+### Retorno da execução na homologação
+
+- **PASS no Ubuntu, evidência enviada pelo Product Owner** — A execução interativa construiu a imagem `naap-monitor:homolog-0a3d927` e deixou os serviços `mvp` e `postgres` saudáveis. `portfolio-migrations` terminou com código 0. O painel publicou `127.0.0.1:8011 -> 8010/tcp`, e a rota `/api/saude` respondeu `{"status":"ok"}`.
+- **NOT_EXECUTED neste retorno** — Acesso pelo túnel, primeiro login e isolamento de carteiras na homologação. Publicação em produção não faz parte desta execução.
+
+## 2026-12-03 — Preparação do motor de monitoramento
+
+O MVP homologado já possui o cliente de consulta manual do PNCP e as tabelas de contratações e eventos por tenant. O [roteiro da Sprint 5](build/phase-05-pncp-monitoring.md) registra a proposta de iniciar por coleta manual, paginação, deduplicação e retomada com dados sintéticos. A frequência e o agendador seguem pendentes para revisão após esse incremento.
+
+O teste local de acesso ao túnel na porta 8011 recebeu `curl` código 7. A checagem SSH sem interação chegou à autenticação e saiu com código 255. Esses resultados não contradizem a saúde registrada na execução do operador. Primeiro login e verificação de carteira no Ubuntu continuam **NOT_EXECUTED** nesta sessão.
+
+**Status** — PLANNING da Sprint 5, com aceite da Sprint 4 e autorização do primeiro incremento pendentes do Product Owner.
+
+## 2026-12-03 — Verificador de login da homologação
+
+O Product Owner escolheu validar o login antes de trabalhar com dados reais. O teste local de conexão ao túnel na porta 8011 retornou `curl` código 7. O [verificador](../infrastructure/auth/verify-homolog-login.ps1) usa dois logins digitados pelo operador, dois grupos distintos e listas de entidades esperadas sem CNPJ em comum. Ele testa negação sem sessão, administração temporária desabilitada, login, comparação exata da carteira e acesso recusado após logout. A saída usa apenas rótulos de teste.
+
+- **PASS**, código 0 — Fixture HTTP em loopback com PowerShell 7, senhas sintéticas, cenário positivo, retorno indevido de entidade, senha recusada e redirecionamento recusado. A checagem verificou limpeza das sessões simuladas e ausência de credenciais, IDs e nomes na saída. Um primeiro teste detectou que o tipo de sessão exigia carregar o módulo Utility antes da primeira consulta. A correção passou na nova execução.
+- **NOT_EXECUTED** — Login e isolamento no Ubuntu. Aguardam o túnel e as duas contas de teste no terminal do operador. O [roteiro de acessos](../docs/security/PRIMEIRO_ADMIN.md) registra o procedimento.
+
+## 2026-12-03 — Primeiro administrador geral na homologação privada
+
+O Product Owner confirmou que a primeira conta é de administração geral, sem CNPJ ou carteira, para cadastrar grupos, usuários, municípios, entidades e acessos pelo navegador. O bootstrap interativo cria uma única conta nominal. A migração 0004 usa papel, tabela e cookie de sessão próprios para a administração. O papel comum recebe somente credenciais ordinárias por RLS e não tem execução das funções de Gestão. Cada mudança bem-sucedida grava a ação e o identificador do administrador no grupo gerenciado. A recuperação da conta e o acesso privilegiado por origem pública permanecem pendentes.
+
+- **PASS**, código 0 — `psql -f .../migrate.sql` no PostgreSQL 17.12 descartável, de 0003 para 0004 e reexecução sem reaplicar. `infrastructure/auth/verify_http.py` executado contra Uvicorn e PostgreSQL locais, com bootstrap único, cadastro, acesso granular, revogação de carteira e sessão, auditoria, recusa por origem, grupos de teste fora da Gestão e tentativa de usar uma sessão ordinária fabricada. A origem pública recusou a rota e o login privilegiado. Apenas dados sintéticos.
+- **PASS**, código 0 — Parser PowerShell, `bash -n`, `node --check`, `git diff --check` e `docker-compose config --format json` com ambiente de teste explícito. Dois TARs do mesmo conteúdo tiveram SHA-256 igual. A simulação do lançador confirmou backup antes da migração, troca da aplicação, reexecução e retorno à imagem anterior após falha injetada no Compose. O teste de atualização usou dublês de Compose e HTTP.
+- **REVIEW** — A revisão independente apontou a possibilidade de fabricar uma sessão com a credencial comum e a falta de travessia dos diretórios de migração. Foram adicionados isolamento de papel e sessões no banco, teste HTTP negativo e modos de leitura explícitos nos binds. O guia de migração passou a prever invalidação das sessões comuns e gerais no destino.
+- **NOT_EXECUTED** — Atualização da stack Ubuntu, criação da conta nominal e login no navegador de homologação. O operador executa o [roteiro do primeiro administrador](../docs/security/PRIMEIRO_ADMIN.md) via SSH interativo. O aceite da Sprint 4 segue com o Product Owner.
+
+## 2026-12-03 — Perfil autenticado e preferências de avisos
+
+O Product Owner informou que o acesso inicial de administrador geral funcionou no Ubuntu e pediu que o login anteceda o perfil, a carteira e a consulta. A origem da consulta continua sendo o PNCP. O perfil guarda por conta as preferências de novas licitações, retificações e suspensões e prazos. As preferências registram alterações em auditoria. Ativação de coleta e entrega de avisos seguem nas fases correspondentes.
+
+- **PASS**, código 0 — PostgreSQL 17.12 e Uvicorn descartáveis, migração da revisão 0004 para a 0005 e reexecução. `infrastructure/auth/verify_http.py` confirmou proteção de páginas e APIs, bloqueio de HTML por `/static`, proteção após logout e expiração, preferência persistente entre sessões e recusa de origem incorreta, de campos fora do contrato e de sessão de navegador trocada. As checagens de administração comum e temporária e de administrador geral passaram.
+- **PASS**, código 0 — A consulta autenticada com resposta PNCP sintética e a releitura pelo cache do PostgreSQL passaram. A origem pública recusou o acesso administrativo privilegiado como antes. `node --check`, parser PowerShell e `git diff --check` passaram.
+- **PASS em simulação**, código 0 — `bash -n`, pacote determinístico e atualização da stack original e de uma release instalada pelo lançador. O teste simulado refez a instalação e acionou rollback após falhas. O runner estável aponta para o marcador trocado somente após a checagem.
+- **REVIEW** — A revisão separada apontou risco de aba antiga e de dois arquivos de controle do deploy. As telas autenticadas passaram a verificar o identificador da sessão da página, reagir à troca de conta e compartilhar o fluxo de saída. O atualizador passou a trocar somente o marcador de revisão.
+- **NOT_EXECUTED** — Atualização e navegação no Ubuntu com esta revisão, consulta externa a PNCP e entrega de avisos. A descoberta de lances depende da identificação do portal e permanece registrada em [questões abertas](context/OPEN_QUESTIONS.md).

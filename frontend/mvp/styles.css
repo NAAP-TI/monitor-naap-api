@@ -13,6 +13,9 @@
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: grid; grid-template-columns: 208px minmax(0, 1fr); background: var(--background); color: var(--text); }
 [hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.session-check .sidebar, .session-check dialog,
+.session-check main > :not(.workspace-bar):not(#session-status) { visibility: hidden; }
 ::selection { background: #dae7ff; }
 a { color: inherit; }
 h1, h2, p { margin: 0; }
@@ -147,6 +150,10 @@ dt { font-size: .83rem; color: var(--muted); }
 dd { margin: .2rem 0 0; overflow-wrap: anywhere; font-weight: 650; }
 
 .login-panel { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); max-width: 880px; min-height: 355px; overflow: hidden; }
+.login-page { display: block; }
+.login-page main { display: grid; min-height: 100vh; place-items: center; padding-block: 2rem; }
+.login-page .login-panel { width: 100%; }
+.login-page #login-status { margin: .8rem 0 0; }
 .login-cover { position: relative; display: flex; flex-direction: column; align-items: flex-start; background: radial-gradient(ellipse at 110% 100%, #315caf, #202c51 46%, #171f32 82%); color: white; padding: clamp(1.4rem, 4vw, 2.5rem); }
 .login-emblem { width: 47px; height: 47px; color: #eaf1ff; padding: 12px; gap: 4px; margin-bottom: 1.25rem; }
 .login-emblem i { width: 5px; }
@@ -172,6 +179,11 @@ dd { margin: .2rem 0 0; overflow-wrap: anywhere; font-weight: 650; }
 .admin-grid { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: .85rem; margin-bottom: 1rem; align-items: start; }
 .admin-panel fieldset { margin: 0; min-width: 0; padding: 0; border: 0; }
 .admin-panel #groups-empty { margin-top: .55rem; }
+.profile-section-title { margin: 1.15rem 0 .8rem; font-size: 1.25rem; }
+.preferences-panel { margin-top: 1rem; }
+.preferences-panel label { display: flex; align-items: center; gap: .5rem; min-height: 30px; }
+.preferences-panel input[type="checkbox"] { width: 1.1rem; min-height: auto; height: 1.1rem; margin: 0; accent-color: var(--accent); }
+.preferences-panel #notification-status { margin-top: .75rem; }
 .admin-groups li { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .4rem .8rem; }
 .admin-groups strong { overflow-wrap: anywhere; }
 

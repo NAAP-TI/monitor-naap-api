@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#151a24">
-  <title>NAAP Monitor — Minhas Carteiras</title>
+  <title>NAAP Monitor — Meu perfil</title>
   <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/session.js" defer></script>
   <script src="/static/portfolio.js" defer></script>
 </head>
 <body>
@@ -13,48 +14,50 @@
   <aside class="sidebar" aria-label="Navegação">
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>NAAP <strong>Monitor</strong></span></div>
     <nav aria-label="Seções">
-      <a href="/"><span class="nav-icon nav-grid" aria-hidden="true"></span>Consulta pública</a>
-      <a class="active" href="/minhas-carteiras" aria-current="page"><span class="nav-icon nav-folder" aria-hidden="true"></span>Minhas Carteiras</a>
+      <a class="active" href="/perfil" aria-current="page">Meu perfil</a>
+      <a href="#carteiras"><span class="nav-icon nav-folder" aria-hidden="true"></span>Minhas Carteiras</a>
+      <a href="/perfil/licitacoes"><span class="nav-icon nav-grid" aria-hidden="true"></span>Consulta de licitações</a>
+      <a href="#notificacoes">Preferências de avisos</a>
       <a id="admin-link" href="/administracao" hidden><span class="nav-icon nav-team" aria-hidden="true"></span>Administração</a>
+      <a id="management-link" href="/gestao" hidden><span class="nav-icon nav-team" aria-hidden="true"></span>Gestão</a>
     </nav>
     <div class="sidebar-footer"><span>Fonte oficial</span><a href="https://pncp.gov.br/app/editais" target="_blank" rel="noopener noreferrer">Portal Nacional de<br>Contratações Públicas</a></div>
   </aside>
 
   <main id="main">
-    <div class="workspace-bar"><span>NAAP Monitor <span aria-hidden="true">/</span> <strong>Minhas Carteiras</strong></span><button id="sign-out" type="button" hidden>Sair</button></div>
+    <div class="workspace-bar"><span>NAAP Monitor <span aria-hidden="true">/</span> <strong>Meu perfil</strong></span><button id="sign-out" type="button">Sair</button></div>
     <header class="page-header">
-      <div><h1>Minhas Carteiras</h1><p>Prefeituras e entidades atribuídas à sua conta.</p></div>
+      <div><h1>Meu perfil</h1><p>Acompanhe as carteiras e os avisos associados à sua conta.</p></div>
     </header>
-    <p id="portfolio-status" class="portfolio-message" role="status" aria-live="polite">Verificando a sessão…</p>
+    <p id="session-status" class="portfolio-message error" role="status"></p>
+    <p id="portfolio-status" class="portfolio-message" role="status">Carregando perfil…</p>
 
-    <section class="panel login-panel" id="login-panel" aria-labelledby="login-title" hidden>
-      <div class="login-cover">
-        <div class="login-emblem" aria-hidden="true"><i></i><i></i><i></i></div>
-        <h2>Área do contador</h2>
-        <p>Acesse as prefeituras e os órgãos vinculados ao seu grupo.</p>
-        <a href="/">Consultar licitações públicas <span aria-hidden="true">↗</span></a>
-      </div>
-      <div class="login-body">
-      <div class="heading"><h2 id="login-title">Acesse sua conta</h2><p>Use as credenciais fornecidas pelo administrador do escritório.</p></div>
-      <form id="login-form" method="post">
-        <label>Usuário<input name="username" autocomplete="username" required minlength="3" maxlength="64" autocapitalize="none" spellcheck="false"></label>
-        <label>Senha<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
-        <button id="sign-in" class="primary" type="submit">Entrar</button>
-      </form>
-      </div>
-    </section>
-
-    <section id="portfolio" aria-labelledby="portfolio-title" hidden>
+    <section id="carteiras" aria-labelledby="carteiras-title" hidden>
       <div class="metrics portfolio-metrics">
         <article class="panel metric identity-metric"><span>Seu perfil</span><h2 id="portfolio-title"></h2><p id="portfolio-group"></p></article>
         <article class="panel metric"><span>Prefeituras</span><strong id="portfolio-count">0</strong><p>Municípios atribuídos</p></article>
         <article class="panel metric"><span>Entidades</span><strong id="entity-count">0</strong><p>Órgãos na sua carteira</p></article>
       </div>
+      <h2 class="profile-section-title" id="carteiras-title">Minhas Carteiras</h2>
       <div class="portfolio-grid" id="municipalities"></div>
       <div id="portfolio-empty" class="panel empty" hidden>
         <strong>Nenhuma carteira atribuída</strong>
         <p>As prefeituras aparecem aqui quando o administrador faz a atribuição.</p>
       </div>
+    </section>
+
+    <section id="notificacoes" class="panel admin-panel preferences-panel" aria-labelledby="preferences-title">
+      <div class="heading"><h2 id="preferences-title">Preferências de avisos</h2><p>Escolha os eventos da sua carteira que você quer acompanhar. O envio de avisos ainda não está ativo.</p></div>
+      <form id="notification-form" method="post" action="/api/perfil/notificacoes">
+        <fieldset disabled>
+          <legend class="sr-only">Eventos de licitação</legend>
+          <label><input type="checkbox" name="publications"> Novas licitações</label>
+          <label><input type="checkbox" name="changes"> Retificações e suspensões</label>
+          <label><input type="checkbox" name="deadlines"> Prazos de licitação</label>
+          <button class="primary" type="submit">Salvar preferências</button>
+        </fieldset>
+      </form>
+      <p id="notification-status" class="portfolio-message" role="status">Carregando preferências…</p>
     </section>
   </main>
 </body>

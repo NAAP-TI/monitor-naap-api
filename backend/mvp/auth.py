@@ -1,6 +1,8 @@
 import os
 import re
 import secrets
+from contextlib import ExitStack
+from dataclasses import dataclass
 from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
@@ -32,15 +34,17 @@ PUBLIC_ORIGIN = normalize_origin(os.environ.get("NAAP_PUBLIC_ORIGIN", ""))
 LOCAL_ADMIN_DEMO = os.environ.get("NAAP_LOCAL_ADMIN_DEMO") == "1" and not PUBLIC_ORIGIN
 SECURE_COOKIE = bool(PUBLIC_ORIGIN)
 COOKIE = "__Host-naap_session" if SECURE_COOKIE else "naap_session"
+GENERAL_COOKIE = "naap_general_session"
 
 
 def allowed_hosts() -> list[str]:
     return LOCAL_HOSTS + ([urlsplit(PUBLIC_ORIGIN).hostname] if PUBLIC_ORIGIN else [])
 
 
-def require_origin(request: Request):
+def require_origin(request: Request, *, required: bool = False):
     expected = PUBLIC_ORIGIN or f"http://{request.headers['host']}"
-    if request.headers.get("origin") not in {None, expected}:
+    origin = request.headers.get("origin")
+    if origin != expected and (required or origin is not None):
         raise HTTPException(403, "Origem da solicitação inválida.")
 
 
@@ -49,9 +53,71 @@ class Credentials(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-def read_token(request: Request) -> str | None:
-    token = request.cookies.get(COOKIE, "")
+def read_token(request: Request, cookie: str = COOKIE) -> str | None:
+    token = request.cookies.get(cookie, "")
     return accounts.session_digest(token) if TOKEN_PATTERN.fullmatch(token) else None
+
+
+@dataclass(frozen=True)
+class Session:
+    digest: str
+    general: bool = False
+    temporary: bool = False
+
+    @property
+    def browser_id(self) -> str:
+        return accounts.session_digest("browser-view:" + self.digest)
+
+
+def ordinary_scope(db, digest):
+    return db.execute(
+        """
+        SELECT c.tenant_id, c.account_id, c.temporary_admin_until IS NOT NULL
+        FROM naap_auth.session AS s JOIN naap_auth.credential AS c USING (username)
+        WHERE s.token_digest = %s AND s.expires_at > CURRENT_TIMESTAMP AND c.enabled
+          AND (c.temporary_admin_until IS NULL OR c.temporary_admin_until > clock_timestamp())
+        """,
+        (digest,),
+    ).fetchone()
+
+
+def general_profile(digest):
+    with accounts.connect_general_admin() as db:
+        return db.execute("SELECT naap_auth.general_admin_profile(%s)", (digest,)).fetchone()[0]
+
+
+def active_session(request: Request) -> Session | None:
+    general_digest = None if PUBLIC_ORIGIN else read_token(request, GENERAL_COOKIE)
+    if general_digest and general_profile(general_digest):
+        return Session(general_digest, general=True)
+    digest = read_token(request)
+    if digest:
+        with accounts.connect_api() as db:
+            scope = ordinary_scope(db, digest)
+        if scope:
+            return Session(digest, temporary=LOCAL_ADMIN_DEMO and scope[2])
+    return None
+
+
+def require_session(request: Request) -> Session:
+    session = active_session(request)
+    if session is None:
+        raise HTTPException(401, "Entre na sua conta para acessar o NAAP Monitor.")
+    require_browser_session(request, session)
+    return session
+
+
+def require_browser_session(request: Request, session: Session, *, required: bool = False):
+    view = request.headers.get("x-naap-session")
+    if (required or view is not None) and view != session.browser_id:
+        raise HTTPException(409, "A sessão desta página mudou. Abra seu perfil novamente.",
+                            headers={"X-NAAP-Session-Changed": "1"})
+
+
+@router.get("/api/sessao")
+def check_session(request: Request):
+    session = require_session(request)
+    return {"id": session.browser_id}
 
 
 @router.post("/api/sessao", status_code=204)
@@ -68,8 +134,9 @@ def sign_in(credentials: Credentials, request: Request, response: Response):
         first_failure, failures = failed_attempts.get(username, (now, 0))
         if failures >= 5:
             raise HTTPException(429, "Muitas tentativas para este usuário. Aguarde um minuto.")
-        with accounts.connect_api() as db:
-            row = db.execute(
+        with ExitStack() as queries:
+            db = queries.enter_context(accounts.connect_api())
+            ordinary = db.execute(
                 """
                 SELECT password_hash FROM naap_auth.credential
                 WHERE username = %s AND enabled
@@ -77,23 +144,38 @@ def sign_in(credentials: Credentials, request: Request, response: Response):
                 """,
                 (username,),
             ).fetchone()
-            if not accounts.verify_password(credentials.password, row[0] if row else None):
+            admin_db = None
+            general_hash = None
+            previous_general = None if PUBLIC_ORIGIN else read_token(request, GENERAL_COOKIE)
+            if not PUBLIC_ORIGIN and (not ordinary or previous_general):
+                admin_db = queries.enter_context(accounts.connect_general_admin())
+                if not ordinary:
+                    general_hash = admin_db.execute(
+                        "SELECT naap_auth.general_admin_password(%s)", (username,)
+                    ).fetchone()[0]
+            if not accounts.verify_password(credentials.password, ordinary[0] if ordinary else general_hash):
                 failed_attempts[username] = (first_failure, failures + 1)
                 raise HTTPException(401, "Usuário ou senha inválidos.")
             failed_attempts.pop(username, None)
             previous = read_token(request)
             if previous:
                 db.execute("DELETE FROM naap_auth.session WHERE token_digest = %s", (previous,))
-            db.execute("DELETE FROM naap_auth.session WHERE expires_at <= CURRENT_TIMESTAMP")
+            if previous_general:
+                admin_db.execute("DELETE FROM naap_auth.general_session WHERE token_digest = %s", (previous_general,))
             token = secrets.token_urlsafe(32)
-            db.execute(
-                """
-                INSERT INTO naap_auth.session (token_digest, username, expires_at)
-                VALUES (%s, %s, CURRENT_TIMESTAMP + %s * INTERVAL '1 second')
-                """,
+            session_db = admin_db if general_hash else db
+            table = "naap_auth.general_session" if general_hash else "naap_auth.session"
+            session_db.execute(f"DELETE FROM {table} WHERE expires_at <= CURRENT_TIMESTAMP")
+            session_db.execute(
+                f"INSERT INTO {table} (token_digest, username, expires_at) "
+                "VALUES (%s, %s, CURRENT_TIMESTAMP + %s * INTERVAL '1 second')",
                 (accounts.session_digest(token), username, SESSION_SECONDS),
             )
-        response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True,
+        active_cookie = GENERAL_COOKIE if general_hash else COOKIE
+        inactive_cookie = COOKIE if general_hash else GENERAL_COOKIE
+        if inactive_cookie in request.cookies:
+            response.delete_cookie(inactive_cookie, path="/", secure=SECURE_COOKIE, httponly=True, samesite="lax")
+        response.set_cookie(active_cookie, token, max_age=SESSION_SECONDS, httponly=True,
                             samesite="lax", secure=SECURE_COOKIE, path="/")
     finally:
         login_lock.release()
@@ -102,30 +184,37 @@ def sign_in(credentials: Credentials, request: Request, response: Response):
 @router.delete("/api/sessao", status_code=204)
 def sign_out(request: Request, response: Response):
     require_origin(request)
+    if "x-naap-session" in request.headers:
+        require_session(request)
     digest = read_token(request)
     if digest:
         with accounts.connect_api() as db:
             db.execute("DELETE FROM naap_auth.session WHERE token_digest = %s", (digest,))
     response.delete_cookie(COOKIE, path="/", secure=SECURE_COOKIE, httponly=True, samesite="lax")
+    general_digest = None if PUBLIC_ORIGIN else read_token(request, GENERAL_COOKIE)
+    if general_digest:
+        with accounts.connect_general_admin() as db:
+            db.execute("DELETE FROM naap_auth.general_session WHERE token_digest = %s", (general_digest,))
+    if GENERAL_COOKIE in request.cookies:
+        response.delete_cookie(GENERAL_COOKIE, path="/", httponly=True, samesite="lax")
 
 
 @router.get("/api/minhas-carteiras")
 def portfolios(request: Request):
+    general_digest = None if PUBLIC_ORIGIN else read_token(request, GENERAL_COOKIE)
+    if general_digest:
+        profile = general_profile(general_digest)
+        if profile:
+            require_browser_session(request, Session(general_digest, general=True))
+            return {"account": profile, "group": "Administração geral", "municipalities": [], "general_admin": True}
     digest = read_token(request)
     if not digest:
         raise HTTPException(401, "Entre para consultar suas carteiras.")
     with accounts.connect_api() as db:
-        scope = db.execute(
-            """
-            SELECT c.tenant_id, c.account_id, c.temporary_admin_until IS NOT NULL
-            FROM naap_auth.session AS s JOIN naap_auth.credential AS c USING (username)
-            WHERE s.token_digest = %s AND s.expires_at > CURRENT_TIMESTAMP AND c.enabled
-              AND (c.temporary_admin_until IS NULL OR c.temporary_admin_until > clock_timestamp())
-            """,
-            (digest,),
-        ).fetchone()
+        scope = ordinary_scope(db, digest)
         if not scope:
             raise HTTPException(401, "Sua sessão encerrou. Entre novamente.")
+        require_browser_session(request, Session(digest))
         tenant, account, temporary_admin = scope
         db.execute("SET LOCAL ROLE naap_portfolio_runtime")
         db.execute("SELECT set_config('naap.tenant_id', %s, true)", (str(tenant),))

@@ -151,4 +151,26 @@ SELECT EXISTS (
     INSERT INTO naap_portfolio.schema_migration (version) VALUES (3);
 \endif
 
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 4
+) AS auth_v4_applied \gset
+
+\if :auth_v4_applied
+    \echo Migration 0004 already applied.
+\else
+    \ir general_admin.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (4);
+\endif
+
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 5
+) AS auth_v5_applied \gset
+
+\if :auth_v5_applied
+    \echo Migration 0005 already applied.
+\else
+    \ir notification_preferences.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (5);
+\endif
+
 COMMIT;

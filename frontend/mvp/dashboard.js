@@ -22,7 +22,6 @@ for (const uf of "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS
   ufSelect.add(new Option(uf, uf));
 }
 ufSelect.value = "MA";
-const savedFiltersKey = "naap-monitor-last-search";
 
 function searchFromForm() {
   const fields = new FormData(form);
@@ -224,11 +223,6 @@ function showDetails(item) {
 function render(nextResult, query) {
   result = nextResult;
   applied = query;
-  try {
-    sessionStorage.setItem(savedFiltersKey, JSON.stringify(query));
-  } catch {
-    // The dashboard also works with browser storage disabled.
-  }
   const modality = Array.from(form.elements.modality.options).find((option) => Number(option.value) === query.modality);
   find("total").textContent = result.total === null ? "—" : locale.format(result.total);
   find("shown").textContent = locale.format(result.items.length);
@@ -250,12 +244,7 @@ function render(nextResult, query) {
 }
 
 async function request(path, options) {
-  const response = await fetch(path, options);
-  const data = await response.json();
-  if (!response.ok) {
-    const detail = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
-    throw new Error(detail || "Não foi possível concluir a consulta.");
-  }
+  const data = await window.naapRequest(path, options);
   return data.result;
 }
 
@@ -278,6 +267,7 @@ async function refresh(query, preferSaved = false) {
     render(data, query);
     notice("Consulta concluída. Resultado armazenado neste ambiente.");
   } catch (error) {
+    if (error.status === 401) return;
     let saved = null;
     try {
       saved = await request("/api/licitacoes?" + new URLSearchParams(query));
@@ -300,18 +290,7 @@ pagePrevious.addEventListener("click", () => refresh({ ...applied, page: result.
 pageNext.addEventListener("click", () => refresh({ ...applied, page: result.page + 1 }, true));
 
 async function start() {
-  let query = searchFromForm();
-  try {
-    const previous = JSON.parse(sessionStorage.getItem(savedFiltersKey));
-    if (previous && typeof previous.start === "string" && typeof previous.end === "string") {
-      for (const key of ["start", "end", "modality", "uf", "cnpj"]) {
-        form.elements[key].value = String(previous[key]);
-      }
-      query = { ...searchFromForm(), page: Number(previous.page) || 1 };
-    }
-  } catch {
-    // Use the presentation defaults if there is no readable prior search.
-  }
+  const query = searchFromForm();
   try {
     const saved = await request("/api/licitacoes?" + new URLSearchParams(query));
     if (saved) {

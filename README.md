@@ -12,9 +12,9 @@ Com Docker Desktop em modo Linux e PowerShell, execute na raiz do repositório.
 pwsh -File infrastructure/mvp/start.ps1
 ```
 
-Abra [NAAP Monitor](http://127.0.0.1:8010/). Clique em **Consultar PNCP** para consultar a fonte oficial. O painel usa a última resposta oficial salva quando ela estiver disponível. A consulta inicial da demonstração usa pregões eletrônicos do Maranhão de 01/12/2026. Escolha outras datas, modalidade, UF ou CNPJ conforme a necessidade.
+Abra [NAAP Monitor](http://127.0.0.1:8010/) e entre com uma conta provisionada. Em **Meu perfil**, abra **Consulta de licitações**. Clique em **Consultar PNCP** para consultar a fonte oficial. O painel reaproveita a resposta oficial salva para os mesmos filtros. A demonstração começa com pregões eletrônicos do Maranhão de 01/12/2026. Você pode trocar datas, modalidade, UF ou CNPJ.
 
-Para executar duas consultas reais e verificar a persistência de ambas, use o comando abaixo.
+Para executar duas consultas reais e verificar a persistência de ambas, use o comando abaixo e informe uma conta local no prompt de credenciais.
 
 ```powershell
 pwsh -File infrastructure/mvp/verify-live.ps1
@@ -30,15 +30,17 @@ Se o PostgreSQL estiver saudável e a API reportar banco indisponível após uma
 
 O [roteiro de apresentação](harness/build/mvp-pncp.md) descreve o fluxo e o escopo local.
 
-## Minhas Carteiras
+## Perfil e carteiras
 
-Depois de iniciar a stack, abra [Minhas Carteiras](http://127.0.0.1:8010/minhas-carteiras). O acesso exige uma conta provisionada e exibe as prefeituras e entidades atribuídas ao contador. No Docker local, o operador pode usar o mesmo serviço de administração descrito no guia Ubuntu, com os arquivos Compose abaixo.
+Depois de entrar, **Minhas Carteiras** exibe as prefeituras e entidades atribuídas à conta. Em **Preferências de avisos**, a pessoa escolhe novas licitações, retificações e suspensões ou prazos. As preferências são individuais e persistem entre sessões. A ativação do monitoramento e o envio de avisos seguem no roteiro das fases de monitoramento e notificações. No Docker local, o operador pode usar o mesmo serviço de administração descrito no guia Ubuntu.
 
 ```powershell
 docker compose -p naap-monitor-mvp -f infrastructure/compose.yaml -f infrastructure/compose.mvp.yaml run --rm --no-deps accounts-admin --help
 ```
 
-Para instalar no VPS, gerar a stack do Portainer e criar o primeiro usuário, siga o [guia Ubuntu com Portainer](infrastructure/DEPLOY_UBUNTU_PORTAINER.md).
+Para instalar, mover o ambiente ou provisionar acessos, consulte os guias de [deploy no Ubuntu com Compose ou Portainer](infrastructure/DEPLOY_UBUNTU_PORTAINER.md), [migração para outro servidor](infrastructure/MIGRACAO_SERVIDOR.md) e [primeiro administrador e acessos](docs/security/PRIMEIRO_ADMIN.md).
+
+Na homologação privada, o operador cria o primeiro administrador geral com `accounts-admin bootstrap-admin`. A conta dispensa CNPJ e carteira. Após entrar em **Minhas Carteiras**, o administrador abre **Gestão** e cadastra grupos, usuários, municípios, entidades e concessões pelo navegador.
 
 ### Administração temporária de teste no Windows
 

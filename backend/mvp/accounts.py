@@ -11,8 +11,11 @@ USERNAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{2,63}\Z")
 PASSWORD_COST = 2**17
 
 
-def connection(user: str, secret_file: str):
-    password = Path(os.environ[secret_file]).read_text(encoding="utf-8").strip()
+def read_secret(secret_file: str) -> str:
+    return Path(os.environ[secret_file]).read_text(encoding="utf-8").strip()
+
+
+def connect(user: str, password: str):
     return psycopg.connect(
         host=os.environ.get("NAAP_MVP_DB_HOST", "postgres"),
         dbname=os.environ.get("NAAP_MVP_DB_NAME", "naap_monitor"),
@@ -25,6 +28,17 @@ def connection(user: str, secret_file: str):
 
 def connect_api():
     return connection("naap_portfolio_api", "NAAP_AUTH_DB_PASSWORD_FILE")
+
+
+def connection(user: str, secret_file: str):
+    return connect(user, read_secret(secret_file))
+
+
+def connect_general_admin():
+    auth_secret = read_secret("NAAP_AUTH_DB_PASSWORD_FILE")
+    cache_secret = read_secret("NAAP_MVP_DB_PASSWORD_FILE")
+    password = hashlib.sha256(f"naap-general-admin-v1:{auth_secret}:{cache_secret}".encode()).hexdigest()
+    return connect("naap_general_admin_api", password)
 
 
 def password_digest(password: str, salt: bytes) -> bytes:

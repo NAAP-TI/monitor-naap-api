@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#151a24">
   <title>NAAP Monitor — Licitações</title>
   <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/session.js" defer></script>
   <script src="/static/dashboard.js" defer></script>
 </head>
 <body>
@@ -13,8 +14,10 @@
   <aside class="sidebar" aria-label="Navegação">
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>NAAP <strong>Monitor</strong></span></div>
     <nav aria-label="Seções">
-      <a class="active" href="/" aria-current="page"><span class="nav-icon nav-grid" aria-hidden="true"></span>Consulta pública</a>
-      <a href="/minhas-carteiras"><span class="nav-icon nav-folder" aria-hidden="true"></span>Minhas Carteiras</a>
+      <a href="/perfil">Meu perfil</a>
+      <a href="/perfil#carteiras"><span class="nav-icon nav-folder" aria-hidden="true"></span>Minhas Carteiras</a>
+      <a class="active" href="/perfil/licitacoes" aria-current="page"><span class="nav-icon nav-grid" aria-hidden="true"></span>Consulta de licitações</a>
+      <a href="/perfil#notificacoes">Preferências de avisos</a>
     </nav>
     <div class="sidebar-footer">
       <span>Fonte oficial</span>
@@ -23,10 +26,11 @@
   </aside>
 
   <main id="main">
-    <div class="workspace-bar"><span>NAAP Monitor <span aria-hidden="true">/</span> <strong>Consulta pública</strong></span><div id="source" class="source"><i aria-hidden="true"></i><span>PNCP</span></div></div>
+    <div class="workspace-bar"><span>Meu perfil <span aria-hidden="true">/</span> <strong>Consulta de licitações</strong></span><button id="sign-out" type="button">Sair</button></div>
+    <p id="session-status" class="portfolio-message error" role="status"></p>
     <header class="page-header">
       <div><h1>Consulta de licitações</h1><p>Consulte publicações oficiais por período, modalidade e órgão.</p></div>
-      <a class="primary" href="#filters">Filtrar licitações</a>
+      <div id="source" class="source"><i aria-hidden="true"></i><span>PNCP</span></div>
     </header>
 
     <section class="metrics" aria-label="Indicadores da consulta">

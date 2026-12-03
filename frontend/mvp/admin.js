@@ -21,15 +21,7 @@ async function request(path, method = "GET", fields) {
     options.headers = { "Content-Type": "application/json" };
     options.body = JSON.stringify(fields);
   }
-  const response = await fetch(path, options);
-  if (response.status === 204) return;
-  const data = await response.json();
-  if (!response.ok) {
-    const error = new Error(typeof data.detail === "string" ? data.detail : "Verifique os campos e tente novamente.");
-    error.status = response.status;
-    throw error;
-  }
-  return data;
+  return window.naapRequest(path, options);
 }
 
 function showUnavailable(text) {
@@ -102,18 +94,4 @@ function handleForm(form, path, status, success, groupForResult) {
 handleForm(groupForm, "/api/administracao/grupos", "group-status", "Grupo criado.", (result) => result.id);
 handleForm(accountForm, "/api/administracao/usuarios", "account-status", "Contador cadastrado.", (_, fields) => fields.group_id);
 
-signOut.addEventListener("click", async () => {
-  signOut.disabled = true;
-  try {
-    await request("/api/sessao", "DELETE");
-    location.replace("/minhas-carteiras");
-  } catch (error) {
-    message("admin-status", error.message, true);
-    signOut.disabled = false;
-  }
-});
-
-window.addEventListener("pageshow", (event) => {
-  if (event.persisted) loadGroups().catch(handleFailure);
-});
 loadGroups().catch((error) => showUnavailable(error.message));
