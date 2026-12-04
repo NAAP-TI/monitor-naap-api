@@ -300,3 +300,25 @@ Prévia reproduzível em `tests/README.md`. Sugestão de commit: `feat(gestao): 
 - **NOT_EXECUTED** — Nova execução integrada com Docker e PostgreSQL. Docker indisponível no executor local.
 
 Sugestão de commit: `fix(ci): montar segredo de autenticação na suíte HTTP`.
+
+## 2026-12-04 — Prévia da identidade visual dos três painéis
+
+**Status** — READY_FOR_REVIEW para a prévia visual, branch `codex/identidade-paineis-naap`. A interface administrativa, de liderança e de contador está em `tests/fixtures/access-panel/design`. A paleta malva, ameixa e dourado aparece na navegação, nos cartões e nos estados da interface. Os dados e as ações simuladas vivem no navegador e são descartados ao recarregar. A prévia não altera o código, os contratos nem as permissões do ambiente operacional.
+
+- **PASS**, código 0 — `node --check` no protótipo e no servidor de demonstração. `git diff --check` no incremento.
+- **PASS** — Navegador Chromium com três perfis sintéticos. Verificados filtros de função e situação, cadastro de grupo, usuário e cliente, concessão e revogação, filtro de equipe, leitura de carteira, revisão simulada de oportunidade, busca sem resultados, detalhes pelo teclado e menu móvel com retorno de foco. Na largura de 390 px, a página permaneceu sem rolagem horizontal. As tabelas mantêm sua região de rolagem.
+- **REVIEW** — Arquivos de demonstração fora de `frontend/mvp`. Revistos o escopo sintético por perfil, o escape de dados antes da renderização e a ausência de gravações e chamadas externas. Nenhum achado alto ou crítico na revisão da prévia.
+- **NOT_EXECUTED** — Integração dos novos painéis a APIs, homologação no Ubuntu e aplicação de permissões reais de liderança. A decisão de vínculo contador–líder continua pendente.
+
+Sugestão de commit: `feat(preview): criar identidade visual e paineis por perfil`.
+
+## 2026-12-04 — Prévia dos painéis em React
+
+**Status** — READY_FOR_REVIEW para a migração da prévia na branch `codex/identidade-paineis-naap`. A escolha de React foi autorizada para a demonstração. A interface usa React e React DOM 19.3.1, Vite 8.4.1, componentes JSX, estado local e fixtures identificadas. O lockfile fixa as dependências e a folha de estilos preserva a identidade visual. A execução permanece em `tests/fixtures/access-panel/design`, fora do frontend operacional.
+
+- **PASS**, código 0 — `npm ci --ignore-scripts --no-audit --no-fund` e `npm run build`. A tentativa inicial de instalação com cache offline falhou porque o tarball do Vite não estava no cache do sandbox. A instalação limpa pelo registro npm passou.
+- **PASS**, código 0 — `node --check` no servidor de demonstração, `git diff --check` e validação do HTML autônomo com `node --experimental-vm-modules`. O módulo embutido foi analisado e não depende de imports, scripts externos ou folha de estilos externa.
+- **PASS no navegador via HTTP local** — Alternância de perfis, filtros preservados com alterações de carteira, concessão e revogação, cadastro de grupo, usuário e cliente, acesso ao grupo pelo card, escopo sintético da liderança, revisão de oportunidade e navegação por teclado em largura de 390 px. Console sem erro nos fluxos testados.
+- **NOT_EXECUTED** — Abertura por `file:` no navegador automatizado, que bloqueia esse protocolo. A validação do artefato portátil foi estrutural. Integração com as APIs operacionais e implantação permanecem fora da prévia.
+
+Sugestão de commit: `refactor(preview): migrar paineis para react`.

@@ -2,6 +2,19 @@
 
 Destino futuro das suítes e dados sintéticos previstos na [estratégia de testes](../docs/quality/TEST_STRATEGY.md).
 
+## Prévia da identidade visual
+
+O [protótipo dos três painéis](fixtures/access-panel/design/) usa React e Vite. Na raiz da worktree:
+
+```powershell
+npm --prefix tests/fixtures/access-panel/design ci
+npm --prefix tests/fixtures/access-panel/design run dev
+```
+
+O desenvolvimento abre em [localhost:8179](http://127.0.0.1:8179/). O comando `npm --prefix tests/fixtures/access-panel/design run build` gera o site estático em `design/dist/` e um HTML independente, `design/dist/NAAP-Monitor-Previa.html`, que abre no navegador sem servidor. Com o build gerado, o servidor de fixtures também serve a prévia em [localhost:8178/design/](http://127.0.0.1:8178/design/).
+
+Use **Visualizar como** para alternar entre Administrador geral, Contador-líder e Contador. A prévia inclui grupos, usuários, clientes, concessões, oportunidades e prazos fictícios. Cadastros, concessões, revogações e revisões vivem em memória e são reiniciados quando a página é recarregada. O seletor demonstra a interface de cada perfil. A aplicação operacional continua responsável por autenticação e permissão.
+
 ## Prévia do painel de acessos
 
 Na raiz da worktree, rode `node ./tests/fixtures/access-panel/server.cjs`. O servidor escuta em `127.0.0.1:8178` e usa dados descartáveis em memória.

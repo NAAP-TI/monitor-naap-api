@@ -75,6 +75,24 @@ async function serve(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
 
+  const designFile = pathname === "/design/" ? "index.html"
+    : /^\/design\/(assets\/[\w-]+\.(?:css|js)|NAAP-Monitor-Previa\.html)$/.exec(pathname)?.[1];
+  if (designFile) {
+    const types = { html: "text/html", css: "text/css", js: "text/javascript" };
+    let body;
+    try {
+      body = await readFile(join(__dirname, "design", "dist", designFile));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return reply(res, 503, { detail: "Gere a prévia React com npm run build na pasta design." });
+    }
+    const portable = designFile === "NAAP-Monitor-Previa.html";
+    if (portable) {
+      res.setHeader("Content-Disposition", "attachment; filename=NAAP-Monitor-Previa.html");
+    }
+    res.setHeader("Content-Type", types[designFile.split(".").at(-1)] + "; charset=utf-8");
+    return res.end(body);
+  }
   if (pathname === "/demo" && ["admin", "member", "none", "error", "slow"].includes(searchParams.get("as"))) {
     const profile = searchParams.get("as");
     res.setHeader("Set-Cookie", "demo=" + profile + "; Path=/; SameSite=Strict; HttpOnly");
@@ -124,4 +142,5 @@ createServer((req, res) => {
 }).listen(8178, "127.0.0.1", () => {
   console.log("Fixture de acessos: http://127.0.0.1:8178/");
   console.log("Protótipo Minha equipe: http://127.0.0.1:8178/equipe-demo");
+  console.log("Prévia da identidade visual: http://127.0.0.1:8178/design/");
 });
