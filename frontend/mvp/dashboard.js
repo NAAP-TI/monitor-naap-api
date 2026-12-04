@@ -13,7 +13,7 @@ const reais = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL
 const clock = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo"
 });
-const statusColors = ["#315dd0", "#2c8b9f", "#805bb8", "#c07a28", "#5e7799", "#8493aa"];
+const statusColors = ["#91476d", "#49263d", "#a36e19", "#c27aa1", "#486b70", "#7a6a80"];
 let applied = null;
 let result = null;
 let busy = false;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#151a24">
+  <meta name="theme-color" content="#49263d">
   <title>NAAP Monitor — Licitações</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/session.js" defer></script>
@@ -33,29 +33,6 @@
       <div id="source" class="source"><i aria-hidden="true"></i><span>PNCP</span></div>
     </header>
 
-    <section class="metrics" aria-label="Indicadores da consulta">
-      <article class="panel metric"><span>Total no PNCP</span><strong id="total">—</strong><p>Registros para o filtro aplicado</p></article>
-      <article class="panel metric"><span>Contratações nesta página</span><strong id="shown">—</strong><p id="page-metric">Aguardando consulta</p></article>
-      <article class="panel metric"><span>Municípios nesta página</span><strong id="cities">—</strong><p>Municípios distintos nos resultados</p></article>
-      <article class="panel metric"><span>Valor estimado na página</span><strong id="page-value">—</strong><p id="value-context">Soma dos valores informados</p></article>
-    </section>
-
-    <section class="overview-grid" aria-label="Distribuição dos resultados da página">
-      <article class="panel overview-panel">
-        <div class="heading"><h2>Contratações por município</h2><p>Até cinco municípios com mais registros na página</p></div>
-        <p id="municipality-empty" class="chart-empty">Aguardando resultados da consulta.</p>
-        <ul id="municipality-chart" class="bars" hidden></ul>
-      </article>
-      <article class="panel overview-panel">
-        <div class="heading"><h2>Situação das contratações</h2><p>Distribuição dos registros da página exibida</p></div>
-        <p id="situation-empty" class="chart-empty">Aguardando resultados da consulta.</p>
-        <div id="situation-chart" class="distribution" hidden>
-          <div class="donut" aria-hidden="true"><canvas id="situation-ring" width="256" height="256"></canvas><strong id="situation-total"></strong></div>
-          <ul id="situation-legend" class="distribution-legend"></ul>
-        </div>
-      </article>
-    </section>
-
     <section id="filters" class="panel filters" aria-labelledby="filter-title">
       <div class="heading">
         <h2 id="filter-title">Filtros de consulta</h2>
@@ -79,6 +56,29 @@
           <button class="primary" id="run-query" type="submit" disabled>Consultar PNCP</button>
         </div>
       </form>
+    </section>
+
+    <section class="metrics" aria-label="Indicadores da consulta">
+      <article class="panel metric"><span>Total no PNCP</span><strong id="total">—</strong><p>Registros para o filtro aplicado</p></article>
+      <article class="panel metric"><span>Contratações nesta página</span><strong id="shown">—</strong><p id="page-metric">Aguardando consulta</p></article>
+      <article class="panel metric"><span>Municípios nesta página</span><strong id="cities">—</strong><p>Municípios distintos nos resultados</p></article>
+      <article class="panel metric"><span>Valor estimado na página</span><strong id="page-value">—</strong><p id="value-context">Soma dos valores informados</p></article>
+    </section>
+
+    <section class="overview-grid" aria-label="Distribuição dos resultados da página">
+      <article class="panel overview-panel">
+        <div class="heading"><h2>Contratações por município</h2><p>Até cinco municípios com mais registros na página</p></div>
+        <p id="municipality-empty" class="chart-empty">Aguardando resultados da consulta.</p>
+        <ul id="municipality-chart" class="bars" hidden></ul>
+      </article>
+      <article class="panel overview-panel">
+        <div class="heading"><h2>Situação das contratações</h2><p>Distribuição dos registros da página exibida</p></div>
+        <p id="situation-empty" class="chart-empty">Aguardando resultados da consulta.</p>
+        <div id="situation-chart" class="distribution" hidden>
+          <div class="donut" aria-hidden="true"><canvas id="situation-ring" width="256" height="256"></canvas><strong id="situation-total"></strong></div>
+          <ul id="situation-legend" class="distribution-legend"></ul>
+        </div>
+      </article>
     </section>
 
     <section id="results" class="panel results" aria-labelledby="result-title">

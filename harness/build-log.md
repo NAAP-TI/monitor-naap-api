@@ -254,3 +254,27 @@ O Product Owner informou que o acesso inicial de administrador geral funcionou n
 - **PASS em simulação**, código 0 — `bash -n`, pacote determinístico e atualização da stack original e de uma release instalada pelo lançador. O teste simulado refez a instalação e acionou rollback após falhas. O runner estável aponta para o marcador trocado somente após a checagem.
 - **REVIEW** — A revisão separada apontou risco de aba antiga e de dois arquivos de controle do deploy. As telas autenticadas passaram a verificar o identificador da sessão da página, reagir à troca de conta e compartilhar o fluxo de saída. O atualizador passou a trocar somente o marcador de revisão.
 - **NOT_EXECUTED** — Atualização e navegação no Ubuntu com esta revisão, consulta externa a PNCP e entrega de avisos. A descoberta de lances depende da identificação do portal e permanece registrada em [questões abertas](context/OPEN_QUESTIONS.md).
+
+## 2026-12-04 — Refatoração visual do front-end da Sprint 4
+
+**Status** — READY_FOR_REVIEW no recorte visual solicitado. A interface em `frontend/mvp` usa a paleta malva, ameixa e dourado inspirada no site da NAAP. A entrega inclui ilustração estática 3D no login, cartões auxiliares no perfil, filtros antes dos indicadores na consulta e estilos compartilhados com Gestão e Administração. A alteração foi restrita à camada visual e aos elementos de navegação para rotas existentes.
+
+- **PASS**, código 0 — `node --check` nos seis scripts do MVP e `git diff --check` nos arquivos da entrega.
+- **PASS**, código 0 na reexecução — Cálculo de contraste relativo com Node. Os pares avaliados de texto variaram entre 6,31:1 e 7,89:1. A primeira execução retornou código 1 para a borda dos campos, com 2,84:1. A tonalidade foi ajustada e atingiu 3,42:1.
+- **PASS com fixture sintética** — Capturas do login anterior e refatorado, do perfil em desktop e celular e da consulta em desktop. Verificados foco de usuário para senha com Tab, entrada e saída, exibição de carteiras, salvamento de preferências, paginação, abertura e fechamento de detalhes com Escape, link de origem, busca local sem correspondência, resposta simulada da consulta, recusa simulada de Gestão e Administração e ausência de rolagem horizontal de página nas larguras comparadas. Na consulta estreita, a tabela permaneceu em sua região de rolagem.
+- **NOT_EXECUTED** — Regressão integrada com Docker e PostgreSQL, autenticação e isolamento reais de tenants, expiração real de sessão, consulta real ao PNCP, falha de origem PNCP e operações privilegiadas na homologação. Docker não estava disponível no executor. Os testes com fixture exercitam a interface.
+- **REVIEW** — Diff revisado para conferir controles de formulário, IDs e rotas usados pelo JavaScript, carregamento protegido pela sessão e ausência de alterações no backend, em dependências ou no deploy. Nenhum achado alto ou crítico identificado na revisão do incremento visual.
+
+Sugestão de commit: `refactor(frontend): aplicar identidade visual da NAAP ao MVP`.
+
+## 2026-12-04 — CI/CD da homologação privada
+
+O Product Owner solicitou o deploy automático da homologação após push na `main`. O GitHub Actions executa a suíte HTTP com PostgreSQL descartável e publica o pacote da revisão bem-sucedida. O serviço de usuário no Ubuntu verifica o SHA atual da `main`, a conclusão da execução, a integridade e os caminhos do pacote antes de chamar o atualizador existente. O token de leitura fica no Ubuntu. A operação mantém o volume, verifica o backup e volta à imagem anterior se o rollout falhar.
+
+- **PASS**, código 0 — `python -B -m unittest discover -s infrastructure/homolog -p 'test_*.py' -v`, com oito testes. Casos incluem evento e revisão errados, CI falho, pacote adulterado, link e mudança em configuração Docker, mudança da `main` durante a coleta, falha sem repetição automática e confirmação de publicação.
+- **PASS**, código 0 — `actionlint -no-color .github/workflows/homolog.yml`, `bash -n` e `git diff --check`. Empacotamento de um commit local real e normalização do TAR com resultado determinístico.
+- **PASS em simulação**, código 0 — O pacote normalizado passou pelo atualizador com Compose e HTTP simulados. Foram verificados backup antes da montagem, reexecução da revisão e rollback após falhas injetadas na versão inicial e na atualização seguinte.
+- **REVIEW** — O serviço usa uma cópia local do atualizador e confere os arquivos que controlam o Docker e os executores shell do banco. Recusa caminhos, tipos e tamanhos não autorizados, incluindo links e arquivos esparsos. Restrições de escrita na `main` e revisão de workflows e migrações são condições da ativação documentada.
+- **NOT_EXECUTED** — Workflow real no GitHub, habilitação do serviço `systemd` no Ubuntu e primeiro push com deploy real. O [guia de CI/CD](../infrastructure/homolog/README.md) descreve a configuração e verificação.
+
+Sugestão de commit: `ci(homolog): automatizar testes e deploy da main`.
