@@ -60,8 +60,9 @@ async def invalid_request(_request: Request, exception: RequestValidationError):
 
 @app.get("/", include_in_schema=False)
 def sign_in_page(request: Request):
-    if auth.active_session(request):
-        return RedirectResponse("/perfil", status_code=303)
+    session = auth.active_session(request)
+    if session:
+        return RedirectResponse("/gestao" if session.general else "/perfil", status_code=303)
     return FileResponse(FRONTEND / "login.html")
 
 

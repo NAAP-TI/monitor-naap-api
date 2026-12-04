@@ -14,6 +14,7 @@ Todos os itens estão **PENDING**.
 | Em que ordem Slack, e-mail e WhatsApp serão integrados e quem autoriza destinatários por tenant? | Provedores e fluxo de envio |
 | Quem pode revisar uma análise ou recomendação? Um analista pode aprovar a própria análise? | Segregação da revisão humana |
 | Que permissões diferenciam contador, líder e administração dentro de cada grupo? | Visibilidade de carteiras e atribuições |
+| Quem pode criar ou remover um vínculo contador–líder e um contador pode ter mais de um líder por grupo? | Política de vínculos, auditoria e visão Minha equipe |
 | Quem valida normas, vigência, aplicabilidade e exceções? | Governança de regras jurídicas |
 | Quais metas de serviço e recuperação são esperadas? | Critérios de carga, infraestrutura e disponibilidade |
 | Qual identidade visual deve orientar o painel e os relatórios? | Projeto de interface |

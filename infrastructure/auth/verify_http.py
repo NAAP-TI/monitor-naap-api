@@ -119,7 +119,8 @@ def verify_general_admin(settings, foreign_group, stored, password):
                 pass
             else:
                 raise AssertionError("O papel comum acessou uma operação da Gestão")
-        assert "Gestão de cadastros" in expect(admin.get("/gestao"), 200).text
+        assert expect(admin.get("/"), 303).headers["location"] == "/gestao"
+        assert "Painel de acessos" in expect(admin.get("/gestao"), 200).text
         assert {group["name"] for group in expect(admin.get(path), 200).json()} == {
             "Grupo A de teste", "Grupo B de teste"
         }
@@ -145,6 +146,7 @@ def verify_general_admin(settings, foreign_group, stored, password):
         assert assigned["users"] == [{"username": user["username"], "name": "Conta", "enabled": True}]
         assert len(assigned["entities"]) == 2
         expect(member.post("/api/sessao", json={"username": user["username"], "password": password}), 204)
+        expect(member.get("/gestao"), 403)
         expect(member.get(path), 403)
         expect(member.post(path, headers=origin, json={"operation": "create-group", "name": "Indevido"}), 403)
         profile = expect(member.get("/api/minhas-carteiras"), 200).json()

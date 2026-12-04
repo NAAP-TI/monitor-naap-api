@@ -95,3 +95,5 @@ handleForm(groupForm, "/api/administracao/grupos", "group-status", "Grupo criado
 handleForm(accountForm, "/api/administracao/usuarios", "account-status", "Contador cadastrado.", (_, fields) => fields.group_id);
 
 loadGroups().catch((error) => showUnavailable(error.message));
+
+window.naapNavigation({ temporary_admin: true });

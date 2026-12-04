@@ -15,6 +15,15 @@ function element(tag, value, className) {
 }
 
 function showPortfolio(data) {
+  window.naapNavigation(data);
+  find("portfolio-status").textContent = "";
+  if (data.general_admin) {
+    find("general-profile-name").textContent = data.account;
+    find("general-profile").hidden = false;
+    document.querySelector(".page-header p").textContent = "Consulte os dados da sua conta administrativa.";
+    return;
+  }
+  find("ordinary-profile").hidden = false;
   let totalEntities = 0;
   for (const city of data.municipalities) {
     const card = element("article", "", "panel municipality-card");
@@ -37,12 +46,11 @@ function showPortfolio(data) {
   find("portfolio-group").textContent = data.group;
   find("portfolio-count").textContent = data.municipalities.length;
   find("entity-count").textContent = totalEntities;
-  find("portfolio-empty").hidden = Boolean(data.general_admin) || data.municipalities.length > 0;
-  find("admin-link").hidden = !data.temporary_admin;
-  find("management-link").hidden = !data.general_admin;
+  find("portfolio-empty").hidden = data.municipalities.length > 0;
   find("carteiras").hidden = false;
   find("portfolio-status").textContent = "";
   if (location.hash === "#carteiras") find("carteiras").scrollIntoView();
+  else if (location.hash === "#notificacoes") find("notificacoes").scrollIntoView();
 }
 
 function showPreferences(data) {
@@ -70,17 +78,19 @@ preferences.addEventListener("submit", async (event) => {
   }
 });
 
-window.naapRequest("/api/minhas-carteiras").then(showPortfolio).catch((error) => {
+window.naapRequest("/api/minhas-carteiras").then((data) => {
+  showPortfolio(data);
+  if (data.general_admin) return;
+  return window.naapRequest("/api/perfil/notificacoes").then((values) => {
+    showPreferences(values);
+    preferenceFields.disabled = false;
+    preferenceStatus.textContent = "";
+  }).catch((error) => {
+    preferenceStatus.classList.add("error");
+    preferenceStatus.textContent = error.message;
+  });
+}).catch((error) => {
   const status = find("portfolio-status");
   status.classList.add("error");
   status.textContent = error.message;
-});
-
-window.naapRequest("/api/perfil/notificacoes").then((data) => {
-  showPreferences(data);
-  preferenceFields.disabled = false;
-  preferenceStatus.textContent = "";
-}).catch((error) => {
-  preferenceStatus.classList.add("error");
-  preferenceStatus.textContent = error.message;
 });

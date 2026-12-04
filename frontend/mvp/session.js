@@ -30,7 +30,7 @@
       const session = await request("/api/sessao");
       if (sessionId && session.id !== sessionId) {
         document.body.classList.add("session-check");
-        location.replace("/perfil");
+        location.replace("/");
         return;
       }
       sessionId = session.id;

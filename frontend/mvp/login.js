@@ -22,7 +22,7 @@ form.addEventListener("submit", async (event) => {
     }
     form.reset();
     try { localStorage.setItem("naap-session-change", crypto.randomUUID()); } catch { /* Session remains valid. */ }
-    location.replace("/perfil");
+    location.replace("/");
   } catch (error) {
     form.elements.password.value = "";
     form.elements.password.focus();

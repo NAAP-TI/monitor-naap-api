@@ -2,14 +2,43 @@
 
 const find = (id) => document.getElementById(id);
 const content = find("management-content");
-const groupContent = find("group-content");
-const group = find("management-group");
-const signOut = find("sign-out");
+const groupFilter = find("management-group");
+const search = find("management-search");
+const stateFilter = find("management-state");
 const assignment = find("assign-form");
+const clientDialog = find("access-client");
 const forms = [...content.querySelectorAll("form[data-operation]")];
-const municipalityFields = content.querySelectorAll("[data-municipality]");
-let directory;
+const sections = {
+  overview: { id: "access-overview", title: "Painel de acessos", description: "Consulte pessoas e concessões por grupo." },
+  grupos: { id: "access-registration", title: "Grupos e usuários", description: "Cadastre grupos e gerencie as contas de cada equipe." },
+  cadastros: { id: "access-registry", title: "Municípios e entidades", description: "Cadastre os clientes disponíveis para atribuição em cada grupo." },
+};
+const managementPath = "/api/gestao";
+let groups = [];
+let selectedPerson = null;
+let selectedClient = null;
 let busy = false;
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function action(text, onClick, className) {
+  const button = element("button", text, className);
+  button.type = "button";
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function options(select, placeholder, values) {
+  const previous = select.value;
+  select.replaceChildren(new Option(placeholder, ""));
+  for (const [id, label] of values) select.add(new Option(label, id));
+  if (values.some(([id]) => id === previous)) select.value = previous;
+}
 
 function message(value, error = false) {
   const status = find("management-status");
@@ -17,115 +46,275 @@ function message(value, error = false) {
   status.classList.toggle("error", error);
 }
 
-async function request(path, method = "GET", data) {
-  const options = { method };
-  if (data) {
-    options.headers = { "Content-Type": "application/json" };
-    options.body = JSON.stringify(data);
-  }
-  return window.naapRequest(path, options);
+function normalize(value) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 }
 
-function options(select, placeholder, values) {
-  const previous = select.value;
-  select.replaceChildren(new Option(placeholder, "", true, true));
-  for (const [id, label] of values) select.add(new Option(label, id));
-  if (values.some(([id]) => id === previous)) select.value = previous;
+function currentSection() {
+  const hash = location.hash.slice(1);
+  return hash === "grupos" || hash === "cadastros" ? hash : "overview";
 }
 
-function row(label, action, onClick) {
-  const item = document.createElement("li");
-  const text = document.createElement("span");
-  text.textContent = label;
-  item.append(text);
-  if (action) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = action;
-    button.addEventListener("click", onClick);
-    item.append(button);
-  }
-  return item;
-}
-
-function updateScopes() {
-  const ibge = assignment.elements.ibge.value;
-  const entities = directory.entities.filter((entity) => entity.ibge === ibge);
-  const scopes = entities.map((entity) => [entity.cnpj, `${entity.name} (${entity.cnpj})`]);
-  if (ibge) scopes.push(["municipality", "Todo o município, incluindo entidades futuras"]);
-  options(assignment.elements.cnpj, "Selecione o escopo", scopes);
-}
-
-async function loadGroup() {
-  groupContent.hidden = true;
-  if (!group.value) return;
-  directory = await request(`/api/gestao?group_id=${encodeURIComponent(group.value)}`);
-  for (const field of municipalityFields) {
-    options(field, "Selecione o município", directory.municipalities.map(({ ibge, name }) => [ibge, name]));
-  }
-  options(assignment.elements.username, "Selecione o usuário",
-    directory.users.filter(({ enabled }) => enabled).map(({ username, name }) => [username, `${name} (${username})`]));
-  updateScopes();
-  find("management-users").replaceChildren(...directory.users.map(({ username, name, enabled }) =>
-    enabled ? row(`${name} (${username})`, "Desativar", () => {
-      if (confirm(`Desativar ${username} e encerrar suas sessões?`)) update({ operation: "disable-account", username });
-    }) : row(`${name} (${username}) — desativado`)));
-  find("management-municipalities").replaceChildren(...directory.municipalities.map(({ name, ibge }) => row(`${name} (${ibge})`)));
-  find("management-entities").replaceChildren(...directory.entities.map(({ name, cnpj }) => row(`${name} (${cnpj})`)));
-  find("management-assignments").replaceChildren(...directory.assignments.map(({ id, username, ibge, cnpj }) => {
-    const city = directory.municipalities.find((municipality) => municipality.ibge === ibge)?.name || ibge;
-    const scope = cnpj ? `${city}, CNPJ ${cnpj}` : `${city}, todo o município`;
-    return row(`${username} — ${scope}`, "Revogar", () => {
-      if (confirm(`Revogar o acesso de ${username} a ${scope}?`)) update({ operation: "revoke", assignment_id: id });
-    });
-  }));
-  groupContent.hidden = false;
+function directory(groupId) {
+  return window.naapRequest(managementPath + "?" + new URLSearchParams({ group_id: groupId }));
 }
 
 async function loadGroups() {
-  const groups = await request("/api/gestao");
-  options(group, "Selecione o grupo", groups.map(({ id, name }) => [id, name]));
-  if (groups.length === 1) group.value = groups[0].id;
-  await loadGroup();
+  const list = await window.naapRequest(managementPath);
+  const loaded = [];
+  // The existing API scopes each read to one group. Bound simultaneous requests.
+  for (let offset = 0; offset < list.length; offset += 4) {
+    const batch = await Promise.all(list.slice(offset, offset + 4).map(async (group) =>
+      ({ ...group, ...await directory(group.id) })));
+    loaded.push(...batch);
+  }
+  groups = loaded;
+  options(groupFilter, "Todos os grupos", groups.map(({ id, name }) => [id, name]));
+  render();
   content.hidden = false;
-  signOut.hidden = false;
-  find("management-login").hidden = true;
 }
 
-async function run(action) {
+function grantLabel(group, grant) {
+  const city = group.municipalities.find(({ ibge }) => ibge === grant.ibge)?.name || grant.ibge;
+  const entity = group.entities.find(({ ibge, cnpj }) => ibge === grant.ibge && cnpj === grant.cnpj)?.name;
+  return { city, name: grant.cnpj ? entity || grant.cnpj : city, scope: grant.cnpj ? "Entidade específica" : "Todo o município" };
+}
+
+function card(title, detail, badge, metadata, onClick) {
+  const button = action("", onClick, "access-card");
+  button.append(element("span", badge, "access-badge"), element("strong", title), element("span", detail));
+  if (metadata) button.append(element("span", metadata, "access-card-meta"));
+  return button;
+}
+
+function renderOverview() {
+  const query = normalize(search.value.trim());
+  const groupList = groups.filter(({ id }) => !groupFilter.value || id === groupFilter.value);
+  const allGroups = find("access-groups");
+  allGroups.replaceChildren();
+  let total = 0;
+  for (const group of groupList) {
+    const people = group.users.filter((person) =>
+      (!stateFilter.value || (stateFilter.value === "active") === person.enabled) &&
+      normalize(person.name + " " + person.username).includes(query));
+    total += people.length;
+    const grants = new Map();
+    for (const { username } of group.assignments) grants.set(username, (grants.get(username) || 0) + 1);
+
+    const section = element("section", "", "panel admin-panel access-group");
+    const heading = element("div", "", "access-group-heading");
+    heading.append(element("h2", group.name), element("span", String(people.length), "access-badge"));
+    section.append(heading);
+    if (people.length) {
+      const grid = element("div", "", "access-card-grid");
+      for (const person of people) {
+        const count = grants.get(person.username) || 0;
+        const clientCount = count ? (count === 1 ? "1 concessão" : count + " concessões") : "Sem carteira atribuída";
+        const personCard = card(person.name, "@" + person.username, person.enabled ? "Ativa" : "Desativada", clientCount, () => {
+          selectedPerson = { groupId: group.id, username: person.username };
+          assignment.reset();
+          render();
+          find("access-person-title").focus();
+        });
+        personCard.dataset.group = group.id;
+        personCard.dataset.user = person.username;
+        grid.append(personCard);
+      }
+      section.append(element("h3", "Contadores"), grid);
+    } else {
+      section.append(element("p", query || stateFilter.value ? "Nenhuma pessoa corresponde aos filtros." : "Nenhuma conta cadastrada.", "city-code"));
+    }
+    allGroups.append(section);
+  }
+  find("access-summary").textContent = groupList.length
+    ? total + (total === 1 ? " pessoa encontrada" : " pessoas encontradas")
+    : "Nenhum grupo cadastrado. Use Grupos e usuários para criar o primeiro.";
+}
+
+function selection() {
+  const group = groups.find(({ id }) => id === selectedPerson?.groupId);
+  const person = group?.users.find(({ username }) => username === selectedPerson.username);
+  return person ? { group, person } : null;
+}
+
+function updateScopes() {
+  const selected = selection();
+  const ibge = assignment.elements.ibge.value;
+  const available = selected?.group.entities.filter((entity) => entity.ibge === ibge) || [];
+  const scopes = available.map(({ cnpj, name }) => [cnpj, name + " (" + cnpj + ")"]);
+  if (ibge) scopes.unshift(["municipality", "Todo o município, incluindo entidades futuras"]);
+  options(assignment.elements.cnpj, "Selecione o escopo", scopes);
+}
+
+function renderPerson({ group, person }) {
+  find("access-person-title").textContent = person.name;
+  find("access-person-meta").textContent = [group.name, "Contador", "@" + person.username,
+    person.enabled ? "Conta ativa" : "Conta desativada"].join(" · ");
+  const grants = group.assignments.filter(({ username }) => username === person.username);
+  find("access-portfolio-note").textContent = !person.enabled
+    ? "Conta desativada. As concessões registradas abaixo não dão acesso enquanto a conta estiver desativada."
+    : grants.length ? "" : "Nenhuma carteira atribuída.";
+  const cards = grants.map((grant) => {
+    const scope = grantLabel(group, grant);
+    const detail = grant.cnpj ? scope.city + " · CNPJ " + grant.cnpj : "IBGE " + grant.ibge;
+    return card(scope.name, detail, scope.scope, "", () => openClient(group, person, grant));
+  });
+  find("access-clients").replaceChildren(...cards);
+  find("access-grant").hidden = !person.enabled;
+  options(assignment.elements.ibge, "Selecione o município", group.municipalities.map(({ ibge, name }) => [ibge, name]));
+  updateScopes();
+}
+
+function row(text, button) {
+  const item = element("li");
+  item.append(element("span", text));
+  if (button) item.append(button);
+  return item;
+}
+
+function renderRegistry(group) {
+  for (const field of content.querySelectorAll("[data-requires-group]")) field.disabled = !group;
+  for (const hint of content.querySelectorAll("[data-select-group]")) hint.hidden = Boolean(group);
+  options(find("access-registry").querySelector("[data-municipality]"), "Selecione o município",
+    (group?.municipalities || []).map(({ ibge, name }) => [ibge, name]));
+  find("management-users").replaceChildren(...(group?.users || []).map((person) =>
+    row(person.name + " (@" + person.username + ")" + (person.enabled ? "" : " · desativada"),
+      person.enabled ? action("Desativar", () => {
+        if (confirm("Desativar a conta de " + person.name + " e encerrar suas sessões?")) {
+          update({ operation: "disable-account", username: person.username }, group.id);
+        }
+      }) : null)));
+  find("management-municipalities").replaceChildren(...(group?.municipalities || []).map(({ name, ibge }) => row(name + " · IBGE " + ibge)));
+  find("management-entities").replaceChildren(...(group?.entities || []).map(({ name, cnpj }) => row(name + " · CNPJ " + cnpj)));
+}
+
+function render() {
+  const page = currentSection();
+  const selected = page === "overview" ? selection() : null;
+  find("management-title").textContent = sections[page].title;
+  find("management-description").textContent = sections[page].description;
+  document.title = "NAAP Monitor — " + sections[page].title;
+  find("management-filters").hidden = page !== "overview";
+  for (const [key, section] of Object.entries(sections)) find(section.id).hidden = key !== page;
+  find("access-overview").hidden = page !== "overview" || Boolean(selected);
+  find("access-person").hidden = !selected;
+  if (selected) renderPerson(selected);
+  else if (page === "overview") renderOverview();
+  else renderRegistry(groups.find(({ id }) => id === groupFilter.value));
+}
+
+function showRevokeConfirmation(confirming) {
+  find("access-revoke-start").hidden = confirming;
+  find("access-revoke-confirmation").hidden = !confirming;
+  find("access-client-status").textContent = "";
+  find(confirming ? "access-revoke-cancel" : "access-revoke-start").focus();
+}
+
+function openClient(group, person, grant) {
+  const scope = grantLabel(group, grant);
+  selectedClient = { groupId: group.id, grantId: grant.id };
+  find("access-client-title").textContent = scope.name;
+  const details = element("dl");
+  const entries = [["Pessoa", person.name + " (@" + person.username + ")"], ["Grupo", group.name],
+    ["Município", scope.city + " · IBGE " + grant.ibge], ["Abrangência", scope.scope]];
+  if (grant.cnpj) entries.push(["CNPJ", grant.cnpj]);
+  for (const [label, value] of entries) {
+    const item = element("div");
+    item.append(element("dt", label), element("dd", value));
+    details.append(item);
+  }
+  const entities = group.entities.filter(({ ibge, cnpj }) => ibge === grant.ibge && (!grant.cnpj || grant.cnpj === cnpj));
+  const description = find("access-client-description");
+  description.replaceChildren(details);
+  if (!grant.cnpj) {
+    description.append(element("p", "A concessão inclui todas as entidades do município, inclusive futuros cadastros."));
+    if (entities.length) {
+      const list = element("ul", "", "entity-list");
+      for (const { name, cnpj } of entities) list.append(row(name + " · CNPJ " + cnpj));
+      description.append(list);
+    }
+  }
+  find("access-revoke-scope").textContent = person.name + " · " + scope.name + " · " + scope.scope;
+  showRevokeConfirmation(false);
+  clientDialog.showModal();
+}
+
+async function run(work) {
   if (busy) return;
   busy = true;
   content.inert = true;
-  signOut.disabled = true;
-  message("Aguarde…");
+  clientDialog.inert = true;
+  find("sign-out").disabled = true;
+  find("management-retry").hidden = true;
+  message("Carregando…");
   try {
-    message(await action() || "");
-  } catch (error) {
-    if (error.status === 401 || error.status === 403) {
-      content.hidden = true;
-      find("management-login").hidden = false;
-    }
-    message(error.message, true);
+    await work();
   } finally {
-    signOut.disabled = false;
     content.inert = false;
+    clientDialog.inert = false;
+    find("sign-out").disabled = false;
     busy = false;
   }
 }
 
-function update(data, form) {
-  return run(async () => {
-    if (data.operation !== "create-group") data.group_id = group.value;
+function recover(error, saved = false) {
+  const denied = error.status === 401 || error.status === 403;
+  content.hidden = true;
+  groups = [];
+  if (clientDialog.open) clientDialog.close();
+  find("management-login").hidden = !denied;
+  find("management-retry").hidden = denied;
+  message((saved ? "Alteração salva. Atualize o painel para conferir o resultado. " : "") + error.message, true);
+}
+
+async function reload() {
+  await run(async () => {
     try {
-      await request("/api/gestao", "POST", data);
+      await loadGroups();
+      find("management-login").hidden = true;
+      message("");
+    } catch (error) {
+      recover(error);
+    }
+  });
+}
+
+async function update(data, groupId, form) {
+  const revoking = data.operation === "revoke";
+  let focusAfterRevoke = false;
+  await run(async () => {
+    const payload = groupId ? { ...data, group_id: groupId } : data;
+    try {
+      await window.naapRequest(managementPath, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
       form?.reset();
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) recover(error);
+      else if (revoking) {
+        find("access-client-status").textContent = error.message;
+        message("");
+      } else message(error.message, true);
+      return;
     } finally {
       if (form?.elements.password) form.elements.password.value = "";
     }
-    if (data.operation === "create-group") await loadGroups();
-    else await loadGroup();
-    return "Alteração salva.";
+    try {
+      if (groupId) {
+        const next = await directory(groupId);
+        groups = groups.map((group) => group.id === groupId ? { id: group.id, name: group.name, ...next } : group);
+        render();
+      } else await loadGroups();
+      if (revoking && clientDialog.open) {
+        clientDialog.close();
+        focusAfterRevoke = true;
+      }
+      message(revoking ? "Concessão revogada." : "Alteração salva.");
+    } catch (error) {
+      recover(error, true);
+    }
   });
+  if (focusAfterRevoke) find("access-portfolio-title").focus();
 }
 
 for (const form of forms) {
@@ -133,13 +322,51 @@ for (const form of forms) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form));
     data.operation = form.dataset.operation;
-    if (data.cnpj) data.cnpj = data.cnpj === "municipality" ? null : data.cnpj.toUpperCase();
-    update(data, form);
+    if (data.operation === "assign") {
+      const selected = selection();
+      if (!selected?.person.enabled) return;
+      data.username = selected.person.username;
+      data.cnpj = data.cnpj === "municipality" ? null : data.cnpj.toUpperCase();
+      update(data, selected.group.id, form);
+    } else if (data.operation === "create-group") update(data, "", form);
+    else if (groupFilter.value) {
+      if (data.cnpj) data.cnpj = data.cnpj.toUpperCase();
+      update(data, groupFilter.value, form);
+    }
   });
 }
-group.addEventListener("change", () => {
-  for (const form of forms.filter((form) => groupContent.contains(form))) form.reset();
-  run(loadGroup);
+
+function resetPerson() {
+  selectedPerson = null;
+  assignment.reset();
+  render();
+}
+groupFilter.addEventListener("change", () => {
+  for (const form of forms) if (form.querySelector("[data-requires-group]")) form.reset();
+  resetPerson();
+});
+search.addEventListener("input", resetPerson);
+stateFilter.addEventListener("change", resetPerson);
+window.addEventListener("hashchange", () => {
+  resetPerson();
+  find("management-title").tabIndex = -1;
+  find("management-title").focus();
 });
 assignment.elements.ibge.addEventListener("change", updateScopes);
-run(loadGroups);
+find("access-back").addEventListener("click", () => {
+  const previous = selectedPerson;
+  resetPerson();
+  const card = [...find("access-groups").querySelectorAll("[data-user]")].find(({ dataset }) =>
+    dataset.group === previous?.groupId && dataset.user === previous.username);
+  (card || search).focus();
+});
+find("access-revoke-start").addEventListener("click", () => showRevokeConfirmation(true));
+find("access-revoke-cancel").addEventListener("click", () => showRevokeConfirmation(false));
+find("access-revoke-submit").addEventListener("click", () => {
+  if (selectedClient) update({ operation: "revoke", assignment_id: selectedClient.grantId }, selectedClient.groupId);
+});
+clientDialog.addEventListener("cancel", (event) => { if (busy) event.preventDefault(); });
+clientDialog.addEventListener("close", () => { selectedClient = null; });
+find("management-retry").addEventListener("click", reload);
+window.naapNavigation({ general_admin: true });
+reload();
