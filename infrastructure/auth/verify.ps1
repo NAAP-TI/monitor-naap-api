@@ -5,6 +5,7 @@ $testDir = Join-Path (Join-Path $root 'secrets') $testProject
 $testImage = "$($testProject):local"
 $paths = @()
 $compose = @('compose', '-p', $testProject, '-f', (Join-Path $root 'compose.yaml'), '-f', (Join-Path $root 'compose.mvp.yaml'))
+$verifyCompose = $compose + @('-f', (Join-Path $PSScriptRoot 'compose.verify.yaml'))
 $environment = @{
     NAAP_SECRET_DIR = $env:NAAP_SECRET_DIR
     NAAP_HTTP_PORT = $env:NAAP_HTTP_PORT
@@ -45,7 +46,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'A stack de teste falhou ao iniciar.' }
 
     Get-Content -LiteralPath (Join-Path $PSScriptRoot 'verify_http.py') -Raw -Encoding UTF8 |
-        docker @compose run --rm --no-deps -T --entrypoint python accounts-admin -
+        docker @verifyCompose run --rm --no-deps -T --entrypoint python accounts-admin -
     if ($LASTEXITCODE -ne 0) { throw 'O teste HTTP da Sprint 4 falhou.' }
 } finally {
     try {

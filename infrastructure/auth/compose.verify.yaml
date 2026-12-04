@@ -1,0 +1,6 @@
+services:
+  accounts-admin:
+    environment:
+      NAAP_AUTH_DB_PASSWORD_FILE: /run/secrets/auth_db_password
+    secrets:
+      - auth_db_password

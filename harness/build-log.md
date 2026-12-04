@@ -291,3 +291,12 @@ Sugestão de commit: `ci(homolog): automatizar testes e deploy da main`.
 - **REVIEW** — Diff revisado para escopo de grupo e sessão, ator das mutações, bloqueio após erro de autorização, renderização de dados por texto, navegação e recuperação em caso de alteração salva com falha de releitura. Nenhum achado crítico ou alto identificado na revisão do incremento.
 
 Prévia reproduzível em `tests/README.md`. Sugestão de commit: `feat(gestao): organizar painel de acessos por grupo e carteira`.
+
+## 2026-12-04 — Configuração da suíte HTTP no CI
+
+- **FAIL**, código 1 — A primeira [execução de homologação no GitHub Actions](https://github.com/NAAP-TI/monitor-naap-api/actions/runs/47380035144/job/145205339192) passou pelos casos de sessão, isolamento e administração temporária. Em `verify_general_admin`, `connect_api()` encontrou `KeyError: 'NAAP_AUTH_DB_PASSWORD_FILE'` no contêiner `accounts-admin`. As etapas de empacotamento e publicação foram puladas.
+- **VERIFIED** — O Compose da aplicação disponibiliza o segredo ao serviço `mvp`. O serviço `accounts-admin` recebe por padrão a credencial de provisionamento. `infrastructure/auth/compose.verify.yaml` adiciona o segredo descartável de autenticação ao `accounts-admin` somente na execução da suíte, mantendo a credencial de provisionamento e as verificações existentes.
+- **PASS**, código 0 — Parser de PowerShell, `git diff --check` e simulação do comando Docker. A simulação confirmou a associação do override somente ao contêiner do teste HTTP, a presença do arquivo descartável durante a suíte e a remoção dos segredos e da stack em caso de sucesso ou falha simulada de execução.
+- **NOT_EXECUTED** — Nova execução integrada com Docker e PostgreSQL. Docker indisponível no executor local.
+
+Sugestão de commit: `fix(ci): montar segredo de autenticação na suíte HTTP`.
