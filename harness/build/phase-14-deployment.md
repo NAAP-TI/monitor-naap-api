@@ -24,6 +24,8 @@ Procedimentos de implantação, rollback, restauração e monitoramento.
 
 Os guias de [deploy no Ubuntu](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md) e [migração para outro servidor](../../infrastructure/MIGRACAO_SERVIDOR.md) documentam o estado do MVP. A validação de operação da Sprint 14 continua pendente.
 
+O Product Owner solicitou CI/CD por push na `main`. O [guia de CI/CD](../../infrastructure/homolog/README.md) cobre a automação preparada para a homologação privada. Publicação em produção e aceite da Sprint 14 exigem decisão separada.
+
 ## Critérios de aceite
 
 Equipe demonstra checagens de saúde, alertas, rollback e restauração em ambiente autorizado.

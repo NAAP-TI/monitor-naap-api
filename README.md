@@ -6,6 +6,8 @@ O repositório reúne a fundação documental, a descoberta do PNCP e a base Doc
 
 ## MVP local de licitações
 
+A homologação Ubuntu pode receber automaticamente as revisões da `main` após o CI. Veja a configuração inicial e como verificar o resultado no [guia de CI/CD](infrastructure/homolog/README.md).
+
 Com Docker Desktop em modo Linux e PowerShell, execute na raiz do repositório.
 
 ```powershell

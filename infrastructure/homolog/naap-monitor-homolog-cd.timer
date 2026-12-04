@@ -1,0 +1,10 @@
+[Unit]
+Description=Verificar novas revisões aprovadas da main do NAAP Monitor
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

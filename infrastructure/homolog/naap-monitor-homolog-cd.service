@@ -1,0 +1,9 @@
+[Unit]
+Description=Atualizar a homologação do NAAP Monitor após CI aprovado
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 %h/naap-monitor-homolog/cd/reconcile.py
+TimeoutStartSec=30min

@@ -1,0 +1,45 @@
+name: CI e entrega da homologação
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homolog-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validar aplicação
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Verificar scripts e frontend
+        run: |
+          bash -n infrastructure/homolog/package.sh
+          bash -n infrastructure/homolog/install-cd.sh
+          bash -n infrastructure/homolog/update-admin.sh
+          for file in frontend/mvp/*.js; do node --check "$file"; done
+          python3 -m unittest discover -s infrastructure/homolog -p 'test_*.py'
+      - name: Exercitar autenticação, perfil e permissões com PostgreSQL
+        shell: pwsh
+        run: ./infrastructure/auth/verify.ps1
+      - name: Empacotar a revisão aprovada para homologação
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: bash infrastructure/homolog/package.sh "$GITHUB_SHA" "$RUNNER_TEMP/naap-homolog"
+      - name: Publicar pacote da homologação
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homolog-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/naap-homolog/*
+          if-no-files-found: error
+          retention-days: 14
