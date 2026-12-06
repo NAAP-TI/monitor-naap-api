@@ -73,9 +73,15 @@ class DeploymentTest(unittest.TestCase):
         for name in reconcile.HOST_CONFIG.values():
             (self.state / name).write_bytes(b"trusted\n")
 
-        def prepare(changed=False, with_link=False):
+        panel_paths = ("frontend/mvp/react/package.json", "frontend/mvp/react/package-lock.json",
+                       "frontend/mvp/react/panels.jsx", "frontend/mvp/react/vite.config.js")
+
+        def prepare(changed=False, with_link=False, unexpected_panel_file=False):
             with tarfile.open(source, "w:gz") as archive:
-                for name in reconcile.HOST_CONFIG:
+                paths = (*reconcile.HOST_CONFIG, *panel_paths)
+                if unexpected_panel_file:
+                    paths += ("frontend/mvp/react/other.json",)
+                for name in paths:
                     data = b"changed\n" if changed and name.endswith(".yaml") else b"trusted\n"
                     entry = tarfile.TarInfo(name)
                     entry.size = len(data)
@@ -86,13 +92,15 @@ class DeploymentTest(unittest.TestCase):
                     entry.linkname = "../../../outside"
                     archive.addfile(entry)
 
-        for options in ({"changed": True}, {"with_link": True}):
+        for options in ({"changed": True}, {"with_link": True}, {"unexpected_panel_file": True}):
             prepare(**options)
             with self.assertRaises(reconcile.DeploymentError):
                 reconcile.normalize_source(source, destination, self.state)
         prepare()
         first = reconcile.normalize_source(source, destination, self.state)
         self.assertEqual(reconcile.normalize_source(source, destination, self.state), first)
+        with tarfile.open(destination) as archive:
+            self.assertTrue(set(panel_paths).issubset(archive.getnames()))
 
     @patch("reconcile.subprocess.run")
     @patch("reconcile.normalize_source", return_value="1" * 64)

@@ -13,6 +13,11 @@ entries="$(git ls-tree -r --full-tree "$revision" -- .dockerignore backend/mvp f
 files=()
 while IFS=$'\t' read -r metadata path; do
   case "$path" in
+    frontend/mvp/react/package.json|frontend/mvp/react/package-lock.json|frontend/mvp/react/panels.jsx|frontend/mvp/react/vite.config.js)
+      [[ "$metadata" == '100644 blob '* || "$metadata" == '100755 blob '* ]]
+      files+=("$path")
+      ;;
+    frontend/mvp/*/*) ;;
     .dockerignore|backend/mvp/*.py|backend/mvp/Dockerfile|backend/mvp/requirements.txt|\
     frontend/mvp/*.html|frontend/mvp/*.js|frontend/mvp/*.css|infrastructure/compose*.yaml|\
     infrastructure/database/*.sql|infrastructure/mvp/init.sh|infrastructure/auth/*.sql|infrastructure/auth/migrate.sh)

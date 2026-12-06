@@ -1,8 +1,24 @@
 # Requisitos do produto
 
-O NAAP Monitor atende um escritório de contabilidade pública organizado em grupos. O escritório atribui prefeituras e entidades aos grupos e aos contadores responsáveis. Cada contador costuma responder por uma ou duas prefeituras. O produto acompanha o PNCP continuamente para essas carteiras e entrega as novidades aos responsáveis.
+O NAAP Monitor é a plataforma interna de operação da assessoria contábil do Grupo NAAP. A carteira de prefeituras e entidades reúne responsáveis, contatos, anotações, valores de referência, tarefas, prazos e evidências. Licitações são uma ferramenta da carteira, com consulta pontual, monitoramento contínuo, avisos e relatórios.
 
-## Escopo prioritário confirmado pelo Product Owner
+## Organização e acesso
+
+- **Uso interno.** Acesso exclusivo a pessoas autorizadas do Grupo NAAP pela rede corporativa. O acesso externo pode ser habilitado como exceção protegida por Cloudflare Tunnel (`cloudflared`) e controle de identidade. A configuração efetiva ainda está pendente.
+- **Administração geral.** Gerencia usuários, funções, permissões e organização das carteiras. A gestão do NAAP decide as transferências de clientes entre grupos.
+- **Liderança.** Pode criar grupos no seu escopo, incluir contadores autorizados, distribuir responsabilidades, acompanhar suas carteiras e gerar relatórios da equipe. As regras detalhadas de delegação e vinculação ainda estão pendentes.
+- **Contador.** Acompanha sua carteira e suas entregas e pode personalizar o painel com contatos, anotações e valores de referência. As permissões de compartilhamento dos registros ainda estão pendentes.
+- **Carteira exclusiva.** Cada cliente, prefeitura ou entidade pública, é atendido por um único grupo por vez. A gestão do NAAP pode decidir transferi-lo para outro grupo. O grupo continua sendo a fronteira de acesso aos dados internos.
+
+Para a transferência, propõe-se registrar origem, destino, responsável pela decisão, data de efeito e motivo. O aceite deve demonstrar que a carteira tem um único grupo ativo após a mudança e que acessos e destinatários de alertas são reavaliados. Ainda é preciso definir quais registros acompanham o cliente e quem pode consultar o histórico anterior.
+
+### Primeiro incremento da carteira do contador
+
+O contador pode salvar uma anotação particular por cliente atribuído. Uma concessão municipal permite registrar uma anotação da prefeitura e anotações das entidades alcançadas no município. Uma concessão exclusiva de entidade permite anotar apenas essa entidade. A conta precisa continuar com a atribuição ativa para ler ou editar. A trilha de auditoria guarda a operação sem o conteúdo da anotação.
+
+Contatos estruturados, valores de referência, registros compartilhados e transferência de histórico ficam para entregas próprias.
+
+## Módulo de licitações
 
 - **Monitoramento por carteira.** Consultar periodicamente o PNCP, mesmo quando ninguém estiver usando o portal. Detectar novas licitações, retificações e suspensões conforme a cobertura da fonte. Registrar origem, mudança e momento de detecção.
 - **Isolamento por tenant.** Cada grupo é uma fronteira de acesso a carteiras, atribuições, histórico interno, anotações e entregas. Um contador do grupo A fica impedido de acessar a carteira do grupo B. Dentro do próprio grupo, o acesso depende das permissões e atribuições definidas.
@@ -10,7 +26,7 @@ O NAAP Monitor atende um escritório de contabilidade pública organizado em gru
 - **Alertas factuais automáticos.** Enviar novos eventos oficiais por Slack, e-mail e WhatsApp para destinatários e canais autorizados da carteira. A informação deve ser rastreável à fonte. Esses alertas dispensam revisão humana por mensagem.
 - **Análises e recomendações.** Exigir revisão humana antes de qualquer envio que inclua análise ou recomendação. Vincular a aprovação à versão e ao destino.
 
-O tempo de detecção depende do intervalo de coleta e da disponibilização pelo PNCP. A implementação do monitoramento, do isolamento e dos canais permanece pendente.
+O tempo de detecção depende do intervalo de coleta e da disponibilização pelo PNCP. O MVP já inclui a consulta pontual autenticada e o isolamento das carteiras; a coleta contínua e os canais de entrega permanecem pendentes.
 
 ## Jornada planejada
 
@@ -28,11 +44,11 @@ O tempo de detecção depende do intervalo de coleta e da disponibilização pel
 - Um contador do grupo A não consegue consultar a carteira ou os registros internos do grupo B. A pesquisa de um município fora da carteira retorna apenas informação pública.
 - Equipe pode medir atraso de coleta, fila de revisão e estados de entrega. Limiares dependem de descoberta e homologação.
 
-## Visão futura — Acompanhamento do trabalho contábil
+## Outras ferramentas da carteira
 
-Depois do monitoramento de licitações, o portal poderá reunir outras ferramentas do escritório. A ideia é oferecer um checklist para o contador acompanhar seu próprio trabalho, uma visão para o líder acompanhar a equipe sob sua responsabilidade e um dashboard que mostre evolução ao longo do tempo. O produto também poderá apoiar premiações por desempenho.
+O portal poderá oferecer um checklist para o contador acompanhar o próprio trabalho e uma visão para o líder identificar prazos, bloqueios e evolução da equipe. A carteira é o ponto de acesso a essas ferramentas. O produto também poderá apoiar premiações por desempenho.
 
-Esta visão está registrada para uma conversa própria. Fluxos de checklist, permissões da liderança, indicadores, critérios de reconhecimento e regras de premiação ficam **PENDING**. O isolamento entre grupos continua sendo requisito.
+Fluxos de checklist, permissões detalhadas da liderança, indicadores, critérios de reconhecimento e regras de premiação ficam **PENDING**. O isolamento entre grupos continua sendo requisito.
 
 O [ADR de aprovação humana](../adr/ADR-0004-human-in-the-loop.md) registra a proposta inicial. Para o produto, vale a política confirmada acima. A revisão do ADR integra o planejamento da implementação dos canais.
 

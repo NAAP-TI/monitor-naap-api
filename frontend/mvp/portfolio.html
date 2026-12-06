@@ -10,7 +10,7 @@
   <script src="/static/navigation.js" defer></script>
   <script src="/static/portfolio.js" defer></script>
 </head>
-<body>
+<body class="portal-page">
   <a class="skip" href="#main">Ir para o conteúdo</a>
   <aside class="sidebar" aria-label="Navegação">
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>NAAP <strong>Monitor</strong></span></div>
@@ -32,19 +32,7 @@
       <a class="secondary-action" href="/gestao">Abrir painel de acessos</a>
     </section>
     <div id="ordinary-profile" class="profile-layout" hidden>
-      <section id="carteiras" aria-labelledby="carteiras-title" hidden>
-        <div class="metrics portfolio-metrics">
-          <article class="panel metric identity-metric"><span>Seu perfil</span><h2 id="portfolio-title"></h2><p id="portfolio-group"></p></article>
-          <article class="panel metric"><span>Prefeituras</span><strong id="portfolio-count">0</strong><p>Municípios atribuídos</p></article>
-          <article class="panel metric"><span>Entidades</span><strong id="entity-count">0</strong><p>Órgãos na sua carteira</p></article>
-        </div>
-        <h2 class="profile-section-title" id="carteiras-title">Minhas Carteiras</h2>
-        <div class="portfolio-grid" id="municipalities"></div>
-        <div id="portfolio-empty" class="panel empty" hidden>
-          <strong>Nenhuma carteira atribuída</strong>
-          <p>As prefeituras aparecem aqui quando o administrador faz a atribuição.</p>
-        </div>
-      </section>
+      <div id="portfolio-panel"></div>
 
       <div class="profile-support">
         <section class="panel admin-panel consultation-panel" aria-labelledby="consultation-title">
@@ -63,6 +51,7 @@
             </fieldset>
           </form>
           <p id="notification-status" class="portfolio-message" role="status">Carregando preferências…</p>
+          <button id="notification-retry" type="button" hidden>Tentar carregar preferências novamente</button>
         </section>
       </div>
     </div>

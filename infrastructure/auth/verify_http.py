@@ -120,7 +120,12 @@ def verify_general_admin(settings, foreign_group, stored, password):
             else:
                 raise AssertionError("O papel comum acessou uma operação da Gestão")
         assert expect(admin.get("/"), 303).headers["location"] == "/gestao"
-        assert "Painel de acessos" in expect(admin.get("/gestao"), 200).text
+        management_page = expect(admin.get("/gestao"), 200).text
+        assert 'id="management-home"' in management_page and "Painel de acessos" in management_page
+        panels = expect(admin.get("/static/panels.js"), 200)
+        assert "javascript" in panels.headers["content-type"]
+        assert "renderManagementDashboard" in panels.text and "renderPortfolio" in panels.text
+        expect(admin.get(NOTE_A, headers=browser_headers(admin)), 403)
         assert {group["name"] for group in expect(admin.get(path), 200).json()} == {
             "Grupo A de teste", "Grupo B de teste"
         }
@@ -178,6 +183,56 @@ def verify_general_admin(settings, foreign_group, stored, password):
 PREFERENCES = "/api/perfil/notificacoes"
 ORIGIN = {"Origin": "http://127.0.0.1:8010"}
 SEARCH = {"start": "2026-12-01", "end": "2026-12-01", "modality": 6, "uf": "MA"}
+NOTE_A = "/api/perfil/carteiras/0000001/anotacao?cnpj=00000000000101"
+
+
+def browser_headers(client):
+    session = expect(client.get("/api/sessao"), 200).json()
+    return {**ORIGIN, "X-NAAP-Session": session["id"]}
+
+
+def verify_portfolio_notes(owner, colleague, other_group):
+    headers = browser_headers(owner)
+    empty = {"content": "", "revision": 0}
+    assert expect(owner.get(NOTE_A, headers=headers), 200).json() == empty
+    expect(owner.get(NOTE_A), 409)
+    expect(owner.get(NOTE_A.replace("00000000000101", "00000000000102"), headers=headers), 404)
+    expect(owner.get(NOTE_A.split("?")[0], headers=headers), 404)
+    expect(owner.put(NOTE_A, headers={**headers, "Origin": "https://example.invalid"}, json=empty), 403)
+    expect(owner.put(NOTE_A, headers=headers, json={**empty, "content": "x" * 2001}), 422)
+    expect(owner.put(NOTE_A, headers=headers, json={**empty, "content": "x\u0000"}), 422)
+    first = {"content": "Anotação de teste da primeira conta", "revision": 0}
+    saved = {**first, "revision": 1}
+    assert expect(owner.put(NOTE_A, headers=headers, json=first), 200).json() == saved
+    expect(owner.put(NOTE_A, headers=headers, json={**first, "content": "Criada em outra tela"}), 409)
+    assert expect(owner.get(NOTE_A, headers=headers), 200).json() == saved
+    expect(other_group.get(NOTE_A, headers=browser_headers(other_group)), 404)
+    colleague_headers = browser_headers(colleague)
+    assert expect(colleague.get(NOTE_A, headers=colleague_headers), 200).json() == empty
+    expect(colleague.put(NOTE_A, headers=colleague_headers, json={**empty, "content": "Outra conta"}), 200)
+    city = NOTE_A.split("?")[0]
+    assert expect(colleague.get(city, headers=colleague_headers), 200).json() == empty
+    municipal = {"content": "Anotação municipal", "revision": 1}
+    assert expect(colleague.put(city, headers=colleague_headers, json={**municipal, "revision": 0}), 200).json() == municipal
+    assert expect(colleague.get(city, headers=colleague_headers), 200).json() == municipal
+    assert expect(owner.get(NOTE_A, headers=headers), 200).json() == saved
+    cleared = {"content": "", "revision": 2}
+    assert expect(owner.put(NOTE_A, headers=headers, json={**cleared, "revision": 1}), 200).json() == cleared
+    expect(owner.put(NOTE_A, headers=headers, json=saved), 409)
+    assert expect(owner.get(NOTE_A, headers=headers), 200).json() == cleared
+    with operator() as db:
+        rows = db.execute("SELECT resource_key FROM naap_portfolio.audit_event "
+                          "WHERE action = 'portfolio_note.updated'").fetchall()
+        note_ids = {str(row[0]) for row in db.execute("SELECT note_id FROM naap_auth.portfolio_note")}
+        assert len(rows) == 4 and {row[0] for row in rows} == note_ids
+    try:
+        with connect_api() as db:
+            db.execute("SELECT content FROM naap_auth.portfolio_note")
+    except psycopg.errors.InsufficientPrivilege:
+        pass
+    else:
+        raise AssertionError("O papel da API leu a tabela de anotações diretamente.")
+    print("PASS: anotações isoladas, escopo municipal e por entidade, proteção contra conflito de edição.")
 DEFAULT_PREFERENCES = {"publications": False, "changes": False, "deadlines": False}
 
 
@@ -237,6 +292,8 @@ def main():
             assert expect(client_a.get(page), 303).headers["location"] == "/"
         for page in ("index.html", "portfolio.html", "management.html"):
             expect(client_a.get("/static/" + page), 404)
+        for page in ("/docs", "/openapi.json", "/static/ausente.js"):
+            expect(client_a.get(page), 404)
         expect(client_a.get("/static/login.js"), 200)
         expect(client_a.get("/api/sessao"), 401)
         expect(client_a.get(PREFERENCES), 401)
@@ -244,6 +301,7 @@ def main():
         expect(client_a.get("/api/licitacoes", params=SEARCH), 401)
         expect(client_a.post("/api/licitacoes/atualizar", headers=ORIGIN, json=SEARCH), 401)
         expect(client_a.get("/api/minhas-carteiras"), 401)
+        expect(client_a.get(NOTE_A), 401)
         expect(client_a.post("/api/sessao", json={"username": users[0], "password": "incorreta"}), 401)
         for _ in range(5):
             expect(client_a.post("/api/sessao", json={"username": "fixture-unknown", "password": "incorreta"}), 401)
@@ -258,12 +316,13 @@ def main():
         assert "httponly" in cookie and "samesite=lax" in cookie and "max-age=28800" in cookie
         assert expect(client_a.get("/"), 303).headers["location"] == "/perfil"
         assert expect(client_a.get("/minhas-carteiras"), 303).headers["location"] == "/perfil#carteiras"
-        assert "Preferências de avisos" in expect(client_a.get("/perfil"), 200).text
+        profile_page = expect(client_a.get("/perfil"), 200).text
+        assert 'id="portfolio-panel"' in profile_page and "Preferências de avisos" in profile_page
         assert "Consulta de licitações" in expect(client_a.get("/perfil/licitacoes"), 200).text
         expect(client_a.get("/gestao"), 403)
         expect(client_a.get("/administracao"), 403)
         first_session = expect(client_a.get("/api/sessao"), 200).json()
-        expect(client_a.get("/api/licitacoes", params=SEARCH), 200)
+        assert expect(client_a.get("/api/licitacoes", params=SEARCH), 200).json() == {"result": None}
         expect(client_a.post("/api/licitacoes/atualizar", json=SEARCH), 403)
         expect(client_a.post("/api/licitacoes/atualizar", headers={"Origin": "https://example.invalid"}, json=SEARCH), 403)
         portfolio_a = expect(client_a.get("/api/minhas-carteiras", params={"tenant": b, "account": users[2]}), 200)
@@ -271,6 +330,7 @@ def main():
         assert data_a["group"] == "Grupo A de teste"
         assert [row["name"] for row in data_a["municipalities"]] == ["Prefeitura A"]
         assert [row["name"] for row in data_a["municipalities"][0]["entities"]] == ["Entidade A"]
+        assert not data_a["municipalities"][0]["municipal_scope"]
 
         expect(colleague.post("/api/sessao", json={"username": users[1], "password": password}), 204)
         assert expect(colleague.get("/api/minhas-carteiras"), 200).json()["municipalities"] == []
@@ -279,6 +339,10 @@ def main():
         assert data_b["group"] == "Grupo B de teste"
         assert [row["name"] for row in data_b["municipalities"]] == ["Prefeitura B"]
         assert [row["name"] for row in data_b["municipalities"][0]["entities"]] == ["Entidade B"]
+        assert data_b["municipalities"][0]["municipal_scope"]
+        with operator() as db:
+            as_operator(db, "assign", username=users[1], ibge="0000001", cnpj=None)
+        verify_portfolio_notes(client_a, colleague, client_b)
         selected = verify_preferences(client_a, colleague)
         assert expect(client_b.get(PREFERENCES), 200).json() == DEFAULT_PREFERENCES
         print("PASS: sessão, senha inválida, origem externa e isolamento de tenant, contador e entidade.")
@@ -288,6 +352,9 @@ def main():
             db.execute("UPDATE naap_auth.session SET expires_at = now() - interval '1 second' WHERE username = %s",
                        (users[2],))
         assert expect(client_a.get("/api/minhas-carteiras"), 200).json()["municipalities"] == []
+        revoked_headers = browser_headers(client_a)
+        expect(client_a.get(NOTE_A, headers=revoked_headers), 404)
+        expect(client_a.put(NOTE_A, headers=revoked_headers, json={"content": "Revogada", "revision": 2}), 404)
         expect(client_b.get("/api/minhas-carteiras"), 401)
         expect(client_b.get("/api/licitacoes", params=SEARCH), 401)
         expect(client_b.get(PREFERENCES), 401)

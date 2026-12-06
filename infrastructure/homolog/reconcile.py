@@ -31,10 +31,11 @@ HOST_CONFIG = {
 }
 SOURCE_PATH = re.compile(
     r"(?:\.dockerignore|backend/mvp/(?:[a-z0-9_]+\.py|Dockerfile|requirements\.txt)|"
-    r"frontend/mvp/[a-z0-9_-]+\.(?:html|js|css)|infrastructure/(?:compose(?:\.mvp)?\.yaml|mvp/init\.sh|"
+    r"frontend/mvp/(?:[a-z0-9_-]+\.(?:html|js|css)|react/(?:package(?:-lock)?\.json|panels\.jsx|vite\.config\.js))|"
+    r"infrastructure/(?:compose(?:\.mvp)?\.yaml|mvp/init\.sh|"
     r"database/(?:migrate\.sql|migrations/[a-z0-9_]+\.sql)|auth/(?:migrate\.sh|[a-z0-9_]+\.sql)))"
 )
-SOURCE_DIRS = {"backend", "backend/mvp", "frontend", "frontend/mvp", "infrastructure",
+SOURCE_DIRS = {"backend", "backend/mvp", "frontend", "frontend/mvp", "frontend/mvp/react", "infrastructure",
                "infrastructure/auth", "infrastructure/database", "infrastructure/database/migrations",
                "infrastructure/mvp"}
 

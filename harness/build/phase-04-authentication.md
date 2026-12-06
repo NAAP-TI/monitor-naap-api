@@ -20,7 +20,7 @@ PostgreSQL com migração da Sprint 3, operador com acesso ao Docker e conta pro
 
 ## Entregáveis
 
-Login, logout, comandos administrativos, tela Minhas Carteiras, [guia Ubuntu com Portainer](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md) e [roteiro de primeiro administrador e acessos](../../docs/security/PRIMEIRO_ADMIN.md).
+Login, logout, comandos administrativos, tela Minhas Carteiras, [guia Ubuntu com Portainer](../../docs/operacao/DEPLOY.md) e [roteiro de primeiro administrador e acessos](../../docs/security/PRIMEIRO_ADMIN.md).
 
 ## Critérios de aceite
 

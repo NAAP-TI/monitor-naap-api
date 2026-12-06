@@ -7,6 +7,7 @@ from uuid import UUID
 import psycopg
 
 from .accounts import USERNAME_PATTERN, connection, hash_password
+from .collector import lock_target
 
 
 def parser():
@@ -32,6 +33,10 @@ def parser():
     entity.add_argument("ibge")
     entity.add_argument("cnpj")
     entity.add_argument("name")
+    monitoring = commands.add_parser("monitoring", help="Habilita ou pausa a coleta do órgão no grupo.")
+    monitoring.add_argument("tenant", type=UUID)
+    monitoring.add_argument("cnpj")
+    monitoring.add_argument("state", choices=("enable", "disable"))
     for name in ("assign", "revoke"):
         command = commands.add_parser(name)
         command.add_argument("username")
@@ -112,6 +117,23 @@ def manage(db, args, stored_password):
         )
         audit(db, args.tenant, "entity.created", "organization", args.cnpj)
         return args.cnpj
+    if args.command == "monitoring":
+        cnpj = args.cnpj.upper()
+        enabled = args.state == "enable"
+        lock_target(db, cnpj)
+        current = db.execute("SELECT monitoring_enabled FROM naap_portfolio.organization "
+                             "WHERE tenant_id = %s AND cnpj = %s", (args.tenant, cnpj)).fetchone()
+        if current is None:
+            raise ValueError("O órgão não está cadastrado neste grupo.")
+        if current[0] == enabled:
+            return cnpj
+        if enabled and db.execute("SELECT 1 FROM naap_portfolio.organization "
+                                  "WHERE cnpj = %s AND monitoring_enabled", (cnpj,)).fetchone():
+            raise ValueError("O CNPJ já está habilitado para monitoramento em outro grupo.")
+        db.execute("UPDATE naap_portfolio.organization SET monitoring_enabled = %s "
+                   "WHERE tenant_id = %s AND cnpj = %s", (enabled, args.tenant, cnpj))
+        audit(db, args.tenant, f"monitoring.{args.state}", "organization", cnpj)
+        return cnpj
 
     account = db.execute(
         "SELECT tenant_id, account_id FROM naap_auth.credential WHERE username = %s FOR UPDATE",

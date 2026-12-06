@@ -170,7 +170,7 @@ O Product Owner aprovou a Sprint 3, autorizou login e Minhas Carteiras e solicit
 - **PASS** — Atualização de `naap-monitor-mvp` no Docker local. Migrações com saída 0, API saudável, mesma identidade de volume e dez registros já salvos do PNCP conferidos antes e depois. A página Minhas Carteiras retorna 200 e a API protegida retorna 401 sem login. A tela de login foi aberta no navegador.
 - Revisão independente sem achados altos ou críticos. Ajustados tag descartável, limite por usuário, revalidação de sessão ao retornar à aba e normalização da origem HTTPS.
 
-**Status** — READY_FOR_REVIEW do recorte local. O [guia Ubuntu com Portainer](../infrastructure/DEPLOY_UBUNTU_PORTAINER.md) descreve instalação e primeiro acesso. As contas de teste ficaram na stack descartável. Sem commit, push ou implantação remota.
+**Status** — READY_FOR_REVIEW do recorte local. O [guia Ubuntu com Portainer](../docs/operacao/DEPLOY.md) descreve instalação e primeiro acesso. As contas de teste ficaram na stack descartável. Sem commit, push ou implantação remota.
 
 ## 2026-12-02 — Sprint 4 — Interface e administração temporária local
 
@@ -322,3 +322,71 @@ Sugestão de commit: `feat(preview): criar identidade visual e paineis por perfi
 - **NOT_EXECUTED** — Abertura por `file:` no navegador automatizado, que bloqueia esse protocolo. A validação do artefato portátil foi estrutural. Integração com as APIs operacionais e implantação permanecem fora da prévia.
 
 Sugestão de commit: `refactor(preview): migrar paineis para react`.
+
+## 2026-12-04 — Identidade visual no painel administrativo operacional
+
+**Status** — READY_FOR_REVIEW na branch `codex/painel-operacional-identidade`. A abertura de `/gestao` exibe a visão geral com a identidade visual da prévia. Os indicadores de grupos, contas ativas, cadastros e concessões usam o diretório autorizado de `/api/gestao`. A conta exibida no menu vem de `/api/minhas-carteiras`. Pessoas e acessos está em `/gestao#acessos`. Cadastros, concessões e a consulta ao PNCP continuam nos fluxos operacionais existentes.
+
+- **PASS**, código 0 — `node --check`, `git diff --check`, `infrastructure/mvp/start.ps1` e `infrastructure/auth/verify.ps1` com PostgreSQL descartável. A verificação HTTP local confirmou a nova folha de estilos, JavaScript e saúde da aplicação.
+- **PASS no navegador** — Painel administrativo autenticado no Docker, com quatro indicadores zerados e mensagem de ausência de grupos no banco local. Conferidos o acesso ao diretório, o foco após a navegação e o menu móvel por Tab e Escape, sem rolagem horizontal. Em cópia descartável da fixture, conferidos os indicadores preenchidos e o retorno ao cartão ao fechar a carteira.
+- **REVIEW** — A revisão independente conferiu contratos, IDs e sintaxe. A página explicita que concessões são vínculos sem revogação. A navegação durante uma requisição adia o foco até liberar o conteúdo.
+
+Agenda de prazos e atividade recente da prévia aguardam dados operacionais. Sugestão de commit: `feat(gestao): aplicar identidade visual ao painel operacional`.
+
+## 2026-12-04 — Painéis React para a primeira apresentação
+
+**Status** — READY_FOR_REVIEW em `codex/painel-operacional-identidade`. Visão geral da Gestão e painel do contador renderizados em React com a identidade da prévia. O Docker compila um bundle na mesma origem da API e mantém os contratos de sessão, carteiras, Gestão e preferências. O painel de liderança segue na prévia identificada até decisão sobre o vínculo e as permissões reais.
+
+- **PASS**, código 0 — Build Vite local e no Docker, serviço HTTP saudável e bundle servido com HTTP 200. `node --check`, `git diff --check` e oito testes do reconciliador, incluindo aceitação dos arquivos React conhecidos e recusa de um arquivo inesperado.
+- **PASS**, código 0 — `infrastructure/auth/verify.ps1` com PostgreSQL descartável. Confirmados bundle, entradas autenticadas dos dois painéis, isolamento entre grupos, concessões, revogação, auditoria e persistência de preferências.
+- **PASS no navegador** — Visão geral React autenticada no Docker e painel do contador pela fixture isolada, incluindo navegação para a carteira e preferências. Uma nova consulta oficial pelo portal retornou 33 pregões eletrônicos no Maranhão em 01/12/2026, com 10 na primeira página e confirmação de armazenamento.
+- **REVIEW** — Reforçada a disponibilidade das telas de cadastro, acesso e preferências em caso de falha do bundle. O atualizador da homologação deve receber a nova configuração antes da publicação, conforme o [guia de CI/CD](../infrastructure/homolog/README.md).
+- **NOT_EXECUTED** — Publicação no Ubuntu e testes com as contas de um cliente. O [roteiro de apresentação](../tests/README.md) registra os passos do piloto.
+
+Sugestão de commit: `feat(frontend): integrar painéis React ao portal autenticado`.
+
+## 2026-12-05 — Auditoria do MVP e organização da documentação
+
+**Status** — READY_FOR_REVIEW na branch `codex/painel-operacional-identidade`. Inventário de diretórios, módulos, rotas e estados vazios, identidade visual compartilhada no portal e guias de deploy, backup e migração em `docs/operacao/`. A revisão independente identificou duas falhas de recuperação de sessão e preferências, corrigidas nesta rodada.
+
+- **PASS** — Docker local e suíte HTTP descartável, teste Node de recuperação, oito testes do reconciliador, build da prévia e checagem em navegador a 390 px. O ensaio isolado de backup validou criação, checksum e restauração de dados descartáveis. Comandos e cobertura na [auditoria do MVP](../docs/quality/AUDITORIA_MVP.md).
+- **PASS**, código 0 — Adaptador PNCP consultou a fonte oficial de dentro da imagem final e retornou 33 resultados, 10 na primeira página, sem gravar cache.
+- **NOT_EXECUTED** — Deploy Ubuntu, migração de dados reais e medição de performance em campo.
+
+Sugestão de commit: `chore(mvp): auditar rotas, padronizar telas e documentar operação`.
+
+## 2026-12-05 — Anotações particulares na carteira do contador
+
+**Status** — READY_FOR_REVIEW. Primeiro incremento da plataforma de assessoria orientada por carteiras. A anotação fica vinculada à conta e ao recurso efetivamente concedido. Concessão municipal permite anotação da prefeitura e das entidades abrangidas. Concessão específica permite anotar a entidade concedida. Uma revisão obrigatória evita sobrescrita silenciosa em outra aba. A auditoria recebe o identificador da nota, sem o texto.
+
+- **PASS**, código 0 — `infrastructure/auth/verify.ps1` no Docker com PostgreSQL descartável. Conferidos leitura e gravação por município e entidade, contas diferentes no mesmo grupo, outro grupo, administrador geral, revogação, revisão vencida, proteção da tabela e auditoria.
+- **PASS**, código 0 — Build Vite, oito testes do reconciliador e regressão de sessão. No navegador, uma fixture temporária confirmou gravação, conflito em outra aba, preservação do rascunho e carregamento da versão salva.
+- **REVIEW** — Incluída a migração 0006 na atualização manual. A abertura da anotação revalida a atribuição. Revisões desatualizadas retornam HTTP 409.
+- **PENDING** — Contatos e valores estruturados, compartilhamento entre pessoas, delegação de liderança e regras de transferência de histórico. Implantação no servidor do escritório não executada.
+
+Sugestão de commit: `feat(carteira): adicionar anotações particulares por cliente`.
+
+## 2026-12-05 — Coleta PNCP sob demanda por carteira
+
+**Status** — READY_FOR_REVIEW para S5-01 a S5-03 na branch `codex/painel-operacional-identidade`. A migração 0007 isola checkpoints por grupo e limita a habilitação a um grupo por CNPJ. O operador aciona a coleta para uma janela e modalidade. A página e seu checkpoint são gravados na mesma transação. O reprocessamento de uma janela concluída preserva a deduplicação.
+
+- **PASS**, código 0 — `infrastructure/auth/verify.ps1 -LivePncp`. A suíte HTTP passou. Em PostgreSQL descartável, a verificação reproduziu falha na página 2, rejeição de CNPJ divergente, rollback de gravação parcial, concorrência na mesma janela, retomada, deduplicação, reconsulta e isolamento de carteiras.
+- **PASS**, código 0 — A mesma execução consultou a API oficial com o CNPJ público `01597627000134`, modalidade 6, em 01/12/2026. Duas publicações foram gravadas no banco descartável.
+- **PASS**, código 0 — `infrastructure/mvp/start.ps1`, migração 0007 confirmada no volume existente, `/api/saude` com `status: ok` e ajuda do coletor disponível. O renderizador do Portainer manteve os serviços auxiliares fora da stack web. Os oito testes do reconciliador passaram.
+- **REVIEW** — A revisão independente identificou a necessidade de reprocessar janelas concluídas e de registrar falhas recuperáveis de gravação. A reconsulta idempotente e o registro do SQLSTATE foram cobertos no teste final. Se a conexão cair, a transação preserva o último checkpoint confirmado e o erro aparece na saída do comando quando o banco estiver indisponível para registrá-lo.
+- **NOT_EXECUTED** — Piloto no Ubuntu, coleta com uma carteira operacional, agendamento e envio de alertas. A S5-04 depende de homologação, credencial dedicada e limites operacionais confirmados.
+
+Sugestão de commit: `feat(monitoramento): coletar publicações por carteira com retomada`.
+
+## 2026-12-05 — Laboratório Docker local com dados fictícios
+
+**Status** — READY_FOR_REVIEW. Ambiente solicitado para testar perfis e fluxos no Docker Desktop do Windows, em projeto separado do serviço local na porta 8010. O portal autentica contas fictícias no PostgreSQL do laboratório. A liderança está na prévia React. O adaptador PNCP e o coletor obtêm dados simulados de um serviço da rede interna.
+
+- **PASS**, código 0 — `pwsh -File tests/local-lab/lab.ps1` compilou o portal e a prévia, aplicou as migrações e carregou as contas e carteiras fictícias. As verificações de saúde do laboratório e da aplicação na porta 8010 retornaram `ok`.
+- **PASS**, código 0 — `python tests/local-lab/verify.py` conferiu administração geral e temporária, conta desativada, três escopos de carteira, conta sem carteira, leitura de anotação, preferências, cache, paginação, vazio, fonte simulada, falha de origem e logout.
+- **PASS**, código 0 — Coletor de Aurora gravou 12 publicações em duas páginas. O replay gravou zero. Vale gravou três publicações em uma página.
+- **PASS no navegador** — Tela de entrada identifica os dados fictícios. A prévia de liderança exibe dois contadores e abre as concessões de um deles.
+- **REVIEW** — O teste inicial mostrou falha de importação e indisponibilidade das portas publicadas diretamente pela rede interna do Docker Desktop. A configuração corrigida define o caminho dos módulos e publica apenas o gateway no loopback. Portal e prévia usam hostnames distintos para preservar as fronteiras de sessão. O ensaio do coletor detectou e corrigiu a passagem de `--replay` pelo PowerShell.
+- **NOT_EXECUTED** — Implantação externa. A validação do PNCP real continua coberta separadamente pelo roteiro da Sprint 5. Agendamento, alertas e permissões de liderança seguem os respectivos requisitos de produto.
+
+Sugestão de commit: `test(laboratorio): adicionar ambiente local com perfis e PNCP simulado`.

@@ -13,27 +13,9 @@ A base contém credenciais protegidas, sessões, carteiras e auditoria. Trate o 
 
 ## 2. Origem: ensaiar e gerar o backup final
 
-No terminal do Ubuntu de origem, carregue as variáveis e a função `naap_compose` usadas pela stack, conforme o [guia de deploy](DEPLOY_UBUNTU_PORTAINER.md). Faça um ensaio antes da janela de corte. Para o backup final, suspenda a entrada no proxy e tarefas que gravam, feche sessões administrativas e pare o painel. No Portainer, use **Containers → serviço mvp → Stop** para parar somente esse contêiner. Mantenha o PostgreSQL ativo. Em instalação operada por Compose, use `naap_compose stop mvp`.
+No terminal do Ubuntu de origem, carregue as variáveis e a função `naap_compose` usadas pela stack, conforme o [guia de deploy](DEPLOY.md). Faça um ensaio antes da janela de corte. Para o backup final, suspenda a entrada no proxy e tarefas que gravam, feche sessões administrativas e pare o painel. No Portainer, use **Containers → serviço mvp → Stop** para parar somente esse contêiner. Mantenha o PostgreSQL ativo. Em instalação operada por Compose, use `naap_compose stop mvp`.
 
-Exporte `NAAP_BACKUP_ROOT` com o caminho absoluto do volume criptografado aprovado. O script usa um diretório novo no volume informado e não exibe segredos.
-
-```bash
-(
-  set -euo pipefail
-  umask 077
-  : "${NAAP_BACKUP_ROOT:?Informe o diretório criptografado aprovado}"
-  test -d "$NAAP_BACKUP_ROOT"
-  output="$(mktemp -d "$NAAP_BACKUP_ROOT/naap-backup.XXXXXXXX")"
-  naap_compose exec -T postgres sh -ec '
-    export PGPASSWORD="$(cat /run/secrets/postgres_password)"
-    pg_dump -w -h 127.0.0.1 -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"
-  ' > "$output/naap.dump"
-  test -s "$output/naap.dump"
-  naap_compose exec -T postgres pg_restore --list < "$output/naap.dump" > "$output/naap.toc"
-  (cd "$output" && sha256sum naap.dump > SHA256SUMS)
-  printf 'Backup localizado em %s\n' "$output"
-)
-```
+Gere e verifique o dump conforme o [roteiro de backups](BACKUP_RESTAURACAO.md).
 
 Registre, antes de copiar, as versões e as contagens agregadas abaixo. No destino, substitua a primeira linha por `BANCO_CONFERENCIA="$NAAP_RESTORE_DB"` e compare os resultados antes de revogar as sessões copiadas. O comando usa a identidade administrativa e registra apenas metadados e contagens.
 
@@ -75,8 +57,8 @@ Se o checksum falhar, pare a restauração e faça nova transferência. Se o amb
 
 ## 4. Destino: preparar papéis e restaurar em banco vazio
 
-1. Siga as telas 1 a 3 do [guia de deploy](DEPLOY_UBUNTU_PORTAINER.md) no servidor novo. Faça checkout da mesma revisão aprovada. Escolha nome próprio para a stack, gere segredos novos para o volume novo e use o **mesmo nome de administrador de bootstrap** da origem para preservar os donos esperados do arquivo. Confirme que a porta não é acessível pelo público e mantenha o painel parado.
-2. **Terminal.** Na raiz do checkout do destino, execute o PostgreSQL e a migração em um **banco de bootstrap**. Isso cria `naap_mvp_reader`, `naap_portfolio_runtime` e `naap_portfolio_api` e, a partir da migração 0004, `naap_general_admin_api`. A migração prepara as credenciais do cluster usando os segredos do destino. O dump de um banco preserva objetos e grants. Se a origem tiver papéis adicionais, revise e provisione somente os esperados antes de restaurar. [pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html) · [pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html)
+1. Siga as telas 1 a 3 do [guia de deploy](DEPLOY.md) no servidor novo. Faça checkout da mesma revisão aprovada. Escolha nome próprio para a stack, gere segredos novos para o volume novo e use o **mesmo nome de administrador de bootstrap** da origem para preservar os donos esperados do arquivo. Confirme que a porta não é acessível pelo público e mantenha o painel parado.
+2. **Terminal.** Na raiz do checkout do destino, execute o PostgreSQL e a migração em um **banco de bootstrap**. Isso cria `naap_mvp_reader`, `naap_portfolio_runtime` e `naap_portfolio_api`, além de `naap_general_admin_api` na migração 0004 e `naap_monitoring_runtime` na 0007. A migração prepara as credenciais do cluster usando os segredos do destino. O dump de um banco preserva objetos e grants. Se a origem tiver papéis adicionais, revise e provisione somente os esperados antes de restaurar. [pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html) · [pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html)
 
    ```bash
    export POSTGRES_DB=naap_bootstrap

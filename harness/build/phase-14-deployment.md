@@ -22,7 +22,7 @@ Infraestrutura aprovada e hardening revisado.
 
 Procedimentos de implantação, rollback, restauração e monitoramento.
 
-Os guias de [deploy no Ubuntu](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md) e [migração para outro servidor](../../infrastructure/MIGRACAO_SERVIDOR.md) documentam o estado do MVP. A validação de operação da Sprint 14 continua pendente.
+Os guias de [deploy no Ubuntu](../../docs/operacao/DEPLOY.md) e [migração para outro servidor](../../docs/operacao/MIGRACAO_NUVEM.md) documentam o estado do MVP. A validação de operação da Sprint 14 continua pendente.
 
 O Product Owner solicitou CI/CD por push na `main`. O [guia de CI/CD](../../infrastructure/homolog/README.md) cobre a automação preparada para a homologação privada. Publicação em produção e aceite da Sprint 14 exigem decisão separada.
 

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { activity, clients, grants, groups, people, profiles } from "./fixtures.js";
 import { Button, CalendarPage, Dashboard, GroupsPage, Icon, OpportunitiesPage, PeoplePage, PortfoliosPage,
-  date, initials, menuItems, money, normalize, scope } from "./views.jsx";
+  date, grantCovers, initials, menuItems, money, normalize, scope } from "./views.jsx";
 import "./design.css";
 
 const pages = { inicio: Dashboard, acessos: PeoplePage, equipe: PeoplePage, grupos: GroupsPage,
@@ -16,7 +16,11 @@ function route() {
 }
 
 function Sidebar({ role, page, profile, expanded, close, toggleRef }) {
-  return <aside className={expanded ? "sidebar open" : "sidebar"} id="sidebar" aria-label="Menu principal"
+  const sidebarRef = useRef(null);
+  useEffect(() => {
+    if (expanded) sidebarRef.current?.querySelector('a[aria-current="page"]')?.focus();
+  }, [expanded]);
+  return <aside ref={sidebarRef} className={expanded ? "sidebar open" : "sidebar"} id="sidebar" aria-label="Menu principal"
     onKeyDown={(event) => {
       if (event.key === "Escape" && expanded) {
         close();
@@ -115,7 +119,10 @@ function dialogContent(context, modal, actions) {
   if (type === "client") {
     const client = visible.clients.find((candidate) => candidate.id === id);
     if (!client) return null;
-    const personIds = new Set(model.grants.filter((grant) => grant.client === id).map(({ person }) => person));
+    const personIds = new Set(model.grants.filter((grant) => {
+      const registered = model.clients.find(({ id }) => id === grant.client);
+      return registered && grantCovers(registered, client);
+    }).map(({ person }) => person));
     const people = visible.people.filter((person) => personIds.has(person.id));
     return [client.name, <>
       <Details rows={[["Grupo", groupName(client.group)], ["Município", client.city],

@@ -1,5 +1,7 @@
 # Fluxo de dados
 
+No MVP, o navegador estabelece sessão pela API e recebe as carteiras autorizadas do PostgreSQL. A consulta pontual valida filtros, busca uma página no PNCP e guarda o snapshot para releitura. O armazenamento de documentos, a fila e as etapas de revisão abaixo integram a arquitetura proposta. [Mapa do MVP](ARCHITECTURE.md) · [Rotas](ROTAS.md)
+
 Fluxos **PROPOSED**. Identificadores e capacidade do PNCP serão investigados na [Sprint 1](../integrations/PNCP_DISCOVERY.md).
 
 ## Dados e evidências

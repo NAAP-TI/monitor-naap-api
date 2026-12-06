@@ -1,6 +1,6 @@
 # Regras de negócio
 
-Regras iniciais **PROPOSED**, sujeitas à confirmação do Product Owner e, quando aplicável, do responsável jurídico.
+As regras iniciais são **PROPOSED**, salvo quando indicadas como confirmadas. Regras de natureza jurídica também dependem do responsável jurídico.
 
 | ID | Regra |
 | --- | --- |
@@ -17,3 +17,5 @@ Regras iniciais **PROPOSED**, sujeitas à confirmação do Product Owner e, quan
 | RN-11 | Registrar alterações de cadastro, regras, escopo, análises, aprovações e entregas em trilhas de auditoria. |
 | RN-12 | Alertas de eventos oficiais puramente factuais podem sair automaticamente por Slack, e-mail e WhatsApp. Antes do envio, confirmar canal, destinatário e vínculo com a carteira no tenant autorizado. |
 | RN-13 | A consulta pontual de município fora da carteira exibe dados públicos da fonte oficial e preserva os registros internos, vínculos e configurações de outras carteiras. |
+| RN-14 | **Confirmada em 05/12/2026.** Cada cliente, prefeitura ou entidade pública, pertence à carteira de um único grupo por vez. |
+| RN-15 | **Confirmada em 05/12/2026.** A gestão do NAAP decide a transferência de um cliente entre grupos. As permissões sobre os registros anteriores à transferência aguardam definição. |

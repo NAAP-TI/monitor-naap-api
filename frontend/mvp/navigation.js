@@ -63,7 +63,8 @@
   }
 
   function markCurrent() {
-    const path = location.pathname + location.hash;
+    const hash = location.pathname === "/gestao" && location.hash === "#inicio" ? "" : location.hash;
+    const path = location.pathname + hash;
     for (const link of nav.querySelectorAll("a")) {
       const current = link.getAttribute("href") === path;
       link.classList.toggle("active", current);
@@ -76,7 +77,8 @@
   window.naapNavigation = (profile) => {
     const groups = profile.general_admin ? [
       ["Gestão", [
-        ["/gestao", "Painel de acessos", "▦"],
+        ["/gestao", "Visão geral", "▦"],
+        ["/gestao#acessos", "Pessoas e acessos", "◎"],
         ["/gestao#grupos", "Grupos e usuários", "♧"],
         ["/gestao#cadastros", "Municípios e entidades", "◇"],
       ]],

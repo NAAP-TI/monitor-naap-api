@@ -71,6 +71,23 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  collector:
+    image: ${NAAP_APP_IMAGE:-naap-monitor:local}
+    profiles: [monitoring]
+    entrypoint: ["python", "-m", "backend.mvp.collector"]
+    depends_on:
+      portfolio-migrations:
+        condition: service_completed_successfully
+    environment:
+      NAAP_MVP_DB_NAME: ${POSTGRES_DB:-naap_monitor}
+      NAAP_DB_ADMIN_USER: ${POSTGRES_USER:-naap_monitor_local_admin}
+      NAAP_DB_ADMIN_PASSWORD_FILE: /run/secrets/postgres_password
+    networks: [private, egress]
+    secrets: [postgres_password]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 networks:
   egress:
     driver: bridge

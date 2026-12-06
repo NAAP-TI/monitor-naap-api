@@ -230,7 +230,10 @@ def portfolios(request: Request):
             raise HTTPException(401, "Sua conta não está disponível.")
         rows = db.execute(
             """
-            SELECT m.ibge_code, m.name, o.cnpj, o.name, o.monitoring_enabled
+            SELECT m.ibge_code, m.name, o.cnpj, o.name, o.monitoring_enabled,
+                   EXISTS (SELECT 1 FROM naap_portfolio.assignment AS a
+                           WHERE a.tenant_id = m.tenant_id AND a.municipality_code = m.ibge_code
+                             AND a.account_id = %s AND a.revoked_at IS NULL AND a.cnpj IS NULL)
             FROM naap_portfolio.municipality AS m
             LEFT JOIN naap_portfolio.organization AS o
               ON o.tenant_id = m.tenant_id AND o.municipality_code = m.ibge_code
@@ -247,11 +250,12 @@ def portfolios(request: Request):
             )
             ORDER BY m.name, m.ibge_code, o.name, o.cnpj
             """,
-            (account, tenant, account),
+            (account, account, tenant, account),
         ).fetchall()
     cities = {}
-    for code, city, cnpj, entity, enabled in rows:
-        municipality = cities.setdefault(code, {"code": code, "name": city, "entities": []})
+    for code, city, cnpj, entity, enabled, municipal_scope in rows:
+        municipality = cities.setdefault(code, {"code": code, "name": city, "entities": [],
+                                                "municipal_scope": municipal_scope})
         if cnpj:
             municipality["entities"].append(
                 {"cnpj": cnpj, "name": entity, "monitoring_enabled": enabled}

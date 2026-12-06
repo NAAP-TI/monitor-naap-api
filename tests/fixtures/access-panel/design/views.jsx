@@ -21,14 +21,20 @@ export function menuItems(role) {
   return profiles[role].menu.flatMap(([, items]) => items);
 }
 
+export function grantCovers(granted, client) {
+  return granted.id === client.id || (granted.type === "Município" &&
+    granted.group === client.group && normalize(granted.city) === normalize(client.city));
+}
+
 export function scope(role, model) {
   const people = role === "admin" ? model.people : role === "lider"
     ? model.people.filter((person) => person.group === "litoral" && person.leader === "helena")
     : model.people.filter(({ id }) => id === "marina");
   const active = new Set(people.filter(({ active: enabled }) => enabled).map(({ id }) => id));
   const grants = model.grants.filter(({ person }) => active.has(person));
-  const clientIds = new Set(grants.map(({ client }) => client));
-  const clients = role === "admin" ? model.clients : model.clients.filter(({ id }) => clientIds.has(id));
+  const registered = new Map(model.clients.map((client) => [client.id, client]));
+  const granted = grants.map(({ client }) => registered.get(client)).filter(Boolean);
+  const clients = role === "admin" ? model.clients : model.clients.filter((client) => granted.some((entry) => grantCovers(entry, client)));
   const allowed = new Set(clients.map(({ id }) => id));
   return { people, clients, grants, opportunities: opportunities.filter(({ client }) => allowed.has(client)) };
 }

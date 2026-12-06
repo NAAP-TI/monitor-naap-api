@@ -1,56 +1,33 @@
 "use strict";
 
 const find = (id) => document.getElementById(id);
-const grid = find("municipalities");
 const preferences = find("notification-form");
 const preferenceFields = preferences.querySelector("fieldset");
 const preferenceStatus = find("notification-status");
+const preferenceRetry = find("notification-retry");
 const events = ["publications", "changes", "deadlines"];
 
-function element(tag, value, className) {
-  const item = document.createElement(tag);
-  if (value) item.textContent = value;
-  if (className) item.className = className;
-  return item;
-}
-
-function showPortfolio(data) {
+async function showPortfolio(data) {
   window.naapNavigation(data);
-  find("portfolio-status").textContent = "";
   if (data.general_admin) {
+    find("portfolio-status").textContent = "";
     find("general-profile-name").textContent = data.account;
     find("general-profile").hidden = false;
     document.querySelector(".page-header p").textContent = "Consulte os dados da sua conta administrativa.";
     return;
   }
   find("ordinary-profile").hidden = false;
-  let totalEntities = 0;
-  for (const city of data.municipalities) {
-    const card = element("article", "", "panel municipality-card");
-    card.append(element("h3", city.name), element("p", "IBGE " + city.code, "city-code"));
-    if (city.entities.length === 0) {
-      card.append(element("p", "Nenhuma entidade disponível nesta atribuição.", "city-code"));
-    } else {
-      const list = element("ul", "", "entity-list");
-      for (const entity of city.entities) {
-        const row = element("li");
-        row.append(element("strong", entity.name), element("span", "CNPJ " + entity.cnpj));
-        list.append(row);
-        totalEntities += 1;
-      }
-      card.append(list);
-    }
-    grid.append(card);
+  const panels = await import("/static/panels.js").catch(() => null);
+  if (!panels) {
+    const status = find("portfolio-status");
+    status.classList.add("error");
+    status.textContent = "O painel de carteiras está indisponível. Recarregue para tentar novamente.";
+    return;
   }
-  find("portfolio-title").textContent = data.account;
-  find("portfolio-group").textContent = data.group;
-  find("portfolio-count").textContent = data.municipalities.length;
-  find("entity-count").textContent = totalEntities;
-  find("portfolio-empty").hidden = data.municipalities.length > 0;
-  find("carteiras").hidden = false;
+  document.body.classList.add("account-dashboard");
+  document.querySelector(".page-header").hidden = true;
+  panels.renderPortfolio(find("portfolio-panel"), data);
   find("portfolio-status").textContent = "";
-  if (location.hash === "#carteiras") find("carteiras").scrollIntoView();
-  else if (location.hash === "#notificacoes") find("notificacoes").scrollIntoView();
 }
 
 function showPreferences(data) {
@@ -78,17 +55,29 @@ preferences.addEventListener("submit", async (event) => {
   }
 });
 
-window.naapRequest("/api/minhas-carteiras").then((data) => {
-  showPortfolio(data);
-  if (data.general_admin) return;
-  return window.naapRequest("/api/perfil/notificacoes").then((values) => {
-    showPreferences(values);
+async function loadPreferences() {
+  preferenceRetry.hidden = true;
+  preferenceStatus.classList.remove("error");
+  preferenceStatus.textContent = "Carregando preferências…";
+  try {
+    showPreferences(await window.naapRequest("/api/perfil/notificacoes"));
     preferenceFields.disabled = false;
     preferenceStatus.textContent = "";
-  }).catch((error) => {
+  } catch (error) {
     preferenceStatus.classList.add("error");
     preferenceStatus.textContent = error.message;
-  });
+    preferenceRetry.hidden = error.status === 401;
+  }
+}
+
+preferenceRetry.addEventListener("click", async () => {
+  await loadPreferences();
+  (preferenceFields.disabled ? preferenceRetry : preferences.elements.publications).focus();
+});
+
+window.naapRequest("/api/minhas-carteiras").then(async (data) => {
+  await showPortfolio(data);
+  if (!data.general_admin) await loadPreferences();
 }).catch((error) => {
   const status = find("portfolio-status");
   status.classList.add("error");

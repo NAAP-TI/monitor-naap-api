@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import accounts, auth, demo_admin, general_admin, notification_preferences, pncp, storage
+from . import accounts, auth, demo_admin, general_admin, notification_preferences, pncp, portfolio_notes, storage
 
 
 class Assets(StaticFiles):
@@ -25,6 +25,7 @@ app = FastAPI(title="NAAP Monitor", docs_url=None, redoc_url=None, openapi_url=N
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=auth.allowed_hosts())
 app.include_router(auth.router)
 app.include_router(notification_preferences.router)
+app.include_router(portfolio_notes.router)
 if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router)
 if auth.LOCAL_ADMIN_DEMO:
@@ -116,7 +117,8 @@ def health():
     with accounts.connect_api() as connection:
         connection.execute("SELECT 1 FROM naap_auth.session LIMIT 1")
         available = connection.execute(
-            "SELECT to_regprocedure('naap_auth.notification_preferences(text,jsonb)') IS NOT NULL"
+            "SELECT to_regprocedure('naap_auth.notification_preferences(text,jsonb)') IS NOT NULL "
+            "AND to_regprocedure('naap_auth.portfolio_note(text,text,text,text,integer)') IS NOT NULL"
         ).fetchone()[0]
         if not available:
             raise HTTPException(503, "A migração do perfil ainda está pendente.")

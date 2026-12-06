@@ -13,6 +13,9 @@ const reais = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL
 const clock = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo"
 });
+const calendar = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit"
+});
 const statusColors = ["#91476d", "#49263d", "#a36e19", "#c27aa1", "#486b70", "#7a6a80"];
 let applied = null;
 let result = null;
@@ -21,7 +24,12 @@ let busy = false;
 for (const uf of "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ")) {
   ufSelect.add(new Option(uf, uf));
 }
-ufSelect.value = "MA";
+const { year, month, day } = Object.fromEntries(calendar.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+const today = `${year}-${month}-${day}`;
+const firstDay = new Date(today + "T00:00:00Z");
+firstDay.setUTCDate(firstDay.getUTCDate() - 6);
+form.elements.start.value = firstDay.toISOString().slice(0, 10);
+form.elements.end.value = today;
 
 function searchFromForm() {
   const fields = new FormData(form);
@@ -38,6 +46,7 @@ function searchFromForm() {
 function notice(text, error = false) {
   statusLine.textContent = text;
   statusLine.classList.toggle("error", error);
+  if (error) statusLine.focus();
 }
 
 function setBusy(value) {

@@ -15,6 +15,7 @@ Todos os itens estão **PENDING**.
 | Quem pode revisar uma análise ou recomendação? Um analista pode aprovar a própria análise? | Segregação da revisão humana |
 | Que permissões diferenciam contador, líder e administração dentro de cada grupo? | Visibilidade de carteiras e atribuições |
 | Quem pode criar ou remover um vínculo contador–líder e um contador pode ter mais de um líder por grupo? | Política de vínculos, auditoria e visão Minha equipe |
+| Na transferência de um cliente decidida pela gestão do NAAP, quais contatos, anotações, tarefas e evidências seguem para o destino e quem pode consultar os registros anteriores? | Continuidade da assessoria, visibilidade do histórico e isolamento entre grupos |
 | Quem valida normas, vigência, aplicabilidade e exceções? | Governança de regras jurídicas |
 | Quais metas de serviço e recuperação são esperadas? | Critérios de carga, infraestrutura e disponibilidade |
 | Qual identidade visual deve orientar o painel e os relatórios? | Projeto de interface |

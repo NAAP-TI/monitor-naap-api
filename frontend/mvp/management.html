@@ -4,28 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#49263d">
-  <title>NAAP Monitor — Painel de acessos</title>
+  <title>NAAP Monitor — Painel administrativo</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/session.js" defer></script>
   <script src="/static/navigation.js" defer></script>
   <script src="/static/management.js" defer></script>
 </head>
-<body>
+<body class="portal-page">
   <a class="skip" href="#main">Ir para o conteúdo</a>
   <aside class="sidebar" aria-label="Navegação">
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>NAAP <strong>Monitor</strong></span></div>
     <nav aria-label="Seções"></nav>
+    <a id="management-account" class="management-account" href="/perfil" hidden>
+      <span id="management-initials" class="management-avatar" aria-hidden="true"></span>
+      <span><strong id="management-account-name"></strong><small>Administrador geral</small></span>
+    </a>
   </aside>
   <main id="main">
-    <div class="workspace-bar"><span>NAAP Monitor / <strong>Administração geral</strong></span><button id="sign-out" type="button">Sair</button></div>
-    <header class="page-header"><div><h1 id="management-title">Painel de acessos</h1><p id="management-description">Consulte pessoas e concessões por grupo.</p></div></header>
+    <div class="workspace-bar"><span>Gestão do escritório <strong id="management-location">Visão geral</strong></span><button id="sign-out" type="button">Sair</button></div>
+    <header id="management-heading" class="page-header" hidden><div><h1 id="management-title" tabindex="-1"></h1><p id="management-description"></p></div></header>
     <p id="session-status" class="portfolio-message error" role="status"></p>
-    <p id="management-status" class="portfolio-message" role="status">Verificando o acesso…</p>
+    <p id="management-status" class="portfolio-message" role="status" tabindex="-1">Verificando o acesso…</p>
     <button id="management-retry" type="button" hidden>Tentar novamente</button>
     <a href="/perfil" id="management-login" hidden>Voltar ao meu perfil</a>
 
     <div id="management-content" hidden>
-      <div class="panel admin-panel access-toolbar">
+      <section id="management-home" aria-label="Painel administrativo" tabindex="-1" hidden>
+        <div id="management-panel"></div>
+        <div id="management-panel-status" class="panel admin-panel" role="status">
+          <p>Carregando a visão geral…</p><a href="#acessos">Abrir Pessoas e acessos</a>
+        </div>
+      </section>
+
+      <div id="management-toolbar" class="panel admin-panel access-toolbar" hidden>
         <label>Grupo<select id="management-group"></select></label>
         <div id="management-filters" class="access-filters">
           <label>Buscar pessoa<input id="management-search" type="search" placeholder="Nome ou usuário" autocomplete="off"></label>
@@ -33,7 +44,7 @@
         </div>
       </div>
 
-      <section id="access-overview" aria-label="Pessoas por grupo">
+      <section id="access-overview" aria-label="Painel de acessos" hidden>
         <p id="access-summary" class="access-summary" role="status"></p>
         <div id="access-groups" class="access-stack"></div>
       </section>

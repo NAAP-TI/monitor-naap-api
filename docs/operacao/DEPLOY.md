@@ -34,7 +34,7 @@ Confirme o servidor, o contexto Docker local e a presença do plugin Compose. Se
 
 ## 3. Terminal do Ubuntu: checkout, configuração e segredos
 
-Em instalação nova, clone o repositório usando uma credencial Git de leitura, confira a revisão aprovada e reserve um checkout fixo. Em atualização, registre a revisão, a imagem, o nome da stack e o volume existentes e siga primeiro o [procedimento de backup](MIGRACAO_SERVIDOR.md). Use outro nome, volume, diretório de segredos e porta para ambientes que coexistirem no mesmo Engine.
+Em instalação nova, clone o repositório usando uma credencial Git de leitura, confira a revisão aprovada e reserve um checkout fixo. Em atualização, registre a revisão, a imagem, o nome da stack e o volume existentes e siga primeiro o [procedimento de backup](BACKUP_RESTAURACAO.md). Use outro nome, volume, diretório de segredos e porta para ambientes que coexistirem no mesmo Engine.
 
 ```bash
 git clone https://github.com/NAAP-TI/monitor-naap-api.git "$HOME/naap-monitor"
@@ -76,7 +76,9 @@ Substitua `REVISAO_APROVADA`. Em stack existente, use as configurações registr
 )
 ```
 
-## 4. Tela de implantação: escolha um modo
+## 4. Escolher um modo de implantação
+
+A imagem compila o React com a etapa Node do Dockerfile e instala as dependências fixadas pelo lockfile. A VM que constrói a imagem precisa de acesso ao Docker Hub, PyPI e registro npm. Na homologação automática, confira se o reconciliador instalado aceita os arquivos da revisão React antes de publicar. [CI/CD da homologação](../../infrastructure/homolog/README.md)
 
 ### Opção A — Terminal com Docker Compose
 
@@ -130,14 +132,27 @@ naap_compose logs --tail=40 portfolio-migrations
 curl --fail --show-error --silent "http://127.0.0.1:$NAAP_HTTP_PORT/api/saude"
 ```
 
-A resposta esperada é `{"status":"ok"}`. Confira que a lista de migrações corresponde ao checkout implantado. O painel de Gestão exige a migração 0004. Para atualizar a instalação de homologação existente e criar sua conta administrativa, siga o [roteiro do primeiro administrador](../docs/security/PRIMEIRO_ADMIN.md).
+A resposta esperada é `{"status":"ok"}`. Confira que a lista de migrações corresponde ao checkout implantado. O painel de Gestão exige a migração 0004. Para atualizar a instalação de homologação existente e criar sua conta administrativa, siga o [roteiro do primeiro administrador](../security/PRIMEIRO_ADMIN.md).
 
 - **Túnel SSH.** Em outro terminal do seu computador, execute `ssh -N -L 127.0.0.1:8010:127.0.0.1:8010 OPERADOR@HOST_UBUNTU`. Ajuste o último número se a porta do servidor for diferente. Abra [NAAP Monitor](http://127.0.0.1:8010/) e entre com a conta provisionada. **Meu perfil** dá acesso à carteira, à consulta de licitações e às preferências de avisos. Mantenha o comando aberto durante o uso.
 - **Proxy HTTPS.** Valide o DNS e o certificado do domínio. Configure o proxy no host para o destino `http://127.0.0.1:8010`, preservando o cabeçalho `Host` externo. No Nginx, a diretiva `proxy_set_header Host $http_host;` atende a esse requisito. Se o proxy estiver em contêiner, o loopback dele é do próprio contêiner. Use uma ligação privada aprovada com o painel e valide antes de abrir o acesso. Confira HTTPS sem aviso de certificado e o cookie `__Host-naap_session` com `Secure`. [Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header) · [Atributos de cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie)
 
-Para criar o primeiro acesso e testar duas carteiras isoladas, siga o [roteiro de segurança](../docs/security/PRIMEIRO_ADMIN.md).
+Para criar o primeiro acesso e testar duas carteiras isoladas, siga o [roteiro de segurança](../security/PRIMEIRO_ADMIN.md).
 
 ## 6. Operação e recuperação
+
+### Coleta sob demanda
+
+No terminal privado, com a migração 0007 aplicada, use a mesma função `naap_compose` e o mesmo projeto da stack. Informe o UUID do grupo, o CNPJ autorizado, a janela e a modalidade. Repita os mesmos filtros para retomar uma execução após falha.
+
+```bash
+naap_compose run --rm --no-deps accounts-admin monitoring UUID_DO_GRUPO CNPJ_AUTORIZADO enable
+naap_compose run --rm --no-deps collector UUID_DO_GRUPO CNPJ_AUTORIZADO 2026-12-01 2026-12-01 6 --max-pages 3
+```
+
+O coletor usa a imagem do portal, a rede privada do banco e a saída para o PNCP. O JSON de execução informa páginas processadas, novas publicações e a próxima página. Uma próxima página nula identifica que a janela terminou. Em caso de falha do PNCP, a página pendente fica registrada e o comando termina com código 1. Use `disable` no primeiro comando para pausar a coleta do CNPJ. No Portainer Standalone, execute esses serviços auxiliares pelo terminal com o mesmo projeto, a mesma imagem e as mesmas redes. O pacote da stack web mantém esses perfis fora dos serviços iniciados.
+
+Para reprocessar uma janela já concluída e procurar publicações tardias, acrescente `--replay` ao comando do coletor. A repetição preserva a deduplicação. O piloto manual usa a credencial do operador para abrir a conexão e assume o papel restrito da coleta antes de ler ou gravar dados. O uso agendado depende de credencial dedicada, validação da frequência e decisão de operação.
 
 | Sintoma | Onde conferir |
 | --- | --- |
@@ -145,6 +160,6 @@ Para criar o primeiro acesso e testar duas carteiras isoladas, siga o [roteiro d
 | Migração termina com erro | Logs de `portfolio-migrations`, correspondência entre volume e arquivos de segredo, e a revisão do checkout. |
 | O painel não abre remotamente | Túnel ativo ou rota HTTPS, porta do host, serviço saudável e saída do `curl` local. |
 | Login retorna 403 atrás de proxy | Origem exata no navegador, `NAAP_PUBLIC_ORIGIN` e `Host` encaminhado. |
-| Login funciona e a carteira está vazia | Grupo, conta, atribuição ativa e escopo individual no [roteiro de acesso](../docs/security/PRIMEIRO_ADMIN.md). |
+| Login funciona e a carteira está vazia | Grupo, conta, atribuição ativa e escopo individual no [roteiro de acesso](../security/PRIMEIRO_ADMIN.md). |
 
-Ao atualizar a aplicação, preserve o volume. Para voltar à imagem anterior, confirme antes se ela é compatível com o esquema atual. Voltar a imagem não desfaz migrações. Use um backup restaurado e verificado quando a reversão exigir voltar os dados. [Migração e reversão](MIGRACAO_SERVIDOR.md)
+Ao atualizar a aplicação, preserve o volume. Para voltar à imagem anterior, confirme antes se ela é compatível com o esquema atual. Voltar a imagem não desfaz migrações. Use um backup restaurado e verificado quando a reversão exigir voltar os dados. [Migração e reversão](MIGRACAO_NUVEM.md)

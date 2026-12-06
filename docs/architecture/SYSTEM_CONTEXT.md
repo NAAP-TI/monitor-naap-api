@@ -1,5 +1,7 @@
 # Contexto do sistema
 
+Para a topologia em execução no MVP, consulte o [mapa da arquitetura](ARCHITECTURE.md). O contexto abaixo inclui a visão de evolução e os atores futuros.
+
 Contexto **PROPOSED**. Os canais e provedores dependem de autorização. A aplicação tem ciclo próprio e usa exclusivamente recursos autorizados para o NAAP Monitor.
 
 ```mermaid

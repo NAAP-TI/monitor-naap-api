@@ -127,8 +127,19 @@ async function serve(req, res) {
   if (pathname === "/api/perfil/notificacoes") return reply(res, 200, { publications: true, changes: false, deadlines: false });
   if (pathname === "/api/licitacoes") return reply(res, 200, { result: null });
   if (pathname === "/equipe-demo") {
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    return res.end(await readFile(join(__dirname, "team.html")));
+    res.writeHead(303, { Location: "/design/#lider/equipe" });
+    return res.end();
+  }
+  if (pathname === "/static/panels.js") {
+    let bundle;
+    try {
+      bundle = await readFile(join(source, "react", "dist", "panels.js"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return reply(res, 503, { detail: "Compile frontend/mvp/react para testar o portal na fixture." });
+    }
+    res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+    return res.end(bundle);
   }
   const file = pages.get(pathname) || (pathname === "/" ? "login.html" : /^\/static\/([a-z]+\.(?:css|js))$/.exec(pathname)?.[1]);
   if (!file) return reply(res, 404, { detail: "Página não disponível na fixture." });

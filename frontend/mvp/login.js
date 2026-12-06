@@ -17,17 +17,18 @@ form.addEventListener("submit", async (event) => {
       body: JSON.stringify(Object.fromEntries(new FormData(form))),
     });
     if (!response.ok) {
-      const error = await response.json();
-      throw new Error(typeof error.detail === "string" ? error.detail : "Verifique os campos informados.");
+      const error = await response.json().catch(() => null);
+      const fallback = response.status >= 500 ? "O serviço de login está indisponível. Tente novamente." : "Verifique os campos informados.";
+      throw new Error(typeof error?.detail === "string" ? error.detail : fallback);
     }
     form.reset();
     try { localStorage.setItem("naap-session-change", crypto.randomUUID()); } catch { /* Session remains valid. */ }
     location.replace("/");
   } catch (error) {
     form.elements.password.value = "";
-    form.elements.password.focus();
     status.classList.add("error");
-    status.textContent = error.message;
+    status.textContent = error instanceof TypeError ? "Falha de conexão. Verifique a rede e tente entrar novamente." : error.message;
+    status.focus();
     button.disabled = false;
   }
 });

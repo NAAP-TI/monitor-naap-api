@@ -6,7 +6,7 @@ O primeiro administrador geral é uma conta nominal, sem prazo de 24 horas, sem 
 
 1. Confirme quem pode administrar o Ubuntu e qual pessoa receberá cada conta nominal. Registre operador, autorização, tenant, escopo da carteira e data de revisão em canal restrito.
 2. Use SSH com chave, com a impressão digital do host confirmada. No acesso a Docker ou Portainer, reserve as permissões de operação aos responsáveis pela infraestrutura. O serviço `accounts-admin` tem acesso administrativo ao banco e roda sob demanda. O navegador usa credenciais da aplicação.
-3. Para operações com dados de clientes, use apenas a stack aprovada pelo [guia de deploy](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md), através de túnel SSH ou HTTPS. Reserve para testes o modo temporário, um projeto Docker separado e dados sintéticos.
+3. Para operações com dados de clientes, use apenas a stack aprovada pelo [guia de deploy](../operacao/DEPLOY.md), através de túnel SSH ou HTTPS. Reserve para testes o modo temporário, um projeto Docker separado e dados sintéticos.
 4. Gere no cofre uma senha inicial exclusiva de 15 a 128 caracteres para cada conta. Digite-a no prompt interativo ou no campo próprio do navegador. Combine a entrega diretamente com a pessoa pelo canal seguro aprovado. Registre a concessão sem incluir a senha em histórico, tickets ou capturas de tela. O MVP não oferece recuperação automática de senha. [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
 
 ## 2. Primeiro administrador geral na homologação Ubuntu
@@ -39,7 +39,7 @@ A administração geral fica disponível no ambiente privado acessado pelo túne
 
 ## 3. Ubuntu operacional: cadastrar carteiras por CLI
 
-No terminal SSH do servidor, entre no checkout certo, carregue as variáveis da stack e a função `naap_compose` do [guia de deploy](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md). Isso se aplica também a stacks gerenciadas por Portainer. Execute a CLI a partir do terminal, com o mesmo projeto, imagem e segredos.
+No terminal SSH do servidor, entre no checkout certo, carregue as variáveis da stack e a função `naap_compose` do [guia de deploy](../operacao/DEPLOY.md). Isso se aplica também a stacks gerenciadas por Portainer. Execute a CLI a partir do terminal, com o mesmo projeto, imagem e segredos.
 
 1. **Terminal — grupo.** Crie o primeiro grupo com nome aprovado e guarde o UUID apresentado. Se o grupo já existe e seu UUID é conhecido, reutilize-o. A chamada `group` cria um novo tenant.
 
@@ -77,7 +77,7 @@ No terminal SSH do servidor, entre no checkout certo, carregue as variáveis da 
 
 ## 4. Laboratório privado: criar um administrador temporário
 
-1. **Terminal do Ubuntu — ambiente separado.** Na raiz do checkout, use a mesma preparação da seção 3 do [guia de deploy](../../infrastructure/DEPLOY_UBUNTU_PORTAINER.md) em uma sessão exclusiva. Defina um projeto de laboratório que ainda não exista, uma porta livre e um diretório de segredos novo. Gere os três segredos seguindo o guia. Use a execução pelo terminal com Compose. Se a máquina também hospeda a stack operacional, confira o projeto e a porta antes de prosseguir.
+1. **Terminal do Ubuntu — ambiente separado.** Na raiz do checkout, use a mesma preparação da seção 3 do [guia de deploy](../operacao/DEPLOY.md) em uma sessão exclusiva. Defina um projeto de laboratório que ainda não exista, uma porta livre e um diretório de segredos novo. Gere os três segredos seguindo o guia. Use a execução pelo terminal com Compose. Se a máquina também hospeda a stack operacional, confira o projeto e a porta antes de prosseguir.
 
    ```bash
    export NAAP_STACK=naap-admin-lab

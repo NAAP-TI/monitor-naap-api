@@ -57,3 +57,6 @@ downloaded-documents/
 *.swp
 tmp/
 temp/
+
+# Configuração local do IntelliJ
+/.idea/

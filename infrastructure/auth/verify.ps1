@@ -1,3 +1,5 @@
+param([switch]$LivePncp)
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $testProject = "naap-auth-check-$([guid]::NewGuid().ToString('N'))"
@@ -48,6 +50,15 @@ try {
     Get-Content -LiteralPath (Join-Path $PSScriptRoot 'verify_http.py') -Raw -Encoding UTF8 |
         docker @verifyCompose run --rm --no-deps -T --entrypoint python accounts-admin -
     if ($LASTEXITCODE -ne 0) { throw 'O teste HTTP da Sprint 4 falhou.' }
+
+    Get-Content -LiteralPath (Join-Path $PSScriptRoot 'verify_collector.py') -Raw -Encoding UTF8 |
+        docker @compose run --rm --no-deps -T --entrypoint python accounts-admin -
+    if ($LASTEXITCODE -ne 0) { throw 'O teste do coletor com fixture falhou.' }
+    if ($LivePncp) {
+        Get-Content -LiteralPath (Join-Path $PSScriptRoot 'verify_collector.py') -Raw -Encoding UTF8 |
+            docker @compose run --rm --no-deps -T --entrypoint python collector - --live
+        if ($LASTEXITCODE -ne 0) { throw 'O teste do coletor com o PNCP real falhou.' }
+    }
 } finally {
     try {
         if ($dockerStarted) {

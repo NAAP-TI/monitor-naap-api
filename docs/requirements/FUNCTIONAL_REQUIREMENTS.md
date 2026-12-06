@@ -1,5 +1,7 @@
 # Requisitos funcionais
 
+O [inventário do MVP](../architecture/ROTAS.md) documenta a implementação atual, incluindo login, carteiras, gestão e consulta pontual. A coluna **Status** registra o aceite formal dos requisitos completos.
+
 Prioridades são **PROPOSED**. O status de implementação dos requisitos ativos é **PENDING**. A fase responsável inicia a entrega e as fases consumidoras ampliam os controles quando aplicável. A base de auditoria (RF-022) integra a Sprint 3, com emissão progressiva a partir de cada fluxo. A Sprint 4 pode validar atribuições com dados sintéticos e passa a usar o cadastro operacional na Sprint 5. O RF-016 permanece no histórico como **DEFERRED**.
 
 | ID | Descrição | Objetivo | Prioridade proposta | Dependências | Critérios de aceite | Sprint | Status |

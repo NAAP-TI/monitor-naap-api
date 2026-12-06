@@ -9,7 +9,8 @@ const assignment = find("assign-form");
 const clientDialog = find("access-client");
 const forms = [...content.querySelectorAll("form[data-operation]")];
 const sections = {
-  overview: { id: "access-overview", title: "Painel de acessos", description: "Consulte pessoas e concessões por grupo." },
+  inicio: { id: "management-home", title: "Painel administrativo", location: "Visão geral" },
+  acessos: { id: "access-overview", title: "Pessoas e acessos", description: "Consulte pessoas e concessões por grupo." },
   grupos: { id: "access-registration", title: "Grupos e usuários", description: "Cadastre grupos e gerencie as contas de cada equipe." },
   cadastros: { id: "access-registry", title: "Municípios e entidades", description: "Cadastre os clientes disponíveis para atribuição em cada grupo." },
 };
@@ -18,6 +19,9 @@ let groups = [];
 let selectedPerson = null;
 let selectedClient = null;
 let busy = false;
+let sectionFocusPending = false;
+let renderManagementDashboard;
+const panelModule = import("/static/panels.js").catch(() => null);
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -52,7 +56,16 @@ function normalize(value) {
 
 function currentSection() {
   const hash = location.hash.slice(1);
-  return hash === "grupos" || hash === "cadastros" ? hash : "overview";
+  return Object.hasOwn(sections, hash) ? hash : "inicio";
+}
+
+function focusSection() {
+  if (busy) {
+    sectionFocusPending = true;
+    return;
+  }
+  const title = currentSection() === "inicio" ? "management-home" : "management-title";
+  find(content.hidden ? "management-status" : title).focus();
 }
 
 function directory(groupId) {
@@ -190,16 +203,22 @@ function renderRegistry(group) {
 
 function render() {
   const page = currentSection();
-  const selected = page === "overview" ? selection() : null;
-  find("management-title").textContent = sections[page].title;
-  find("management-description").textContent = sections[page].description;
-  document.title = "NAAP Monitor — " + sections[page].title;
-  find("management-filters").hidden = page !== "overview";
+  const section = sections[page];
+  const home = page === "inicio";
+  const selected = page === "acessos" ? selection() : null;
+  find("management-heading").hidden = home;
+  find("management-title").textContent = section.title;
+  find("management-description").textContent = section.description || "";
+  find("management-location").textContent = section.location || section.title;
+  document.title = "NAAP Monitor — " + section.title;
+  find("management-toolbar").hidden = home;
+  find("management-filters").hidden = page !== "acessos";
   for (const [key, section] of Object.entries(sections)) find(section.id).hidden = key !== page;
-  find("access-overview").hidden = page !== "overview" || Boolean(selected);
+  find("access-overview").hidden = page !== "acessos" || Boolean(selected);
   find("access-person").hidden = !selected;
-  if (selected) renderPerson(selected);
-  else if (page === "overview") renderOverview();
+  if (home) renderManagementDashboard?.(find("management-panel"), groups);
+  else if (selected) renderPerson(selected);
+  else if (page === "acessos") renderOverview();
   else renderRegistry(groups.find(({ id }) => id === groupFilter.value));
 }
 
@@ -254,6 +273,10 @@ async function run(work) {
     clientDialog.inert = false;
     find("sign-out").disabled = false;
     busy = false;
+    if (sectionFocusPending) {
+      sectionFocusPending = false;
+      focusSection();
+    }
   }
 }
 
@@ -270,9 +293,25 @@ function recover(error, saved = false) {
 async function reload() {
   await run(async () => {
     try {
+      const account = find("management-account");
+      if (account.hidden) {
+        const profile = await window.naapRequest("/api/minhas-carteiras");
+        find("management-account-name").textContent = profile.account;
+        find("management-initials").textContent = profile.account.trim().split(/\s+/u).slice(0, 2)
+          .map((word) => Array.from(word)[0] || "").join("").toLocaleUpperCase("pt-BR");
+        account.hidden = false;
+        window.naapNavigation(profile);
+      }
       await loadGroups();
       find("management-login").hidden = true;
       message("");
+      renderManagementDashboard = (await panelModule)?.renderManagementDashboard;
+      const panelStatus = find("management-panel-status");
+      panelStatus.hidden = Boolean(renderManagementDashboard);
+      if (!renderManagementDashboard) {
+        panelStatus.querySelector("p").textContent = "A visão geral está indisponível. Recarregue para tentar novamente.";
+      }
+      if (currentSection() === "inicio") render();
     } catch (error) {
       recover(error);
     }
@@ -349,8 +388,7 @@ search.addEventListener("input", resetPerson);
 stateFilter.addEventListener("change", resetPerson);
 window.addEventListener("hashchange", () => {
   resetPerson();
-  find("management-title").tabIndex = -1;
-  find("management-title").focus();
+  focusSection();
 });
 assignment.elements.ibge.addEventListener("change", updateScopes);
 find("access-back").addEventListener("click", () => {
@@ -368,5 +406,4 @@ find("access-revoke-submit").addEventListener("click", () => {
 clientDialog.addEventListener("cancel", (event) => { if (busy) event.preventDefault(); });
 clientDialog.addEventListener("close", () => { selectedClient = null; });
 find("management-retry").addEventListener("click", reload);
-window.naapNavigation({ general_admin: true });
 reload();
