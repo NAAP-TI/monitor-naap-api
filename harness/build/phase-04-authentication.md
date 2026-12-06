@@ -8,7 +8,7 @@ Controlar acesso por identidade, papel e recurso.
 
 ## Escopo
 
-Sessões locais de contador, provisionamento pelo operador, revogação e leitura de carteiras atribuídas. O grupo e a conta são derivados da sessão. A homologação privada também inclui um administrador geral inicial, sem CNPJ e carteira, com gestão de grupos, usuários, municípios, entidades e concessões. O laboratório possui uma conta administrativa de 24 horas restrita aos grupos que ela criar. SSO, MFA privilegiado e administração em origem pública permanecem pendentes.
+Sessões locais de contador, provisionamento pelo operador, revogação e leitura de carteiras atribuídas. O grupo e a conta são derivados da sessão. A homologação privada inclui um administrador geral inicial, sem CNPJ e carteira, com gestão de grupos, usuários, municípios, entidades e concessões. A migração 0008 acrescenta contas administrativas nominais adicionais, revogação auditada e visão de leitura da equipe para contador-líder. O laboratório possui uma conta administrativa de 24 horas restrita aos grupos que ela criar. SSO, MFA privilegiado e administração em origem pública permanecem pendentes.
 
 ## Fora do escopo
 

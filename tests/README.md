@@ -1,6 +1,6 @@
 # Testes
 
-Para testar os perfis e a consulta com dados fictícios no Docker Desktop, use o [laboratório local](local-lab/README.md). Ele tem banco próprio, PNCP simulado e prévia da liderança.
+Para testar as contas reais do portal com dados fictícios no Docker Desktop, use o [laboratório local](local-lab/README.md). Ele tem banco próprio, PNCP simulado e a prévia dos fluxos planejados. Use a Gestão para criar uma conta de liderança no cenário de teste.
 
 ## Primeira apresentação e testes
 
@@ -8,15 +8,17 @@ Para testar os perfis e a consulta com dados fictícios no Docker Desktop, use o
 2. Em uma sessão de administrador, abra [Gestão](http://127.0.0.1:8010/gestao). Confira os indicadores, abra **Pessoas e acessos** e valide os cadastros e as concessões de um grupo autorizado para teste.
 3. Em perfis separados do navegador, entre com dois contadores de grupos diferentes. Abra [Minhas Carteiras](http://127.0.0.1:8010/perfil#carteiras) e confirme que cada conta vê a própria atribuição. O acesso à Gestão deve ser recusado. Confira também o estado de uma conta sem carteira e a releitura das preferências após novo login.
 4. Abra [Consulta de licitações](http://127.0.0.1:8010/perfil/licitacoes) e selecione **Consultar PNCP**. Para um filtro conhecido, use 01/12/2026 nas duas datas, **Pregão eletrônico** e **MA**. Confira a data da coleta e abra uma contratação na fonte oficial. Para a verificação automatizada com uma conta local, rode `pwsh -File infrastructure/mvp/verify-live.ps1`.
-5. Mostre a liderança na prévia abaixo e identifique-a como demonstração. A regra de vínculo entre líder e contador está pendente. Agenda, coleta recorrente e entrega de avisos permanecem fora do piloto operacional.
+5. Na Gestão, crie uma conta de **Contador-líder** no grupo de teste. Entre com essa conta e abra **Minha equipe**. Compare as carteiras do grupo e remova a liderança para conferir o bloqueio. A prévia abaixo também inclui agenda e fluxos planejados.
+6. Na seção **Administradores**, cadastre outra conta nominal para o teste. Confira o acesso em outra sessão e revogue a conta secundária para validar o bloqueio. A suíte HTTP faz esse ensaio automaticamente apenas em banco descartável.
 
 Registre a revisão testada, perfil, casos aprovados e falhas. Use a [estratégia de testes](../docs/quality/TEST_STRATEGY.md) e o [guia Ubuntu e Portainer](../docs/operacao/DEPLOY.md) para reproduzir a stack em ambiente privado.
 
 ## Regressões automatizadas
 
-- `node --test tests/session.test.cjs` verifica recuperação após falha da sessão e resposta de proxy fora do JSON.
+- `node --test tests/session.test.cjs tests/documents.test.cjs` verifica recuperação de sessão, associação da lista à contratação correta, estado vazio e nova tentativa após indisponibilidade.
+- No Linux, `python3 -m unittest discover -s tests -p 'test_prepare_production.py'` valida o primeiro deploy com segredos temporários, permissões, recusa de volume existente e preservação dos arquivos. O teste simula o inventário do Docker.
 - `pwsh -File infrastructure/auth/verify.ps1` sobe PostgreSQL descartável e testa rotas, isolamento, gestão, preferências e anotações particulares com HTTP real.
-- A mesma suíte testa a retomada e a deduplicação do coletor com uma fixture. Use `-LivePncp` para consultar também o órgão oficial de referência e armazenar a página somente no banco descartável.
+- A mesma suíte testa a retomada e a deduplicação do coletor com uma fixture. Use `-LivePncp` para consultar o órgão oficial de referência, armazenar as publicações somente no banco descartável e verificar a lista de documentos, sem baixar os anexos.
 - `python -B -m unittest discover -s infrastructure/homolog -p 'test_*.py'` verifica a seleção e validação de artefatos de homologação.
 
 ## Prévia da identidade visual

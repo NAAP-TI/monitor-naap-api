@@ -124,6 +124,9 @@ async def verify_live():
             raise AssertionError(result.error)
         assert result.new_publications > 0
         print(f"PASS PNCP real: {result.new_publications} publicações registradas no banco descartável.")
+        files = await pncp.fetch_documents(f"{LIVE_CNPJ}-1-000048/2026")
+        assert files and all(item["source_url"].startswith("https://pncp.gov.br/") for item in files)
+        print(f"PASS PNCP real: metadados de {len(files)} documentos consultados sem baixar arquivos.")
 
 
 if __name__ == "__main__":

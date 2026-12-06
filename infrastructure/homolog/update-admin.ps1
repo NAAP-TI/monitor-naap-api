@@ -18,9 +18,10 @@ try {
     $files = @($files + @('backend/mvp/general_admin.py', 'backend/mvp/notification_preferences.py', `
         'backend/mvp/portfolio_notes.py', 'backend/mvp/collector.py', `
         'frontend/mvp/management.html', 'frontend/mvp/management.js', 'frontend/mvp/login.html', `
-        'frontend/mvp/login.js', 'frontend/mvp/session.js', 'infrastructure/auth/general_admin.sql', `
+        'frontend/mvp/login.js', 'frontend/mvp/session.js', 'frontend/mvp/team.html', 'frontend/mvp/team.js', `
+        'infrastructure/auth/general_admin.sql', `
         'infrastructure/auth/notification_preferences.sql', 'infrastructure/auth/portfolio_notes.sql', `
-        'infrastructure/auth/monitoring.sql') | Sort-Object -Unique)
+        'infrastructure/auth/monitoring.sql', 'infrastructure/auth/staff_roles.sql') | Sort-Object -Unique)
     foreach ($file in $files) {
         $item = Get-Item -LiteralPath $file
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {

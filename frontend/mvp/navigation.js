@@ -80,6 +80,7 @@
         ["/gestao", "Visão geral", "▦"],
         ["/gestao#acessos", "Pessoas e acessos", "◎"],
         ["/gestao#grupos", "Grupos e usuários", "♧"],
+        ["/gestao#administradores", "Administradores", "◈"],
         ["/gestao#cadastros", "Municípios e entidades", "◇"],
       ]],
       ["Operação", [["/perfil/licitacoes", "Consulta de licitações", "≡"]]],
@@ -89,6 +90,9 @@
         ["/perfil/licitacoes", "Consulta de licitações", "≡"],
       ]],
     ];
+    if (profile.team_lead) {
+      groups.unshift(["Equipe", [["/perfil/equipe", "Minha equipe", "♧"]]]);
+    }
     if (profile.temporary_admin) {
       groups.push(["Laboratório", [["/administracao", "Administração temporária", "♧"]]]);
     }

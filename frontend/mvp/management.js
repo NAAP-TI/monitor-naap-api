@@ -12,10 +12,13 @@ const sections = {
   inicio: { id: "management-home", title: "Painel administrativo", location: "Visão geral" },
   acessos: { id: "access-overview", title: "Pessoas e acessos", description: "Consulte pessoas e concessões por grupo." },
   grupos: { id: "access-registration", title: "Grupos e usuários", description: "Cadastre grupos e gerencie as contas de cada equipe." },
+  administradores: { id: "access-administrators", title: "Administradores", description: "Gerencie as contas com acesso à Gestão do escritório." },
   cadastros: { id: "access-registry", title: "Municípios e entidades", description: "Cadastre os clientes disponíveis para atribuição em cada grupo." },
 };
 const managementPath = "/api/gestao";
+const administratorsPath = managementPath + "/administradores";
 let groups = [];
+let administrators = [];
 let selectedPerson = null;
 let selectedClient = null;
 let busy = false;
@@ -53,6 +56,8 @@ function message(value, error = false) {
 function normalize(value) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 }
+
+const roleLabel = (person) => person.role === "team-lead" ? "Contador-líder" : "Contador";
 
 function currentSection() {
   const hash = location.hash.slice(1);
@@ -123,7 +128,7 @@ function renderOverview() {
       for (const person of people) {
         const count = grants.get(person.username) || 0;
         const clientCount = count ? (count === 1 ? "1 concessão" : count + " concessões") : "Sem carteira atribuída";
-        const personCard = card(person.name, "@" + person.username, person.enabled ? "Ativa" : "Desativada", clientCount, () => {
+        const personCard = card(person.name, "@" + person.username + " · " + roleLabel(person), person.enabled ? "Ativa" : "Desativada", clientCount, () => {
           selectedPerson = { groupId: group.id, username: person.username };
           assignment.reset();
           render();
@@ -161,7 +166,7 @@ function updateScopes() {
 
 function renderPerson({ group, person }) {
   find("access-person-title").textContent = person.name;
-  find("access-person-meta").textContent = [group.name, "Contador", "@" + person.username,
+  find("access-person-meta").textContent = [group.name, roleLabel(person), "@" + person.username,
     person.enabled ? "Conta ativa" : "Conta desativada"].join(" · ");
   const grants = group.assignments.filter(({ username }) => username === person.username);
   find("access-portfolio-note").textContent = !person.enabled
@@ -190,15 +195,37 @@ function renderRegistry(group) {
   for (const hint of content.querySelectorAll("[data-select-group]")) hint.hidden = Boolean(group);
   options(find("access-registry").querySelector("[data-municipality]"), "Selecione o município",
     (group?.municipalities || []).map(({ ibge, name }) => [ibge, name]));
-  find("management-users").replaceChildren(...(group?.users || []).map((person) =>
-    row(person.name + " (@" + person.username + ")" + (person.enabled ? "" : " · desativada"),
-      person.enabled ? action("Desativar", () => {
+  find("management-users").replaceChildren(...(group?.users || []).map((person) => {
+    const label = `${person.name} (@${person.username}) · ${roleLabel(person)}`;
+    if (!person.enabled) return row(label + " · desativada");
+    const buttons = element("div", "", "access-actions");
+    const isLead = person.role === "team-lead";
+    buttons.append(action(isLead ? "Remover liderança" : "Tornar líder", () => {
+      const operation = isLead ? "Remover a liderança de " : "Conceder liderança do grupo a ";
+      if (confirm(operation + person.name + "?")) {
+        update({ operation: "set-role", username: person.username, role: isLead ? "accountant" : "team-lead" }, group.id);
+      }
+    }), action("Desativar", () => {
         if (confirm("Desativar a conta de " + person.name + " e encerrar suas sessões?")) {
           update({ operation: "disable-account", username: person.username }, group.id);
         }
-      }) : null)));
+    }));
+    return row(label, buttons);
+  }));
   find("management-municipalities").replaceChildren(...(group?.municipalities || []).map(({ name, ibge }) => row(name + " · IBGE " + ibge)));
   find("management-entities").replaceChildren(...(group?.entities || []).map(({ name, cnpj }) => row(name + " · CNPJ " + cnpj)));
+}
+
+function renderAdministrators() {
+  find("management-administrators").replaceChildren(...administrators.map((person) => {
+    const status = person.current ? "Sua conta" : person.enabled ? "Ativa" : "Revogada";
+    const label = `${person.name} (@${person.username}) · ${status}`;
+    return row(label, person.enabled && !person.current ? action("Revogar acesso", () => {
+      if (confirm("Revogar o acesso administrativo de " + person.name + " e encerrar suas sessões?")) {
+        update({ operation: "revoke-administrator", username: person.username });
+      }
+    }) : null);
+  }));
 }
 
 function render() {
@@ -211,7 +238,7 @@ function render() {
   find("management-description").textContent = section.description || "";
   find("management-location").textContent = section.location || section.title;
   document.title = "NAAP Monitor — " + section.title;
-  find("management-toolbar").hidden = home;
+  find("management-toolbar").hidden = home || page === "administradores";
   find("management-filters").hidden = page !== "acessos";
   for (const [key, section] of Object.entries(sections)) find(section.id).hidden = key !== page;
   find("access-overview").hidden = page !== "acessos" || Boolean(selected);
@@ -219,6 +246,7 @@ function render() {
   if (home) renderManagementDashboard?.(find("management-panel"), groups);
   else if (selected) renderPerson(selected);
   else if (page === "acessos") renderOverview();
+  else if (page === "administradores") renderAdministrators();
   else renderRegistry(groups.find(({ id }) => id === groupFilter.value));
 }
 
@@ -284,6 +312,7 @@ function recover(error, saved = false) {
   const denied = error.status === 401 || error.status === 403;
   content.hidden = true;
   groups = [];
+  administrators = [];
   if (clientDialog.open) clientDialog.close();
   find("management-login").hidden = !denied;
   find("management-retry").hidden = denied;
@@ -302,6 +331,7 @@ async function reload() {
         account.hidden = false;
         window.naapNavigation(profile);
       }
+      administrators = await window.naapRequest(administratorsPath);
       await loadGroups();
       find("management-login").hidden = true;
       message("");
@@ -320,11 +350,12 @@ async function reload() {
 
 async function update(data, groupId, form) {
   const revoking = data.operation === "revoke";
+  const managingAdmin = ["create-administrator", "revoke-administrator"].includes(data.operation);
   let focusAfterRevoke = false;
   await run(async () => {
     const payload = groupId ? { ...data, group_id: groupId } : data;
     try {
-      await window.naapRequest(managementPath, {
+      await window.naapRequest(managingAdmin ? administratorsPath : managementPath, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
       form?.reset();
@@ -339,7 +370,10 @@ async function update(data, groupId, form) {
       if (form?.elements.password) form.elements.password.value = "";
     }
     try {
-      if (groupId) {
+      if (managingAdmin) {
+        administrators = await window.naapRequest(administratorsPath);
+        render();
+      } else if (groupId) {
         const next = await directory(groupId);
         groups = groups.map((group) => group.id === groupId ? { id: group.id, name: group.name, ...next } : group);
         render();
@@ -367,7 +401,7 @@ for (const form of forms) {
       data.username = selected.person.username;
       data.cnpj = data.cnpj === "municipality" ? null : data.cnpj.toUpperCase();
       update(data, selected.group.id, form);
-    } else if (data.operation === "create-group") update(data, "", form);
+    } else if (["create-group", "create-administrator"].includes(data.operation)) update(data, "", form);
     else if (groupFilter.value) {
       if (data.cnpj) data.cnpj = data.cnpj.toUpperCase();
       update(data, groupFilter.value, form);

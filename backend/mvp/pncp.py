@@ -1,14 +1,18 @@
 import asyncio
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 
 PUBLICATION_URL = "https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao"
 DETAIL_URL = "https://pncp.gov.br/api/consulta/v1/orgaos"
+DOCUMENTS_API = "https://pncp.gov.br/api/pncp/v1/orgaos"
+DOCUMENTS_SOURCE = DOCUMENTS_API
+DOCUMENT_CONTROL_PATTERN = r"^([A-Z0-9]{12}[0-9]{2})-1-([0-9]{1,10})/(20[0-9]{2}|21[0-9]{2}|2200)$"
 STATES = frozenset("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split())
 MODALITIES = {6, 7, 8, 9}
 
@@ -99,26 +103,35 @@ class Page(BaseModel):
     numeroPagina: int = Field(ge=1)
 
 
+class Document(BaseModel):
+    sequencialDocumento: int = Field(ge=1)
+    titulo: str | None = Field(default=None, max_length=512)
+    tipoDocumentoNome: str | None = Field(default=None, max_length=512)
+    dataPublicacaoPncp: str | None = Field(default=None, max_length=64)
+
+
+document_list = TypeAdapter(Annotated[list[Document], Field(max_length=200)])
+
+
 class PncpError(Exception):
     def __init__(self, message: str, status: int = 502):
         super().__init__(message)
         self.status = status
 
 
-async def fetch_page(search: Search) -> dict:
+async def fetch_json(url, *, params=None, limit=2 * 1024 * 1024, deadline=55):
     try:
         async with (
-            asyncio.timeout(55),
+            asyncio.timeout(deadline),
             httpx.AsyncClient(
-                timeout=httpx.Timeout(48, connect=8),
+                timeout=httpx.Timeout(min(48, deadline), connect=8),
                 follow_redirects=False,
                 headers={"Accept": "application/json", "User-Agent": "NAAP-Monitor/0.1"},
             ) as client,
         ):
-            async with client.stream("GET", PUBLICATION_URL, params=search.pncp_params()) as response:
+            async with client.stream("GET", url, params=params) as response:
                 if response.status_code == 204:
-                    return {"items": [], "total": None if search.page > 1 else 0,
-                            "pages": None if search.page > 1 else 0, "page": search.page}
+                    return 204, None
                 if response.status_code != 200:
                     raise PncpError(f"O PNCP respondeu com HTTP {response.status_code}.")
                 if "application/json" not in response.headers.get("content-type", ""):
@@ -126,16 +139,26 @@ async def fetch_page(search: Search) -> dict:
                 content = bytearray()
                 async for chunk in response.aiter_bytes(16384):
                     content.extend(chunk)
-                    if len(content) > 2 * 1024 * 1024:
+                    if len(content) > limit:
                         raise PncpError("A resposta do PNCP excedeu o limite desta consulta.")
-        result = Page.model_validate(json.loads(content, parse_float=Decimal))
+        return 200, json.loads(content, parse_float=Decimal)
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise PncpError("O PNCP não respondeu dentro do tempo limite.", 504) from exc
     except httpx.HTTPError as exc:
         raise PncpError("A conexão com o PNCP falhou.") from exc
-    except (ValidationError, ValueError, RecursionError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise PncpError("O PNCP retornou dados fora do formato esperado.") from exc
 
+
+async def fetch_page(search: Search) -> dict:
+    status, data = await fetch_json(PUBLICATION_URL, params=search.pncp_params())
+    if status == 204:
+        return {"items": [], "total": None if search.page > 1 else 0,
+                "pages": None if search.page > 1 else 0, "page": search.page}
+    try:
+        result = Page.model_validate(data)
+    except ValidationError as exc:
+        raise PncpError("O PNCP retornou dados fora do formato esperado.") from exc
     if result.numeroPagina != search.page:
         raise PncpError("O PNCP retornou uma página diferente da solicitada.")
     items = {}
@@ -147,3 +170,22 @@ async def fetch_page(search: Search) -> dict:
         items.setdefault(item.numeroControlePNCP, item.project())
     return {"items": list(items.values()), "total": result.totalRegistros,
             "pages": result.totalPaginas, "page": result.numeroPagina}
+
+
+async def fetch_documents(control: str) -> list[dict]:
+    reference = re.fullmatch(DOCUMENT_CONTROL_PATTERN, control)
+    if not reference or int(reference[2]) == 0:
+        raise PncpError("Informe um identificador válido de contratação do PNCP.", 422)
+    cnpj, number, year = reference.groups()
+    resource = f"{cnpj}/compras/{year}/{int(number)}/arquivos"
+    status, data = await fetch_json(f"{DOCUMENTS_API}/{resource}", limit=256 * 1024, deadline=35)
+    if status == 204:
+        return []
+    try:
+        documents = document_list.validate_python(data)
+    except ValidationError as exc:
+        raise PncpError("O PNCP retornou uma lista de documentos em formato inesperado.") from exc
+    distinct = {item.sequencialDocumento: item for item in documents}
+    return [{"number": number, "title": item.titulo, "kind": item.tipoDocumentoNome,
+             "published": item.dataPublicacaoPncp, "source_url": f"{DOCUMENTS_SOURCE}/{resource}/{number}"}
+            for number, item in sorted(distinct.items())]

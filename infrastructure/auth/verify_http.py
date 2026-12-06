@@ -1,6 +1,9 @@
 import os
 import secrets
+import subprocess
+import sys
 from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import psycopg
@@ -79,8 +82,16 @@ def verify_demo_admin(settings, foreign_group, stored, password):
 
 def verify_general_admin(settings, foreign_group, stored, password):
     username = "fixture-general"
+    bootstrap = subprocess.run([sys.executable, "-m", "backend.mvp.provision", "bootstrap-admin",
+                               username, "Administração nominal", "--password-stdin"],
+                               input=password + "\n", text=True, capture_output=True, check=True)
+    assert bootstrap.stdout.strip() == username and not bootstrap.stderr
     with operator() as db:
-        as_operator(db, "bootstrap-admin", stored, username=username, name="Administração nominal")
+        stored_hash = db.execute("SELECT password_hash FROM naap_auth.credential WHERE username = %s", (username,)).fetchone()[0]
+        assert stored_hash.startswith("scrypt-v1:") and stored_hash != password
+        assert db.execute("SELECT count(*), bool_and(rolpassword LIKE 'SCRAM-SHA-256$%') FROM pg_authid "
+                          "WHERE rolname IN (current_user, 'naap_mvp_reader', 'naap_portfolio_api', 'naap_general_admin_api')"
+                          ).fetchone() == (4, True)
     try:
         with operator() as db:
             as_operator(db, "bootstrap-admin", stored, username="fixture-second", name="Segundo admin")
@@ -189,6 +200,108 @@ NOTE_A = "/api/perfil/carteiras/0000001/anotacao?cnpj=00000000000101"
 def browser_headers(client):
     session = expect(client.get("/api/sessao"), 200).json()
     return {**ORIGIN, "X-NAAP-Session": session["id"]}
+
+
+def verify_staff_roles(settings, group, foreign_group, password):
+    management = "/api/gestao"
+    administrators = management + "/administradores"
+    team = "/api/perfil/equipe"
+    owner = "fixture-general"
+    deputy = "fixture-deputy"
+    leader = "fixture-leader"
+    colleague = "fixture-team-member"
+    with httpx.Client(**settings) as admin, httpx.Client(**settings) as other_admin, \
+            httpx.Client(**settings) as lead, httpx.Client(**settings) as accountant:
+        def login(client, name, status=204):
+            expect(client.post("/api/sessao", json={"username": name, "password": password}), status)
+
+        def change(client, path, status=204, **payload):
+            return expect(client.post(path, json=payload, headers=browser_headers(client)), status)
+
+        expect(lead.get(team), 401)
+        expect(admin.get(administrators), 401)
+        login(admin, owner)
+        login(accountant, "fixture-a")
+        expect(accountant.get("/perfil/equipe"), 403)
+        expect(accountant.get(team, headers=browser_headers(accountant)), 403)
+        expect(accountant.get(administrators, headers=browser_headers(accountant)), 403)
+        expect(admin.get(administrators), 409)
+        second = {"operation": "create-administrator", "username": deputy, "name": "Segunda administração",
+                  "password": password}
+        expect(admin.post(administrators, json=second, headers=ORIGIN), 409)
+        expect(admin.post(administrators, json=second, headers={**browser_headers(admin), "Origin": "https://example.invalid"}), 403)
+        change(accountant, administrators, 403, **second)
+        change(admin, administrators, **second)
+        change(admin, administrators, 409, **second)
+        login(other_admin, deputy)
+        expect(other_admin.get("/gestao"), 200)
+        active = expect(other_admin.get(administrators, headers=browser_headers(other_admin)), 200).json()
+        assert {row["username"] for row in active if row["enabled"]} == {owner, deputy}
+        assert [row["username"] for row in active if row["current"]] == [deputy]
+        change(other_admin, administrators, 409, operation="revoke-administrator", username=deputy)
+
+        for name, display, role in ((leader, "Líder de teste", "team-lead"), (colleague, "Pessoa com carteira", "accountant")):
+            change(other_admin, management, operation="create-account", group_id=group, username=name,
+                   name=display, password=password, role=role)
+        change(other_admin, management, operation="assign", group_id=group, username=colleague,
+               ibge="0000001", cnpj="00000000000102")
+        login(lead, leader)
+        assert expect(lead.get("/api/minhas-carteiras"), 200).json()["team_lead"]
+        assert "Minha equipe" in expect(lead.get("/perfil/equipe"), 200).text
+        expect(lead.get("/gestao"), 403)
+        expect(lead.get(team), 409)
+        change(lead, management, 403, operation="set-role", group_id=group, username=colleague, role="team-lead")
+        directory = expect(lead.get(team, params={"group_id": foreign_group}, headers=browser_headers(lead)), 200).json()
+        assert directory == {"group": "Grupo A de teste", "members": [
+            {"name": "Contador A", "lead": False, "clients": []},
+            {"name": "Pessoa com carteira", "lead": False, "clients": [
+                {"city": "Prefeitura A", "entity": "Entidade A reservada"},
+            ]},
+        ]}
+        expect(lead.get(NOTE_A.replace("00000000000101", "00000000000102"), headers=browser_headers(lead)), 404)
+        change(admin, management, 409, operation="set-role", group_id=foreign_group, username=leader, role="accountant")
+        change(admin, management, operation="set-role", group_id=group, username=leader, role="accountant")
+        expect(lead.get(team, headers=browser_headers(lead)), 403)
+        expect(lead.get("/perfil/equipe"), 403)
+        change(admin, management, operation="set-role", group_id=group, username=colleague, role="team-lead")
+        users = expect(admin.get(management, params={"group_id": group}), 200).json()["users"]
+        assert next(row for row in users if row["username"] == colleague)["role"] == "team-lead"
+
+        change(admin, administrators, operation="revoke-administrator", username=deputy)
+        expect(other_admin.get("/api/sessao"), 401)
+        login(other_admin, deputy, 401)
+        change(admin, administrators, 409, operation="revoke-administrator", username=owner)
+        with operator() as db:
+            assert db.execute("SELECT count(*) FROM naap_auth.credential WHERE general_admin AND enabled").fetchone() == (1,)
+            assert db.execute("SELECT count(*) FROM naap_auth.general_session WHERE username = %s", (deputy,)).fetchone() == (0,)
+            actions = db.execute("SELECT action FROM naap_portfolio.audit_event WHERE action IN "
+                                 "('general_admin.revoked', 'team_lead.granted', 'team_lead.revoked')").fetchall()
+            assert sorted(action for action, in actions) == ["general_admin.revoked", "team_lead.granted", "team_lead.granted", "team_lead.revoked"]
+        try:
+            with operator() as db:
+                as_operator(db, "disable", username=owner)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("A CLI de contador desativou o último administrador.")
+
+        with httpx.Client(**settings) as one, httpx.Client(**settings) as two, ThreadPoolExecutor(2) as pool:
+            first, second = "fixture-admin-race-a", "fixture-admin-race-b"
+            for client, name in ((one, first), (two, second)):
+                change(admin, administrators, operation="create-administrator", username=name, name=name, password=password)
+                login(client, name)
+            participants = [(one, second, browser_headers(one)), (two, first, browser_headers(two))]
+            attempts = [
+                pool.submit(client.post, administrators, headers=headers,
+                            json={"operation": "revoke-administrator", "username": target})
+                for client, target, headers in participants
+            ]
+            assert sorted(attempt.result().status_code for attempt in attempts) == [204, 403]
+            directory = expect(admin.get(administrators, headers=browser_headers(admin)), 200).json()
+            survivors = {row["username"] for row in directory if row["enabled"]}
+            assert owner in survivors and len(survivors) == 2
+            change(admin, administrators, operation="revoke-administrator", username=(survivors - {owner}).pop())
+    print("PASS: administradores nominais, revogação, última conta, liderança e isolamento de equipe.")
 
 
 def verify_portfolio_notes(owner, colleague, other_group):
@@ -376,6 +489,7 @@ def main():
 
     verify_demo_admin(settings, b, stored, password)
     verify_general_admin(settings, b, stored, password)
+    verify_staff_roles(settings, a, b, password)
 
 
 if __name__ == "__main__":

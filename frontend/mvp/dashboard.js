@@ -8,6 +8,9 @@ const quickFilter = find("quick-filter");
 const pagePrevious = find("prev");
 const pageNext = find("next");
 const modal = find("details");
+const documentsButton = find("detail-documents-load");
+const documentsList = find("detail-documents");
+const documentsStatus = find("detail-documents-status");
 const locale = new Intl.NumberFormat("pt-BR");
 const reais = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const clock = new Intl.DateTimeFormat("pt-BR", {
@@ -20,6 +23,8 @@ const statusColors = ["#91476d", "#49263d", "#a36e19", "#c27aa1", "#486b70", "#7
 let applied = null;
 let result = null;
 let busy = false;
+let documentControl;
+let documentsRequest;
 
 for (const uf of "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ")) {
   ufSelect.add(new Option(uf, uf));
@@ -210,6 +215,13 @@ function renderRows() {
     : "—";
 }
 
+function matchingDocumentControl(item) {
+  const reference = /^([A-Z0-9]{12}[0-9]{2})-1-([0-9]{1,10})\/([0-9]{4})$/.exec(item.id);
+  if (!reference || item.cnpj !== reference[1] || !URL.canParse(item.source_url)) return null;
+  const path = new URL(item.source_url).pathname;
+  return path.endsWith(`/orgaos/${reference[1]}/compras/${reference[3]}/${Number(reference[2])}`) ? item.id : null;
+}
+
 function showDetails(item) {
   find("detail-object").textContent = item.title;
   const fields = find("detail-fields");
@@ -225,9 +237,54 @@ function showDetails(item) {
     group.append(element("dt", label), element("dd", value || "—"));
     fields.append(group);
   }
+  documentsRequest?.abort();
+  documentControl = matchingDocumentControl(item);
+  documentsButton.disabled = !documentControl;
+  documentsButton.textContent = "Consultar documentos";
+  documentsList.replaceChildren();
+  documentsList.hidden = true;
+  documentsStatus.textContent = documentControl ? "" : "Referência de documentos indisponível para esta contratação.";
+  documentsStatus.classList.remove("error");
   find("detail-source").href = item.source_url;
   modal.showModal();
 }
+
+documentsButton.addEventListener("click", async () => {
+  const request = new AbortController();
+  documentsRequest = request;
+  documentsButton.disabled = true;
+  documentsStatus.textContent = "Consultando documentos no PNCP…";
+  documentsStatus.classList.remove("error");
+  try {
+    const query = new URLSearchParams({ control: documentControl });
+    const { documents } = await window.naapRequest(`/api/licitacoes/documentos?${query}`, { signal: request.signal });
+    if (request.signal.aborted) return;
+    for (const attachment of documents) {
+      const row = element("li");
+      const link = element("a", attachment.title || `Documento ${attachment.number}`);
+      link.href = attachment.source_url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      row.append(link);
+      const description = [attachment.kind, attachment.published && dateAndTime(attachment.published)].filter(Boolean).join(" · ");
+      if (description) row.append(element("p", description, "city-code"));
+      documentsList.append(row);
+    }
+    documentsList.hidden = documents.length === 0;
+    documentsStatus.textContent = documents.length === 0 ? "Nenhum documento publicado para esta contratação."
+      : documents.length === 1 ? "1 documento encontrado." : `${documents.length} documentos encontrados.`;
+  } catch (error) {
+    if (request.signal.aborted) return;
+    documentsStatus.textContent = error.message;
+    documentsStatus.classList.add("error");
+    documentsButton.textContent = "Tentar novamente";
+    documentsButton.disabled = false;
+  }
+});
+
+modal.addEventListener("close", () => {
+  documentsRequest?.abort();
+});
 
 function render(nextResult, query) {
   result = nextResult;

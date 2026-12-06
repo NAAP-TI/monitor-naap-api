@@ -12,6 +12,10 @@ O NAAP Monitor é a plataforma interna de operação da assessoria contábil do 
 
 Para a transferência, propõe-se registrar origem, destino, responsável pela decisão, data de efeito e motivo. O aceite deve demonstrar que a carteira tem um único grupo ativo após a mudança e que acessos e destinatários de alertas são reavaliados. Ainda é preciso definir quais registros acompanham o cliente e quem pode consultar o histórico anterior.
 
+### Acesso nominal e visão da equipe
+
+O primeiro administrador é provisionado no terminal privado. A Gestão permite que um administrador ativo crie outra conta administrativa nominal e revogue o acesso de outro titular com auditoria. A própria conta não pode ser revogada por quem está autenticado nela. Para as contas operacionais, a Gestão pode conceder ou remover a liderança do grupo. A tela **Minha equipe** apresenta as contas ativas e suas carteiras atribuídas no mesmo grupo. A edição delegada, os vínculos individuais de supervisão e os relatórios de desempenho continuam previstos no roadmap.
+
 ### Primeiro incremento da carteira do contador
 
 O contador pode salvar uma anotação particular por cliente atribuído. Uma concessão municipal permite registrar uma anotação da prefeitura e anotações das entidades alcançadas no município. Uma concessão exclusiva de entidade permite anotar apenas essa entidade. A conta precisa continuar com a atribuição ativa para ler ou editar. A trilha de auditoria guarda a operação sem o conteúdo da anotação.

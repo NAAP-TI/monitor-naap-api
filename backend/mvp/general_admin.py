@@ -27,7 +27,7 @@ class GroupChange(Change):
     group_id: UUID
 
 
-class UserChange(GroupChange):
+class NamedUser(Change):
     username: str = Field(min_length=3, max_length=64)
 
     @field_validator("username")
@@ -39,10 +39,30 @@ class UserChange(GroupChange):
         return username
 
 
+class UserChange(GroupChange, NamedUser):
+    pass
+
+
 class CreateAccount(UserChange):
     operation: Literal["create-account"]
     name: Name
     password: str = Field(min_length=15, max_length=128)
+    role: Literal["accountant", "team-lead"] = "accountant"
+
+
+class SetRole(UserChange):
+    operation: Literal["set-role"]
+    role: Literal["accountant", "team-lead"]
+
+
+class CreateAdministrator(NamedUser):
+    operation: Literal["create-administrator"]
+    name: Name
+    password: str = Field(min_length=15, max_length=128)
+
+
+class RevokeAdministrator(NamedUser):
+    operation: Literal["revoke-administrator"]
 
 
 class CreateMunicipality(GroupChange):
@@ -74,19 +94,37 @@ class DisableAccount(UserChange):
 
 
 ManagementChange = Annotated[
-    Union[CreateGroup, CreateAccount, CreateMunicipality, CreateEntity, Assign, Revoke, DisableAccount],
+    Union[CreateGroup, CreateAccount, SetRole, CreateMunicipality, CreateEntity, Assign, Revoke, DisableAccount],
     Field(discriminator="operation"),
 ]
+AdministratorChange = Annotated[Union[CreateAdministrator, RevokeAdministrator], Field(discriminator="operation")]
 
 
-def session_digest(request: Request) -> str:
+def session_digest(request: Request, *, required: bool = False) -> str:
     digest = auth.read_token(request, auth.GENERAL_COOKIE)
     if not digest and auth.read_token(request):
         raise HTTPException(403, "A conta atual não tem acesso à Gestão.")
     if not digest:
         raise HTTPException(401, "Entre com a conta de administrador geral.")
-    auth.require_browser_session(request, auth.Session(digest, general=True))
+    auth.require_browser_session(request, auth.Session(digest, general=True), required=required)
     return digest
+
+
+def validate_write_origin(request):
+    if request.headers.get("origin") != f"http://{request.headers['host']}":
+        raise HTTPException(403, "Origem da solicitação inválida.")
+
+
+def hash_initial_password(db, digest, password):
+    authorized = db.execute("SELECT naap_auth.general_admin_profile(%s)", (digest,)).fetchone()[0]
+    if not authorized:
+        raise HTTPException(403, "A sessão não permite esta operação.")
+    if not auth.login_lock.acquire(blocking=False):
+        raise HTTPException(429, "Aguarde um momento antes de cadastrar novamente.")
+    try:
+        return accounts.hash_password(password)
+    finally:
+        auth.login_lock.release()
 
 
 @router.get("")
@@ -101,28 +139,56 @@ def directory(request: Request, group_id: UUID | None = None):
 
 @router.post("", status_code=204)
 def change(command: ManagementChange, request: Request):
-    if request.headers.get("origin") != f"http://{request.headers['host']}":
-        raise HTTPException(403, "Origem da solicitação inválida.")
-    digest = session_digest(request)
-    data = command.model_dump(mode="json", exclude={"operation", "password"})
+    validate_write_origin(request)
+    digest = session_digest(request, required=isinstance(command, SetRole) or
+                            isinstance(command, CreateAccount) and command.role == "team-lead")
+    data = command.model_dump(mode="json", exclude={"operation", "password", "role"})
     try:
         with accounts.connect_general_admin() as db:
             if isinstance(command, CreateAccount):
-                authorized = db.execute("SELECT naap_auth.general_admin_profile(%s)", (digest,)).fetchone()[0]
-                if not authorized:
-                    raise HTTPException(403, "A sessão não permite esta operação.")
-                if not auth.login_lock.acquire(blocking=False):
-                    raise HTTPException(429, "Aguarde um momento antes de cadastrar novamente.")
-                try:
-                    data["password_hash"] = accounts.hash_password(command.password)
-                finally:
-                    auth.login_lock.release()
-            db.execute("SELECT naap_auth.general_admin_change(%s, %s, %s)",
-                       (digest, command.operation, Jsonb(data)))
+                data["password_hash"] = hash_initial_password(db, digest, command.password)
+            if not isinstance(command, SetRole):
+                db.execute("SELECT naap_auth.general_admin_change(%s, %s, %s)",
+                           (digest, command.operation, Jsonb(data)))
+            if isinstance(command, SetRole) or isinstance(command, CreateAccount) and command.role == "team-lead":
+                db.execute("SELECT naap_auth.general_admin_set_leadership(%s, %s, %s, %s)",
+                           (digest, command.group_id, command.username, command.role == "team-lead"))
     except psycopg.errors.InsufficientPrivilege as exc:
         raise HTTPException(403, "A sessão ou o grupo não permite esta operação.") from exc
     except psycopg.errors.UniqueViolation as exc:
         raise HTTPException(409, "Já existe um registro com esses dados.") from exc
     except (psycopg.errors.ForeignKeyViolation, psycopg.errors.NoDataFound) as exc:
         raise HTTPException(409, "A conta, o município, a entidade ou a atribuição não está disponível neste grupo.") from exc
+    return Response(status_code=204)
+
+
+@router.get("/administradores")
+def administrators(request: Request):
+    digest = session_digest(request, required=True)
+    try:
+        with accounts.connect_general_admin() as db:
+            return db.execute("SELECT naap_auth.general_admin_accounts(%s)", (digest,)).fetchone()[0]
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, "A sessão não permite esta operação.") from exc
+
+
+@router.post("/administradores", status_code=204)
+def change_administrator(command: AdministratorChange, request: Request):
+    validate_write_origin(request)
+    digest = session_digest(request, required=True)
+    data = command.model_dump(exclude={"operation", "password"})
+    try:
+        with accounts.connect_general_admin() as db:
+            if isinstance(command, CreateAdministrator):
+                data["password_hash"] = hash_initial_password(db, digest, command.password)
+            db.execute("SELECT naap_auth.general_admin_account_change(%s, %s, %s)",
+                       (digest, command.operation, Jsonb(data)))
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, "A sessão não permite esta operação.") from exc
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(409, "Este usuário já está cadastrado.") from exc
+    except psycopg.errors.CheckViolation as exc:
+        raise HTTPException(409, "Outro administrador ativo precisa revogar esta conta.") from exc
+    except psycopg.errors.NoDataFound as exc:
+        raise HTTPException(409, "A conta de administração já está indisponível.") from exc
     return Response(status_code=204)

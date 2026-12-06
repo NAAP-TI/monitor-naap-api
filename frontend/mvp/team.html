@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#49263d">
+  <title>NAAP Monitor — Minha equipe</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/session.js" defer></script>
+  <script src="/static/navigation.js" defer></script>
+  <script src="/static/team.js" defer></script>
+</head>
+<body class="portal-page">
+  <a class="skip" href="#main">Ir para o conteúdo</a>
+  <aside class="sidebar" aria-label="Navegação">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>NAAP <strong>Monitor</strong></span></div>
+    <nav aria-label="Seções"></nav>
+  </aside>
+  <main id="main">
+    <div class="workspace-bar"><span>NAAP Monitor <span aria-hidden="true">/</span> <strong>Minha equipe</strong></span><button id="sign-out" type="button">Sair</button></div>
+    <header class="page-header">
+      <div><h1>Minha equipe</h1><p id="team-group">Consulte as carteiras atribuídas à sua equipe.</p></div>
+    </header>
+    <p id="session-status" class="portfolio-message error" role="status"></p>
+    <p id="team-status" class="portfolio-message" role="status">Carregando equipe…</p>
+    <button id="team-retry" type="button" hidden>Tentar novamente</button>
+    <a id="team-profile" href="/perfil" hidden>Voltar ao meu perfil</a>
+    <div id="team-members" class="access-card-grid" aria-label="Pessoas e carteiras" hidden></div>
+  </main>
+</body>
+</html>

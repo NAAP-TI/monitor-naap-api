@@ -4,14 +4,15 @@ Plataforma interna da assessoria contábil do Grupo NAAP, organizada pelas carte
 
 ## Estado do MVP
 
-**Sprint 5 em andamento • Sprint 4 em revisão • atualizado em 05/12/2026.** O Docker local compila e serve os painéis React de administrador e contador. O backend FastAPI mantém autenticação, isolamento entre grupos, preferências e cache de consultas no PostgreSQL.
+**Sprint 6 em andamento • monitoramento contínuo pendente.** O Docker local compila e serve os painéis React de administrador e contador. O backend FastAPI mantém autenticação, isolamento entre grupos, preferências e cache de consultas no PostgreSQL. Consulte o [inventário validado por perfil](docs/quality/FUNCIONALIDADES_POR_PERFIL.md).
 
 | Área | Estado |
 | --- | --- |
-| Login, Gestão, carteiras e preferências | Implementados no MVP local |
+| Login, Gestão, carteiras e preferências | Implementados no MVP local, com administradores nominais e visão de equipe para o contador-líder |
 | Consulta pontual ao PNCP | Integrada à fonte oficial, com paginação, filtros e releitura do cache |
+| Documentos da contratação | Lista pública sob demanda com link oficial para cada documento |
 | Coleta por carteira | Primeiro incremento da Sprint 5 com execução por operador, progresso por página e deduplicação |
-| Liderança, agenda e atividade recente | Prévia visual com dados identificados como simulados |
+| Agenda e atividade recente | Prévia visual com dados identificados como simulados |
 | Coleta contínua, alertas, análise de editais e contratos | Planejados no roadmap |
 | Homologação Ubuntu e migração para nuvem | Procedimentos documentados. Esta revisão aguarda validação no destino |
 

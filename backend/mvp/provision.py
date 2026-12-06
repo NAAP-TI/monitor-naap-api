@@ -24,6 +24,7 @@ def parser():
     bootstrap = commands.add_parser("bootstrap-admin", help="Cria o primeiro administrador geral.")
     bootstrap.add_argument("username")
     bootstrap.add_argument("name")
+    bootstrap.add_argument("--password-stdin", action="store_true", help="Lê a senha de um arquivo privado redirecionado para stdin.")
     municipality = commands.add_parser("municipality")
     municipality.add_argument("tenant", type=UUID)
     municipality.add_argument("ibge")
@@ -136,7 +137,7 @@ def manage(db, args, stored_password):
         return cnpj
 
     account = db.execute(
-        "SELECT tenant_id, account_id FROM naap_auth.credential WHERE username = %s FOR UPDATE",
+        "SELECT tenant_id, account_id FROM naap_auth.credential WHERE username = %s AND NOT general_admin FOR UPDATE",
         (args.username,),
     ).fetchone()
     if not account:

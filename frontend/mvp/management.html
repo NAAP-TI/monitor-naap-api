@@ -83,12 +83,29 @@
             <fieldset data-requires-group>
               <label>Nome<input name="name" required maxlength="100"></label>
               <label>Usuário<input name="username" required minlength="3" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+              <label>Função<select name="role"><option value="accountant">Contador</option><option value="team-lead">Contador-líder</option></select></label>
               <label>Senha inicial (15 a 128 caracteres)<input name="password" type="password" required minlength="15" maxlength="128" autocomplete="new-password"></label>
               <button class="primary" type="submit">Cadastrar usuário</button>
             </fieldset>
           </form>
           <p class="city-code" data-select-group>Selecione um grupo para cadastrar usuários.</p>
           <ul id="management-users" class="entity-list admin-groups"></ul>
+        </section>
+      </section>
+
+      <section id="access-administrators" class="admin-grid" aria-label="Administradores gerais" hidden>
+        <section class="panel admin-panel">
+          <h2>Cadastrar administrador</h2>
+          <form data-operation="create-administrator" method="post">
+            <label>Nome<input name="name" required maxlength="100"></label>
+            <label>Usuário<input name="username" required minlength="3" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+            <label>Senha inicial (15 a 128 caracteres)<input name="password" type="password" required minlength="15" maxlength="128" autocomplete="new-password"></label>
+            <button class="primary" type="submit">Cadastrar administrador</button>
+          </form>
+        </section>
+        <section class="panel admin-panel">
+          <h2>Contas administrativas</h2>
+          <ul id="management-administrators" class="entity-list admin-groups"></ul>
         </section>
       </section>
 

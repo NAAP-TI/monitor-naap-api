@@ -390,3 +390,38 @@ Sugestão de commit: `feat(monitoramento): coletar publicações por carteira co
 - **NOT_EXECUTED** — Implantação externa. A validação do PNCP real continua coberta separadamente pelo roteiro da Sprint 5. Agendamento, alertas e permissões de liderança seguem os respectivos requisitos de produto.
 
 Sugestão de commit: `test(laboratorio): adicionar ambiente local com perfis e PNCP simulado`.
+
+## 2026-12-06 — Liderança e administradores nominais
+
+**Status** — READY_FOR_REVIEW na branch `codex/painel-operacional-identidade`. O Product Owner autorizou adicionar liderança e administradores nominais e reservou para si a implantação limpa no servidor. A migração 0008 preserva o bootstrap único, permite cadastrar e revogar administradores pela Gestão privada e registra a concessão e a revogação de liderança. **Minha equipe** mostra as carteiras das demais contas ativas do mesmo grupo. As anotações continuam particulares.
+
+- **PASS**, código 0 — `pwsh -NoProfile -File infrastructure/auth/verify.ps1`. PostgreSQL descartável confirmou bootstrap, cadastro do segundo administrador, negação por origem, sessão obsoleta, revogação, proteção da última conta, revogação concorrente, promoção e rebaixamento de liderança, escopo da equipe e acesso recusado a anotações alheias. Os testes anteriores de autenticação, Gestão, preferências, carteiras e coleta também passaram.
+- **PASS**, código 0 — `docker compose --env-file .env.example ... config --quiet`, sintaxe de JavaScript e Python, teste de recuperação da sessão e oito casos do reconciliador.
+- **PASS**, código 0 — O laboratório existente avançou de 0007 para 0008 com a mesma contagem de contas. `python tests/local-lab/verify.py` confirmou os fluxos do cenário preservado.
+- **REVIEW** — A revisão independente verificou isolamento por tenant e proteção da última conta. Foram integrados os arquivos da equipe ao empacotador manual, serializada a emissão da sessão administrativa com a revogação e capturados os dois cabeçalhos antes do teste concorrente.
+- **NOT_EXECUTED** — Implantação no servidor do trabalho. Delegação de edição, recuperação administrativa e MFA seguem pendentes.
+
+Sugestão de commit: `feat(gestao): cadastrar lideres e administradores nominais`.
+
+## 2026-12-06 — Configuração e segredos do primeiro deploy
+
+**Status** — READY_FOR_REVIEW. O preparador para Ubuntu gera `.env.production`, três segredos de serviço e, se solicitado, a senha temporária da primeira conta administrativa. Os arquivos ficam no diretório privado do operador, fora do checkout. Os valores ficam fora da saída do script. O provisionador aceita a senha redirecionada por stdin e grava somente o hash do usuário.
+
+- **PASS**, código 0 — Cinco testes em contêiner Linux sem rede verificaram geração, permissões, ausência de valores na saída e na configuração, preservação de arquivos, rejeição de volume conhecido e de caminhos inseguros.
+- **PASS**, código 0 — `infrastructure/auth/verify.ps1` provisionou o primeiro administrador da base descartável via stdin e verificou o login, o hash `scrypt` e os verificadores SCRAM dos papéis do PostgreSQL.
+- **REVIEW** — A revisão independente verificou a preservação dos segredos e a via stdin. O gerador valida os diretórios antes de criar os arquivos, e o guia bloqueia o uso da função Compose quando a configuração não carrega.
+- **NOT_EXECUTED** — Geração de segredos operacionais e implantação no Ubuntu do escritório. Os testes do preparador simularam o inventário do Docker.
+
+Sugestão de commit: `feat(deploy): preparar configuracao e segredos da primeira instalacao`.
+
+## Sprint 6 — Documentos do PNCP e validação dos perfis
+
+**Status** — READY_FOR_REVIEW para S6-01 e S6-02. A listagem sob demanda de documentos passou a integrar os detalhes da contratação. O laboratório ganhou `teste.lider` na aplicação autenticada, preservando as contas existentes, e o [inventário por perfil](../docs/quality/FUNCIONALIDADES_POR_PERFIL.md) registra o que está disponível e o que segue pendente.
+
+- **PASS**, código 0 — `infrastructure/auth/verify.ps1 -LivePncp` validou login, permissões, carteiras, liderança, administração nominal, preferências e coleta em PostgreSQL descartável. A fonte oficial retornou duas publicações e metadados de três documentos. O teste ficou restrito à listagem dos documentos.
+- **PASS**, código 0 — `node --test tests/session.test.cjs tests/documents.test.cjs` verificou recuperação de sessão, recusa da associação divergente, feedback da lista, estado vazio e nova tentativa.
+- **PASS**, código 0 — `tests/local-lab/lab.ps1` e `python tests/local-lab/verify.py` verificaram administração, liderança, contador, isolamento e documentos no Docker local após os ajustes finais. `infrastructure/mvp/start.ps1` atualizou o portal da porta 8010, cuja saúde retornou `ok`.
+- **REVIEW** — A revisão independente identificou divergência possível entre o controle e o link de uma contratação e a necessidade do cabeçalho de sessão para consultas externas. A versão final verifica a referência no detalhe, exige o cabeçalho e anuncia a quantidade de documentos. Não foram identificados achados altos ou críticos.
+- **NOT_EXECUTED** — Implantação no Ubuntu, ingestão e extração dos anexos. A S6-03 depende da definição de armazenamento, quarentena e limites de processamento. A homologação e a decisão sobre agendamento da S5-04 também seguem pendentes.
+
+Sugestão de commit: `feat(licitacoes): listar documentos do PNCP e validar perfis`.

@@ -41,40 +41,52 @@ git clone https://github.com/NAAP-TI/monitor-naap-api.git "$HOME/naap-monitor"
 cd "$HOME/naap-monitor"
 git switch --detach REVISAO_APROVADA
 git rev-parse HEAD
+```
 
-export NAAP_STACK=naap-monitor-vps
-export NAAP_APP_IMAGE="naap-monitor:$(git rev-parse --short HEAD)"
-export NAAP_HTTP_PORT=8010
-export NAAP_SECRET_DIR="$(pwd -P)/infrastructure/secrets/mvp"
-export NAAP_PUBLIC_ORIGIN=''
-export NAAP_LOCAL_ADMIN_DEMO=0
+Substitua `REVISAO_APROVADA`. Em stack existente, recupere as configurações e os segredos originais e vá à seção **Carregar a configuração**. Inclua `POSTGRES_DB` e `POSTGRES_USER` se estiverem fora do padrão.
+
+### Instalação limpa com configuração persistente
+
+Escolha um nome de projeto novo e uma porta disponível. Na raiz do checkout aprovado, execute o script. Ele recusa projetos com contêiner ou volume existentes e gera o `.env.production` a partir do [modelo de configuração](../../.env.example), com a tag da revisão atual. Ele também cria três arquivos de segredo independentes no diretório privado do operador e mostra apenas os caminhos.
+
+```bash
+python3 infrastructure/mvp/prepare-production.py \
+  --stack naap-monitor-vps --port 8010 --generate-admin-password
+```
+
+O `--generate-admin-password` é opcional. Ele cria `first_admin_password` como arquivo temporário de modo `0600`. Se o seu cofre já tem um gerador, omita a opção e crie a senha diretamente no cofre. Guarde cada um dos três segredos de serviço como item separado no cofre. O `.env.production` guarda apenas parâmetros e o caminho dos segredos. O laboratório da estação de trabalho fica fora da stack de produção.
+
+### Carregar a configuração
+
+Use o caminho exibido pelo script ou o arquivo privado registrado para a stack existente. Para abrir **Gestão** pelo túnel SSH, use `NAAP_PUBLIC_ORIGIN=` e `NAAP_LOCAL_ADMIN_DEMO=0`. Para proxy HTTPS aprovado, a origem precisa corresponder ao domínio externo exato, sem caminho ou barra final.
+
+```bash
+NAAP_SETUP_DIR="$HOME/.local/share/naap-monitor/naap-monitor-vps"
+NAAP_CONFIG_FILE="$NAAP_SETUP_DIR/.env.production"
+NAAP_CONFIG_LOADED=0
+unset NAAP_STACK NAAP_APP_IMAGE NAAP_HTTP_PORT NAAP_SECRET_DIR
+unset NAAP_PUBLIC_ORIGIN NAAP_LOCAL_ADMIN_DEMO POSTGRES_DB POSTGRES_USER
+if [ -r "$NAAP_CONFIG_FILE" ]; then
+  set -a
+  if . "$NAAP_CONFIG_FILE" && [ -n "${NAAP_STACK:-}" ] && [ -n "${NAAP_APP_IMAGE:-}" ] &&
+     [ -n "${NAAP_HTTP_PORT:-}" ] && [ -d "${NAAP_SECRET_DIR:-}" ]; then
+    NAAP_CONFIG_LOADED=1
+  fi
+  set +a
+fi
 
 naap_compose() {
+  if [ "$NAAP_CONFIG_LOADED" != 1 ]; then
+    printf '%s\n' 'Confira o caminho e os parâmetros do arquivo de configuração.' >&2
+    return 1
+  fi
   docker compose -p "$NAAP_STACK" \
     -f infrastructure/compose.yaml \
     -f infrastructure/compose.mvp.yaml "$@"
 }
 ```
 
-Substitua `REVISAO_APROVADA`. Em stack existente, use as configurações registradas para o ambiente, incluindo `POSTGRES_DB` e `POSTGRES_USER` se estiverem fora do padrão. Para proxy HTTPS, ajuste `NAAP_PUBLIC_ORIGIN` para a origem externa exata, por exemplo `https://naap.example.com`, sem caminho ou barra final. Guarde os valores de configuração do ambiente em local restrito, de modo que o operador consiga recuperá-los em outra sessão SSH.
-
-**Somente instalação com volume novo.** Gere os três segredos ausentes. Para volume existente, recupere os arquivos correspondentes antes de iniciar e preserve seus valores. A conta do serviço lê os arquivos montados no contêiner. O diretório pai limita o acesso no host.
-
-```bash
-(
-  set -eu
-  umask 077
-  install -d -m 0700 "$NAAP_SECRET_DIR"
-  for name in postgres_password mvp_db_password auth_db_password; do
-    path="$NAAP_SECRET_DIR/$name"
-    if [ ! -e "$path" ]; then
-      openssl rand -hex 32 > "$path"
-      chmod 0444 "$path"
-    fi
-    test -s "$path"
-  done
-)
-```
+Os arquivos `postgres_password`, `mvp_db_password` e `auth_db_password` precisam ficar disponíveis para inicialização e conexão dos contêineres. O Compose os monta somente para leitura. No host, o diretório `secrets` tem modo `0700`, e os arquivos são legíveis pelos usuários dos serviços após a montagem. O PostgreSQL mantém verificadores SCRAM das senhas dos papéis. Para remover os arquivos persistentes do disco no futuro, substitua a montagem por uma integração que entregue os valores do cofre durante a execução.
 
 ## 4. Escolher um modo de implantação
 
@@ -132,7 +144,7 @@ naap_compose logs --tail=40 portfolio-migrations
 curl --fail --show-error --silent "http://127.0.0.1:$NAAP_HTTP_PORT/api/saude"
 ```
 
-A resposta esperada é `{"status":"ok"}`. Confira que a lista de migrações corresponde ao checkout implantado. O painel de Gestão exige a migração 0004. Para atualizar a instalação de homologação existente e criar sua conta administrativa, siga o [roteiro do primeiro administrador](../security/PRIMEIRO_ADMIN.md).
+A resposta esperada é `{"status":"ok"}`. Confira que a lista de migrações corresponde ao checkout implantado. A migração 0008 habilita o cadastro de administradores nominais e a visão de liderança. Em uma base nova, confirme a contagem de contas e faça o provisionamento pelo [roteiro do primeiro administrador](../security/PRIMEIRO_ADMIN.md#contagem-e-primeiro-usuário-em-uma-base-limpa).
 
 - **Túnel SSH.** Em outro terminal do seu computador, execute `ssh -N -L 127.0.0.1:8010:127.0.0.1:8010 OPERADOR@HOST_UBUNTU`. Ajuste o último número se a porta do servidor for diferente. Abra [NAAP Monitor](http://127.0.0.1:8010/) e entre com a conta provisionada. **Meu perfil** dá acesso à carteira, à consulta de licitações e às preferências de avisos. Mantenha o comando aberto durante o uso.
 - **Proxy HTTPS.** Valide o DNS e o certificado do domínio. Configure o proxy no host para o destino `http://127.0.0.1:8010`, preservando o cabeçalho `Host` externo. No Nginx, a diretiva `proxy_set_header Host $http_host;` atende a esse requisito. Se o proxy estiver em contêiner, o loopback dele é do próprio contêiner. Use uma ligação privada aprovada com o painel e valide antes de abrir o acesso. Confira HTTPS sem aviso de certificado e o cookie `__Host-naap_session` com `Secure`. [Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header) · [Atributos de cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie)

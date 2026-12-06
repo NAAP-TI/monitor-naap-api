@@ -195,4 +195,15 @@ SELECT EXISTS (
     INSERT INTO naap_portfolio.schema_migration (version) VALUES (7);
 \endif
 
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 8
+) AS auth_v8_applied \gset
+
+\if :auth_v8_applied
+    \echo Migration 0008 already applied.
+\else
+    \ir staff_roles.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (8);
+\endif
+
 COMMIT;

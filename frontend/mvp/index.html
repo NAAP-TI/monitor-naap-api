@@ -100,6 +100,12 @@
     <div class="detail-header"><h2 id="detail-title">Detalhes da contratação</h2><form method="dialog"><button type="submit">Fechar</button></form></div>
     <p id="detail-object"></p>
     <dl id="detail-fields"></dl>
+    <section class="panel admin-panel" aria-labelledby="detail-documents-title">
+      <h3 id="detail-documents-title">Documentos da contratação</h3>
+      <button type="button" id="detail-documents-load">Consultar documentos</button>
+      <p id="detail-documents-status" class="feedback" role="status"></p>
+      <ul id="detail-documents" class="entity-list" hidden></ul>
+    </section>
     <a class="primary" id="detail-source" target="_blank" rel="noopener noreferrer">Abrir registro do PNCP</a>
   </dialog>
 </body>

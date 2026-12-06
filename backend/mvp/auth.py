@@ -7,6 +7,7 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 
+import psycopg
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
@@ -63,6 +64,7 @@ class Session:
     digest: str
     general: bool = False
     temporary: bool = False
+    team_lead: bool = False
 
     @property
     def browser_id(self) -> str:
@@ -72,7 +74,7 @@ class Session:
 def ordinary_scope(db, digest):
     return db.execute(
         """
-        SELECT c.tenant_id, c.account_id, c.temporary_admin_until IS NOT NULL
+        SELECT c.tenant_id, c.account_id, c.temporary_admin_until IS NOT NULL, c.team_lead
         FROM naap_auth.session AS s JOIN naap_auth.credential AS c USING (username)
         WHERE s.token_digest = %s AND s.expires_at > CURRENT_TIMESTAMP AND c.enabled
           AND (c.temporary_admin_until IS NULL OR c.temporary_admin_until > clock_timestamp())
@@ -95,7 +97,7 @@ def active_session(request: Request) -> Session | None:
         with accounts.connect_api() as db:
             scope = ordinary_scope(db, digest)
         if scope:
-            return Session(digest, temporary=LOCAL_ADMIN_DEMO and scope[2])
+            return Session(digest, temporary=LOCAL_ADMIN_DEMO and scope[2], team_lead=scope[3])
     return None
 
 
@@ -156,6 +158,10 @@ def sign_in(credentials: Credentials, request: Request, response: Response):
             if not accounts.verify_password(credentials.password, ordinary[0] if ordinary else general_hash):
                 failed_attempts[username] = (first_failure, failures + 1)
                 raise HTTPException(401, "Usuário ou senha inválidos.")
+            if general_hash and not admin_db.execute(
+                "SELECT naap_auth.general_admin_login_ready(%s, %s)", (username, general_hash),
+            ).fetchone()[0]:
+                raise HTTPException(401, "Usuário ou senha inválidos.")
             failed_attempts.pop(username, None)
             previous = read_token(request)
             if previous:
@@ -215,7 +221,7 @@ def portfolios(request: Request):
         if not scope:
             raise HTTPException(401, "Sua sessão encerrou. Entre novamente.")
         require_browser_session(request, Session(digest))
-        tenant, account, temporary_admin = scope
+        tenant, account, temporary_admin, team_lead = scope
         db.execute("SET LOCAL ROLE naap_portfolio_runtime")
         db.execute("SELECT set_config('naap.tenant_id', %s, true)", (str(tenant),))
         profile = db.execute(
@@ -263,4 +269,19 @@ def portfolios(request: Request):
     result = {"account": profile[0], "group": profile[1], "municipalities": list(cities.values())}
     if LOCAL_ADMIN_DEMO and temporary_admin:
         result["temporary_admin"] = True
+    if team_lead:
+        result["team_lead"] = True
     return result
+
+
+@router.get("/api/perfil/equipe")
+def team(request: Request):
+    session = require_session(request)
+    require_browser_session(request, session, required=True)
+    if not session.team_lead:
+        raise HTTPException(403, "Esta visão pertence à liderança do grupo.")
+    try:
+        with accounts.connect_api() as db:
+            return db.execute("SELECT naap_auth.team_directory(%s)", (session.digest,)).fetchone()[0]
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, "Esta visão pertence à liderança do grupo.") from exc

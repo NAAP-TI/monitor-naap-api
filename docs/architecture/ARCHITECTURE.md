@@ -44,7 +44,7 @@ A compilação Node/Vite ocorre em etapa própria do Dockerfile. A imagem final 
 | `app.py` | Composition root FastAPI, páginas, headers, saúde, consulta PNCP e coordenação de requisições concorrentes |
 | `auth.py` | Sessões, cookies, autenticação, validação de origem e leitura de carteiras autorizadas |
 | `accounts.py` | Leitura de segredos, conexões com papéis PostgreSQL, hash de senha e token |
-| `general_admin.py` | Leitura e operações da Gestão do administrador geral em ambiente privado |
+| `general_admin.py` | Gestão privada de grupos, carteiras, liderança e administradores nominais |
 | `demo_admin.py` | Administração temporária de laboratório, condicionada à configuração local |
 | `notification_preferences.py` | Leitura e gravação dos três tipos de preferência por conta |
 | `portfolio_notes.py` | Leitura e gravação de anotações particulares na carteira atribuída da conta |
@@ -78,6 +78,7 @@ A compilação Node/Vite ocorre em etapa própria do Dockerfile. A imagem final 
 | `database/migrate.sql`, `migrations/0001_portfolio.sql` | Orquestração e definição inicial do modelo relacional de carteiras |
 | `database/fixtures.sql`, `verify.sql`, `verify.sh`, `verify.ps1` | Cenários sintéticos e verificação isolada do PostgreSQL |
 | `auth/migrate.sh`, `migrate.sql`, `general_admin.sql`, `notification_preferences.sql` | Migrações versionadas de autenticação, administração geral e preferências |
+| `auth/staff_roles.sql` | Liderança por grupo, diretório da equipe e cadastro e revogação auditados de administradores gerais |
 | `auth/render-portainer.py`, `verify-homolog-login.ps1` | Definição para a stack Portainer e verificação de contas autorizadas no host de homologação |
 | `auth/verify.ps1`, `compose.verify.yaml`, `verify_http.py` | Stack descartável e casos positivos e negativos das operações HTTP |
 | `homolog/package.sh`, `reconcile.py`, `test_reconcile.py` | Produção do artefato, validação e reconciliação da revisão e testes correspondentes |

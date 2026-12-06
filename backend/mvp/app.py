@@ -32,7 +32,9 @@ if auth.LOCAL_ADMIN_DEMO:
     app.include_router(demo_admin.router)
 app.mount("/static", Assets(directory=FRONTEND), name="static")
 fetch_lock = Lock()
+documents_lock = Lock()
 last_attempt = float("-inf")
+last_documents_attempt = float("-inf")
 
 
 @app.middleware("http")
@@ -86,6 +88,16 @@ def dashboard(request: Request):
     return FileResponse(FRONTEND / "index.html")
 
 
+@app.get("/perfil/equipe", include_in_schema=False)
+def team_page(request: Request):
+    session = auth.active_session(request)
+    if not session:
+        return RedirectResponse("/", status_code=303)
+    if not session.team_lead:
+        raise HTTPException(403, "Esta visão pertence à liderança do grupo.")
+    return FileResponse(FRONTEND / "team.html")
+
+
 @app.get("/administracao", include_in_schema=False)
 def administration(request: Request):
     if not auth.LOCAL_ADMIN_DEMO:
@@ -118,7 +130,8 @@ def health():
         connection.execute("SELECT 1 FROM naap_auth.session LIMIT 1")
         available = connection.execute(
             "SELECT to_regprocedure('naap_auth.notification_preferences(text,jsonb)') IS NOT NULL "
-            "AND to_regprocedure('naap_auth.portfolio_note(text,text,text,text,integer)') IS NOT NULL"
+            "AND to_regprocedure('naap_auth.portfolio_note(text,text,text,text,integer)') IS NOT NULL "
+            "AND to_regprocedure('naap_auth.team_directory(text)') IS NOT NULL"
         ).fetchone()[0]
         if not available:
             raise HTTPException(503, "A migração do perfil ainda está pendente.")
@@ -131,6 +144,24 @@ def health():
 @app.get("/api/licitacoes", dependencies=[Depends(auth.require_session)])
 def read_cache(search: Annotated[pncp.Search, Query()]):
     return {"result": storage.load(search)}
+
+
+@app.get("/api/licitacoes/documentos")
+async def list_documents(control: Annotated[str, Query(pattern=pncp.DOCUMENT_CONTROL_PATTERN)],
+                         request: Request, session: Annotated[auth.Session, Depends(auth.require_session)]):
+    global last_documents_attempt
+    auth.require_browser_session(request, session, required=True)
+    if not documents_lock.acquire(blocking=False):
+        raise HTTPException(409, "Já existe uma consulta de documentos em andamento.")
+    try:
+        if monotonic() - last_documents_attempt < 1:
+            raise HTTPException(429, "Aguarde um momento antes de consultar os documentos novamente.")
+        last_documents_attempt = monotonic()
+        return {"documents": await pncp.fetch_documents(control)}
+    except pncp.PncpError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    finally:
+        documents_lock.release()
 
 
 @app.post("/api/licitacoes/atualizar", dependencies=[Depends(auth.require_session)])

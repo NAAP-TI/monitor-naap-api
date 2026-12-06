@@ -2,6 +2,43 @@
 
 O primeiro administrador geral é uma conta nominal, sem prazo de 24 horas, sem CNPJ e sem carteira. Na homologação privada, o operador cria essa conta uma vez pelo terminal. O titular entra no painel **Gestão** para administrar os grupos e acessos operacionais pelo navegador.
 
+## Contagem e primeiro usuário em uma base limpa
+
+No Ubuntu, com a nova stack saudável e a função `naap_compose` preparada pelo [guia de deploy](../operacao/DEPLOY.md), confira apenas a contagem. No Portainer, use a definição de Compose e o nome do mesmo projeto, a partir do terminal que opera o Docker Engine.
+
+```bash
+naap_compose exec -T postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+BEGIN READ ONLY;
+SELECT count(*) AS contas,
+       count(*) FILTER (WHERE enabled) AS contas_ativas,
+       count(*) FILTER (WHERE (to_jsonb(c)->>'general_admin')::boolean) AS admins_gerais
+FROM naap_auth.credential AS c;
+ROLLBACK;
+SQL
+```
+
+Uma instalação nova retorna zero nas três colunas. Uma relação inexistente indica que falta aplicar a migração de autenticação. Se o ambiente esperado como vazio já tiver contas, confira o projeto, o volume e a revisão antes de prosseguir. Para criar o primeiro acesso, escolha um usuário nominal. Use o método correspondente à origem da senha.
+
+**Senha gerada no cofre.** Digite a senha exclusiva nos dois prompts protegidos.
+
+```bash
+naap_compose run --rm --no-deps accounts-admin bootstrap-admin responsavel.admin 'Nome do responsável'
+```
+
+**Senha gerada pelo script.** Salve `first_admin_password` no cofre antes de executar o comando. O redirecionamento envia o conteúdo diretamente ao provisionador, sem colocar a senha na linha de comando. O arquivo é removido somente se o provisionamento terminar com sucesso.
+
+```bash
+naap_compose run --rm --no-deps -T accounts-admin \
+  bootstrap-admin responsavel.admin 'Nome do responsável' --password-stdin \
+  < "$NAAP_SETUP_DIR/first_admin_password" && rm -- "$NAAP_SETUP_DIR/first_admin_password"
+```
+
+O banco guarda apenas o hash `scrypt` com salt da senha do usuário. A exclusão acima remove a cópia temporária do arquivo. A conta continua autenticando com a senha do cofre.
+
+Entre pelo túnel SSH e confirme a visão geral da **Gestão**. Em **Grupos e usuários**, crie os grupos e escolha **Contador** ou **Contador-líder** para cada conta. Em **Pessoas e acessos**, atribua a carteira de cada pessoa. A liderança vê em **Minha equipe** as contas ativas e as carteiras atribuídas do próprio grupo. Anotações particulares continuam acessíveis à conta autora dentro da própria carteira. Para um usuário existente, use **Tornar líder** ou **Remover liderança** na lista do grupo.
+
+Em **Administradores**, cadastre uma conta nominal adicional com senha própria. Valide o acesso da nova conta em outra sessão do navegador. Um administrador ativo pode revogar outra conta administrativa. A revogação desativa a conta, encerra o acesso e é auditada. A aplicação bloqueia a revogação da própria conta. O bootstrap permanece de uso único. A recuperação se todos os titulares perderem o acesso ainda exige procedimento próprio.
+
 ## 1. Tela de preparação: autorizar operadores e separar ambientes
 
 1. Confirme quem pode administrar o Ubuntu e qual pessoa receberá cada conta nominal. Registre operador, autorização, tenant, escopo da carteira e data de revisão em canal restrito.
