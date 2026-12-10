@@ -12,7 +12,7 @@ $archive = Join-Path ([IO.Path]::GetTempPath()) "naap-gestao-$([guid]::NewGuid()
 try {
     Set-Location -LiteralPath $root
     # Inclui arquivos ainda não commitados, respeitando o .gitignore (node_modules, dist, secrets).
-    $files = @(git ls-files --cached --others --exclude-standard -- .dockerignore backend/mvp `
+    $files = @(git ls-files --cached --others --exclude-standard -- backend/mvp `
         frontend/package.json frontend/package-lock.json frontend/index.html frontend/vite.config.js `
         frontend/public frontend/src infrastructure/database/migrate.sql infrastructure/database/migrations `
         infrastructure/mvp/init.sh infrastructure/auth/migrate.sh infrastructure/auth/migrate.sql `

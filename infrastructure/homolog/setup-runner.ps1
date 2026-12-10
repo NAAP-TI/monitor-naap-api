@@ -14,7 +14,7 @@ $projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $archiveName = "naap-runner-setup-$([guid]::NewGuid().ToString('N')).tar.gz"
 $archive = Join-Path ([IO.Path]::GetTempPath()) $archiveName
 $files = @(
-    '.dockerignore'
+    'backend/mvp/Dockerfile.dockerignore'
     'backend/mvp/Dockerfile'
     'infrastructure/compose.yaml'
     'infrastructure/compose.mvp.yaml'

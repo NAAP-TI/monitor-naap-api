@@ -50,9 +50,9 @@ pwsh -File .\infrastructure\homolog\update-admin.ps1 -Server tinaap@192.168.15.5
 
 O script empacota os arquivos da aplicação, inclusive os ainda não commitados. No servidor, ele faz backup lógico do banco, aplica as migrações e troca o contêiner. Se a saúde falhar, volta para a imagem anterior.
 
-**Automática (CI/CD).** O workflow `.github/workflows/homolog.yml` testa cada push na `main`, compila o frontend, empacota com `package.sh` e, se `NAAP_DIRECT_DEPLOY=true`, roda `reconcile.py` no runner self-hosted do servidor. O reconciliador só aceita arquivos da lista em `reconcile.py` e recusa o pacote se o `Dockerfile`, o `.dockerignore` ou os arquivos de Compose forem diferentes dos que estão instalados no servidor.
+**Automática (CI/CD).** O workflow `.github/workflows/homolog.yml` testa cada push na `main`, compila o frontend, empacota com `package.sh` e, se `NAAP_DIRECT_DEPLOY=true`, roda `reconcile.py` no runner self-hosted do servidor. O reconciliador só aceita arquivos da lista em `reconcile.py` e recusa o pacote se o `Dockerfile`, o `Dockerfile.dockerignore` ou os arquivos de Compose forem diferentes dos que estão instalados no servidor.
 
-> Esta versão mudou o `Dockerfile` e o `.dockerignore` para compilar a nova SPA. Antes do próximo deploy automático, reinstale a configuração confiável com `pwsh -File .\infrastructure\homolog\setup-runner.ps1`. Se usar o modo periódico, reenvie o instalador do CD.
+> Esta versão mudou o `Dockerfile` e moveu o `.dockerignore` para `backend/mvp/Dockerfile.dockerignore` para compilar a nova SPA. Antes do próximo deploy automático, reinstale a configuração confiável com `pwsh -File .\infrastructure\homolog\setup-runner.ps1`. Se usar o modo periódico, reenvie o instalador do CD.
 
 **Primeiro administrador** em banco novo, uma única vez, no servidor:
 

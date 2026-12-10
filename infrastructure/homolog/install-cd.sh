@@ -40,7 +40,7 @@ fi
 install -m 0700 -- "$source_dir/reconcile.py" "$state/reconcile.py"
 install -m 0700 -- "$source_dir/update-admin.sh" "$state/update-admin.sh"
 install -m 0600 -- "$source_dir/../compose.yaml" "$source_dir/../compose.mvp.yaml" "$state/"
-install -m 0600 -- "$source_dir/../../backend/mvp/Dockerfile" "$source_dir/../../.dockerignore" "$state/"
+install -m 0600 -- "$source_dir/../../backend/mvp/Dockerfile" "$source_dir/../../backend/mvp/Dockerfile.dockerignore" "$state/"
 install -m 0600 -- "$source_dir/../auth/migrate.sh" "$source_dir/../mvp/init.sh" "$state/"
 if [[ "$mode" == --runner ]]; then
   printf 'Atualizador pronto para o runner da homologação.\n'

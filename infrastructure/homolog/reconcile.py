@@ -25,12 +25,12 @@ HOST_CONFIG = {
     "infrastructure/compose.yaml": "compose.yaml",
     "infrastructure/compose.mvp.yaml": "compose.mvp.yaml",
     "backend/mvp/Dockerfile": "Dockerfile",
-    ".dockerignore": ".dockerignore",
+    "backend/mvp/Dockerfile.dockerignore": "Dockerfile.dockerignore",
     "infrastructure/auth/migrate.sh": "migrate.sh",
     "infrastructure/mvp/init.sh": "init.sh",
 }
 SOURCE_PATH = re.compile(
-    r"(?:\.dockerignore|backend/mvp/(?:[a-z0-9_]+\.py|Dockerfile|requirements\.txt)|"
+    r"(?:backend/mvp/(?:[a-z0-9_]+\.py|Dockerfile(?:\.dockerignore)?|requirements\.txt)|"
     r"frontend/(?:package(?:-lock)?\.json|index\.html|vite\.config\.js|public/[a-z0-9_-]+\.(?:svg|png|ico)|"
     r"src/(?:[a-z0-9_]+/){0,2}[A-Za-z0-9_-]+\.(?:jsx?|css))|"
     r"infrastructure/(?:compose(?:\.mvp)?\.yaml|mvp/init\.sh|"
