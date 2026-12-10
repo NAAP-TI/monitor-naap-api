@@ -1,0 +1,38 @@
+# Install only after replacing the hostname, certificate paths, and approved VPN/LAN ranges.
+# Include this file from the nginx http context.
+map $request_method $naap_monitor_login_key {
+    default "";
+    POST    $binary_remote_addr;
+}
+limit_req_zone $naap_monitor_login_key zone=naap_monitor_login:10m rate=10r/m;
+
+server {
+    listen 80;
+    server_name monitor-piloto.example.invalid;
+    return 308 https://monitor-piloto.example.invalid$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name monitor-piloto.example.invalid;
+    ssl_certificate /etc/nginx/tls/monitor-piloto/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/monitor-piloto/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # Add allow directives for the approved network before deny all.
+    deny all;
+    client_max_body_size 64k;
+    proxy_read_timeout 75s;
+    proxy_set_header Host $host;
+    add_header Strict-Transport-Security "max-age=86400" always;
+
+    location = /api/sessao {
+        limit_req zone=naap_monitor_login burst=8 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8010;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8010;
+    }
+}

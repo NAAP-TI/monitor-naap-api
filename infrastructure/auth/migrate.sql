@@ -206,4 +206,26 @@ SELECT EXISTS (
     INSERT INTO naap_portfolio.schema_migration (version) VALUES (8);
 \endif
 
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 9
+) AS auth_v9_applied \gset
+
+\if :auth_v9_applied
+    \echo Migration 0009 already applied.
+\else
+    \ir credential_lifecycle.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (9);
+\endif
+
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 10
+) AS auth_v10_applied \gset
+
+\if :auth_v10_applied
+    \echo Migration 0010 already applied.
+\else
+    \ir workspace.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (10);
+\endif
+
 COMMIT;

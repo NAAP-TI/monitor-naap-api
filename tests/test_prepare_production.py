@@ -13,6 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PREPARE = ROOT / "infrastructure/mvp/prepare-production.py"
 
 
+class PilotOrigin(unittest.TestCase):
+    def test_validates_and_normalizes_https_origin(self):
+        origin = runpy.run_path(str(PREPARE))["pilot_origin"]
+        self.assertEqual(origin("https://Monitor.Example.Invalid:443"), "https://monitor.example.invalid")
+        for value in ("http://monitor.example.invalid", "https://monitor.example.invalid/", "https://bad..invalid",
+                      "https://monitor.example.invalid:65536", "https://monitor.example.invalid:0",
+                      "https://user@monitor.example.invalid", "https://monitor.example.invalid;cmd"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                origin(value)
+
+
 @unittest.skipUnless(os.name == "posix", "Verifica permissões dos arquivos no Linux")
 class PrepareProduction(unittest.TestCase):
     def setUp(self):
@@ -75,6 +86,10 @@ class PrepareProduction(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Docker Engine local"):
                 self.prepare(self.stack, 8123, True)
         self.assertFalse(self.setup.exists())
+
+    def test_writes_the_https_origin_into_the_pilot_configuration(self):
+        self.prepare(self.stack, 8123, False, "https://Monitor.Example.Invalid:443")
+        self.assertIn("NAAP_PUBLIC_ORIGIN=https://monitor.example.invalid\n", self.env_file.read_text())
 
     def test_refuses_symbolic_link_in_secret_directory(self):
         self.prepare(self.stack, 8123, False)

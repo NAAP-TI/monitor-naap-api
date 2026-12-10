@@ -1,0 +1,215 @@
+import { useEffect, useState } from "react";
+import {
+  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, FileSearch, Home, Inbox, LayoutGrid,
+  LogOut, Megaphone, Menu, MoreHorizontal, ShieldCheck, Users, Wrench,
+} from "lucide-react";
+import { api, signOut } from "../api.js";
+import { useProfile } from "../App.jsx";
+import { Link, useRouter } from "../router.jsx";
+import { IconButton, RoleBadge, displayName, initials } from "./ui.jsx";
+
+const NAV = {
+  admin: [
+    ["Gestão", [
+      ["/", "Visão geral", LayoutGrid],
+      ["/gestao/pessoas", "Pessoas e acessos", Users],
+      ["/gestao/estrutura", "Grupos e clientes", Building2],
+      ["/gestao/administradores", "Administradores", ShieldCheck],
+    ]],
+    ["Operação", [
+      ["/avisos", "Avisos", Megaphone, "notices"],
+      ["/licitacoes", "Licitações", FileSearch],
+      ["/ferramentas", "Ferramentas", Wrench],
+    ]],
+  ],
+  lider: [
+    ["Liderança", [
+      ["/", "Painel", Home],
+      ["/equipe", "Minha equipe", Users],
+      ["/relatorios", "Relatórios", BarChart3],
+    ]],
+    ["Trabalho", [
+      ["/carteira", "Minha carteira", Briefcase],
+      ["/licitacoes", "Licitações", FileSearch],
+      ["/avisos", "Avisos", Megaphone, "notices"],
+      ["/solicitacoes", "Solicitações", Inbox, "requests"],
+      ["/ferramentas", "Ferramentas", Wrench],
+    ]],
+  ],
+  contador: [
+    ["Trabalho", [
+      ["/", "Meu dia", Home],
+      ["/carteira", "Minha carteira", Briefcase],
+      ["/licitacoes", "Licitações", FileSearch],
+      ["/avisos", "Avisos", Megaphone, "notices"],
+      ["/solicitacoes", "Solicitações", Inbox, "requests"],
+      ["/ferramentas", "Ferramentas", Wrench],
+    ]],
+  ],
+};
+
+const TABS = {
+  admin: [["/", "Início", LayoutGrid], ["/gestao/pessoas", "Pessoas", Users], ["/avisos", "Avisos", Megaphone, "notices"]],
+  lider: [["/", "Painel", Home], ["/equipe", "Equipe", Users], ["/avisos", "Avisos", Megaphone, "notices"]],
+  contador: [["/", "Meu dia", Home], ["/carteira", "Carteira", Briefcase], ["/avisos", "Avisos", Megaphone, "notices"]],
+};
+
+export const SEEN_KEY = "naap-avisos-vistos";
+
+function useCounts(role, path) {
+  const [counts, setCounts] = useState({ notices: 0, requests: 0 });
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const seen = Number(localStorage.getItem(SEEN_KEY) || 0);
+        const notices = await api("/api/avisos");
+        const unseen = notices.filter((item) => !item.mine && new Date(item.created_at).getTime() > seen).length;
+        let requests = 0;
+        if (role !== "admin") {
+          const data = await api("/api/solicitacoes");
+          requests = data.received.filter((item) => item.status === "pending").length;
+        }
+        if (active) setCounts({ notices: path === "/avisos" ? 0 : unseen, requests });
+      } catch { /* contadores são opcionais */ }
+    };
+    load();
+    const timer = setInterval(load, 60000);
+    return () => { active = false; clearInterval(timer); };
+  }, [role, path]);
+  return counts;
+}
+
+export default function Shell({ title, children }) {
+  const profile = useProfile();
+  const { path } = useRouter();
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("naap-nav") === "collapsed");
+  const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const counts = useCounts(profile.role, path);
+  const isCurrent = (href) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
+
+  useEffect(() => { setOpen(false); }, [path]);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => event.key === "Escape" && setOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+  useEffect(() => { document.title = `${title} · NAAP Monitor`; }, [title]);
+
+  const toggleCollapsed = () => {
+    setCollapsed((value) => {
+      localStorage.setItem("naap-nav", value ? "expanded" : "collapsed");
+      return !value;
+    });
+  };
+
+  const leave = async () => {
+    await signOut().catch(() => {});
+    location.replace("/");
+  };
+
+  const count = (key) => (key ? counts[key] : 0);
+
+  return (
+    <div className={`app${collapsed ? " collapsed" : ""}`}>
+      <a className="skip" href="#conteudo">Ir para o conteúdo</a>
+      <aside className={`sidebar${open ? " open" : ""}`} aria-label="Navegação principal">
+        <Link to="/" className="brand" aria-label="NAAP Monitor, início">
+          <span className="emblem" aria-hidden="true"><i /><i /><i /></span>
+          <span className="brand-name">NAAP <b>Monitor</b></span>
+        </Link>
+        <nav>
+          {NAV[profile.role].map(([group, links]) => (
+            <div className="nav-group" key={group}>
+              <span className="overline">{group}</span>
+              {links.map(([href, label, Icon, badge]) => (
+                <a
+                  key={href}
+                  href={href}
+                  className="nav-link"
+                  title={collapsed ? label : undefined}
+                  aria-current={isCurrent(href) ? "page" : undefined}
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey) return;
+                    event.preventDefault();
+                    history.pushState(null, "", href);
+                    dispatchEvent(new PopStateEvent("popstate"));
+                    scrollTo({ top: 0 });
+                  }}
+                >
+                  <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>{label}</span>
+                  {count(badge) > 0 && <b className="nav-count" aria-label={`${count(badge)} novos`}>{count(badge)}</b>}
+                </a>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <Link to="/perfil" className="nav-link user-chip" title={collapsed ? "Meu perfil" : undefined}>
+            <span className="avatar sm" aria-hidden="true">{initials(profile.account)}</span>
+            <div>
+              <strong>{displayName(profile.account)}</strong>
+              <RoleBadge role={profile.role} />
+            </div>
+          </Link>
+          <button type="button" className="nav-link" onClick={leave} style={{ border: 0, background: "none", cursor: "pointer", width: "100%" }} title={collapsed ? "Sair" : undefined}>
+            <LogOut size={20} strokeWidth={1.75} aria-hidden="true" />
+            <span>Sair</span>
+          </button>
+        </div>
+      </aside>
+      {open && <div className="scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
+
+      <div className="main">
+        <header className={`topbar${scrolled ? " scrolled" : ""}`}>
+          <IconButton className="menu-btn" label="Abrir menu" icon={Menu} onClick={() => setOpen(true)} aria-expanded={open} />
+          <IconButton className="collapse-btn" label={collapsed ? "Expandir menu" : "Recolher menu"} icon={collapsed ? ChevronsRight : ChevronsLeft} onClick={toggleCollapsed} />
+          <div className="crumbs">
+            <span className="hide-sm">{profile.group}</span>
+            <span aria-hidden="true" className="hide-sm">/</span>
+            <strong>{title}</strong>
+          </div>
+          <div className="topbar-actions">
+            <Link to="/avisos" className="icon-btn" aria-label={counts.notices ? `Avisos, ${counts.notices} novos` : "Avisos"} title="Avisos">
+              <Bell size={20} strokeWidth={1.75} aria-hidden="true" />
+              {counts.notices > 0 && <span className="dot" />}
+            </Link>
+            <Link to="/perfil" className="icon-btn" aria-label="Meu perfil" title="Meu perfil">
+              <span className="avatar sm plum" aria-hidden="true">{initials(profile.account)}</span>
+            </Link>
+          </div>
+        </header>
+
+        <main id="conteudo" className="content" tabIndex={-1}>{children}</main>
+
+        <footer className="app-footer">
+          <span>Uso interno · Grupo NAAP</span>
+          <span>Dados de licitações: <a href="https://pncp.gov.br/app/editais" target="_blank" rel="noopener noreferrer">Portal Nacional de Contratações Públicas</a></span>
+          <span>NAAP Monitor 2.0</span>
+        </footer>
+      </div>
+
+      <nav className="tabbar" aria-label="Atalhos">
+        {TABS[profile.role].map(([href, label, Icon, badge]) => (
+          <Link key={href} to={href} aria-current={isCurrent(href) ? "page" : undefined}>
+            <Icon size={22} strokeWidth={1.75} aria-hidden="true" />
+            {label}
+            {count(badge) > 0 && <b className="nav-count">{count(badge)}</b>}
+          </Link>
+        ))}
+        <a href="#menu" onClick={(event) => { event.preventDefault(); setOpen(true); }} aria-expanded={open}>
+          <MoreHorizontal size={22} strokeWidth={1.75} aria-hidden="true" />
+          Menu
+        </a>
+      </nav>
+    </div>
+  );
+}

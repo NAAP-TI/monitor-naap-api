@@ -87,7 +87,7 @@ health() {
   [[ "$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
        'http://127.0.0.1:8011/api/gestao')" == 401 ]] &&
   [[ "$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
-       'http://127.0.0.1:8011/perfil/licitacoes')" == 303 ]]
+       'http://127.0.0.1:8011/carteira')" == 200 ]]
 }
 if ! "$runner" run --rm --no-deps -T portfolio-migrations; then
   echo 'A migração não concluiu. A aplicação anterior continua instalada.' >&2

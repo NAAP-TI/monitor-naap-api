@@ -11,17 +11,13 @@ $previous = Get-Location
 $archive = Join-Path ([IO.Path]::GetTempPath()) "naap-gestao-$([guid]::NewGuid().ToString('N')).tar.gz"
 try {
     Set-Location -LiteralPath $root
-    $files = @(git ls-files -- .dockerignore backend/mvp frontend/mvp infrastructure/database/migrate.sql `
-        infrastructure/database/migrations/0001_portfolio.sql infrastructure/mvp/init.sh `
-        infrastructure/auth/migrate.sh infrastructure/auth/migrate.sql infrastructure/compose.yaml infrastructure/compose.mvp.yaml)
+    # Inclui arquivos ainda não commitados, respeitando o .gitignore (node_modules, dist, secrets).
+    $files = @(git ls-files --cached --others --exclude-standard -- .dockerignore backend/mvp `
+        frontend/package.json frontend/package-lock.json frontend/index.html frontend/vite.config.js `
+        frontend/public frontend/src infrastructure/database/migrate.sql infrastructure/database/migrations `
+        infrastructure/mvp/init.sh infrastructure/auth/migrate.sh infrastructure/auth/migrate.sql `
+        'infrastructure/auth/*.sql' infrastructure/compose.yaml infrastructure/compose.mvp.yaml | Sort-Object -Unique)
     if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { throw 'Falha ao listar arquivos da aplicação.' }
-    $files = @($files + @('backend/mvp/general_admin.py', 'backend/mvp/notification_preferences.py', `
-        'backend/mvp/portfolio_notes.py', 'backend/mvp/collector.py', `
-        'frontend/mvp/management.html', 'frontend/mvp/management.js', 'frontend/mvp/login.html', `
-        'frontend/mvp/login.js', 'frontend/mvp/session.js', 'frontend/mvp/team.html', 'frontend/mvp/team.js', `
-        'infrastructure/auth/general_admin.sql', `
-        'infrastructure/auth/notification_preferences.sql', 'infrastructure/auth/portfolio_notes.sql', `
-        'infrastructure/auth/monitoring.sql', 'infrastructure/auth/staff_roles.sql') | Sort-Object -Unique)
     foreach ($file in $files) {
         $item = Get-Item -LiteralPath $file
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {

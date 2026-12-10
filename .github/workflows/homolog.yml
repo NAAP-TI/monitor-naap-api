@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: homolog-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
@@ -27,8 +27,22 @@ jobs:
           bash -n infrastructure/homolog/package.sh
           bash -n infrastructure/homolog/install-cd.sh
           bash -n infrastructure/homolog/update-admin.sh
-          for file in frontend/mvp/*.js; do node --check "$file"; done
           python3 -m unittest discover -s infrastructure/homolog -p 'test_*.py'
+      - name: Compilar o frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Conferir o pacote de preparação do runner
+        shell: pwsh
+        run: ./infrastructure/homolog/setup-runner.ps1 -VerifyOnly
+      - name: Validar preparação e configuração do piloto em produção
+        env:
+          NAAP_PUBLIC_ORIGIN: https://monitor.example.invalid
+        run: |
+          python3 -m unittest discover -s tests -p 'test_prepare_production.py'
+          docker compose -p naap-ci-prod-check -f infrastructure/compose.yaml \
+            -f infrastructure/compose.mvp.yaml -f infrastructure/compose.production.yaml config --quiet
       - name: Exercitar autenticação, perfil e permissões com PostgreSQL
         shell: pwsh
         run: ./infrastructure/auth/verify.ps1
@@ -43,3 +57,20 @@ jobs:
           path: ${{ runner.temp }}/naap-homolog/*
           if-no-files-found: error
           retention-days: 14
+
+  deploy:
+    name: Implantar no Ubuntu de homologação
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.NAAP_DIRECT_DEPLOY == 'true'
+    runs-on: [self-hosted, linux, naap-monitor-homolog]
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Atualizar a stack com o pacote testado e conferir saúde
+        env:
+          NAAP_ACTIONS_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 "$HOME/naap-monitor-homolog/cd/reconcile.py" --github-actions
+      - name: Conferir a saúde HTTP na homologação
+        run: curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8011/api/saude

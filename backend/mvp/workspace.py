@@ -1,0 +1,201 @@
+"""Avisos, solicitações entre contadores, carteira gerida pelo contador, relatórios e ferramentas."""
+
+from datetime import date
+from typing import Annotated, Literal
+from uuid import UUID
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from . import accounts, auth
+
+router = APIRouter(prefix="/api")
+Session = Annotated[auth.Session, Depends(auth.require_session)]
+Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=140)]
+Optional140 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=140)]
+Long = Annotated[str, StringConstraints(max_length=2000)]
+IBGE = Annotated[str, StringConstraints(pattern=r"^[0-9]{7}$")]
+CNPJ = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9]{12}[0-9]{2}$")]
+TOOLS = ("consulta-pncp", "prazos-licitacao", "limites-dispensa", "indices-constitucionais",
+         "validador-cnpj", "reajuste-contratual")
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class NoticeIn(Strict):
+    kind: Literal["licitacao", "prazo", "servico", "geral"]
+    severity: Literal["info", "atencao", "critico"] = "info"
+    title: Short
+    body: Long = ""
+    client: Optional140 = ""
+    link: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500,
+                                           pattern=r"^(https://\S{3,500})?$")] = ""
+    due_on: date | None = None
+    group_id: UUID | None = None
+
+
+class RequestIn(Strict):
+    target: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=64)]
+    subject: Short
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    client: Optional140 = ""
+
+
+class AnswerIn(Strict):
+    decision: Literal["answered", "declined"]
+    reply: Long = ""
+
+
+class ClientIn(Strict):
+    ibge: IBGE
+    city: Optional140 = ""
+    cnpj: CNPJ | None = None
+    entity: Optional140 = ""
+
+
+class ClientRef(Strict):
+    ibge: IBGE
+    cnpj: CNPJ | None = None
+
+
+class ToolIn(Strict):
+    enabled: bool
+
+
+def call(connection, sql: str, *params):
+    try:
+        with connection() as db:
+            return db.execute(sql, params).fetchone()[0]
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, "Seu perfil não permite esta operação.") from exc
+    except psycopg.errors.NoDataFound as exc:
+        raise HTTPException(404, "O registro não está disponível para a sua conta.") from exc
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(409, "Este registro já existe.") from exc
+    except (psycopg.errors.CheckViolation, psycopg.errors.InvalidParameterValue,
+            psycopg.errors.NotNullViolation) as exc:
+        raise HTTPException(422, "Revise os campos informados.") from exc
+
+
+def member(session: auth.Session):
+    if session.general or session.temporary:
+        raise HTTPException(403, "Esta área pertence às contas de contador e liderança.")
+
+
+def general(session: auth.Session):
+    if not session.general:
+        raise HTTPException(403, "Esta área pertence à administração geral.")
+
+
+def writing(request: Request, session: auth.Session):
+    auth.require_origin(request, required=True)
+    auth.require_browser_session(request, session, required=True)
+
+
+@router.get("/avisos")
+def notices(session: Session):
+    if session.general:
+        return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_notices(%s)", session.digest)
+    member(session)
+    return call(accounts.connect_api, "SELECT naap_auth.member_notices(%s)", session.digest)
+
+
+@router.post("/avisos", status_code=201)
+def create_notice(payload: NoticeIn, session: Session, request: Request):
+    writing(request, session)
+    data = Jsonb(payload.model_dump(mode="json", exclude={"group_id"}))
+    if session.general:
+        return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_notice_create(%s, %s, %s)",
+                    session.digest, payload.group_id, data)
+    member(session)
+    return call(accounts.connect_api, "SELECT naap_auth.member_notice_create(%s, %s)", session.digest, data)
+
+
+@router.delete("/avisos/{notice}", status_code=204)
+def archive_notice(notice: UUID, session: Session, request: Request):
+    writing(request, session)
+    if session.general:
+        call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_notice_archive(%s, %s)::text",
+             session.digest, notice)
+    else:
+        member(session)
+        call(accounts.connect_api, "SELECT naap_auth.member_notice_archive(%s, %s)::text", session.digest, notice)
+    return Response(status_code=204)
+
+
+@router.get("/pessoas")
+def people(session: Session):
+    member(session)
+    return call(accounts.connect_api, "SELECT naap_auth.member_people(%s)", session.digest)
+
+
+@router.get("/solicitacoes")
+def requests(session: Session):
+    member(session)
+    return call(accounts.connect_api, "SELECT naap_auth.member_requests(%s)", session.digest)
+
+
+@router.post("/solicitacoes", status_code=201)
+def create_request(payload: RequestIn, session: Session, request: Request):
+    writing(request, session)
+    member(session)
+    return call(accounts.connect_api, "SELECT naap_auth.member_request_create(%s, %s)",
+                session.digest, Jsonb(payload.model_dump()))
+
+
+@router.post("/solicitacoes/{target}/resposta")
+def answer_request(target: UUID, payload: AnswerIn, session: Session, request: Request):
+    writing(request, session)
+    member(session)
+    return call(accounts.connect_api, "SELECT naap_auth.member_request_answer(%s, %s, %s, %s)",
+                session.digest, target, payload.decision, payload.reply)
+
+
+@router.post("/minhas-carteiras/clientes", status_code=204)
+def add_client(payload: ClientIn, session: Session, request: Request):
+    writing(request, session)
+    member(session)
+    call(accounts.connect_api, "SELECT naap_auth.member_add_client(%s, %s)::text",
+         session.digest, Jsonb(payload.model_dump()))
+    return Response(status_code=204)
+
+
+@router.post("/minhas-carteiras/clientes/remover", status_code=204)
+def release_client(payload: ClientRef, session: Session, request: Request):
+    writing(request, session)
+    member(session)
+    call(accounts.connect_api, "SELECT naap_auth.member_release_client(%s, %s, %s)::text",
+         session.digest, payload.ibge, payload.cnpj)
+    return Response(status_code=204)
+
+
+@router.get("/perfil/equipe/relatorio")
+def team_report(session: Session):
+    member(session)
+    return call(accounts.connect_api, "SELECT naap_auth.team_report(%s)", session.digest)
+
+
+@router.get("/ferramentas")
+def tools(session: Session):
+    if session.general:
+        return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_tools(%s)", session.digest)
+    return call(accounts.connect_api, "SELECT naap_auth.member_tools(%s)", session.digest)
+
+
+@router.put("/ferramentas/{tool}", status_code=204)
+def set_tool(tool: Literal[TOOLS], payload: ToolIn, session: Session, request: Request):
+    writing(request, session)
+    general(session)
+    call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_tool_set(%s, %s, %s)::text",
+         session.digest, tool, payload.enabled)
+    return Response(status_code=204)
+
+
+@router.get("/gestao/visao-geral")
+def overview(session: Session):
+    general(session)
+    return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_overview(%s)", session.digest)

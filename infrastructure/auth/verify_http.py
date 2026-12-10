@@ -21,11 +21,41 @@ def as_operator(db, command, password=None, **arguments):
     return manage(db, Namespace(command=command, **arguments), password)
 
 
+def spa(client, path):
+    page = expect(client.get(path), 200)
+    assert '<div id="root">' in page.text and "text/html" in page.headers["content-type"]
+    return page
+
+
 def expect(response, status):
     if response.status_code != status:
         raise AssertionError(f"{response.request.method} {response.request.url.path}: "
                              f"expected HTTP {status}, got {response.status_code}")
     return response
+
+
+def verify_password_reset(settings, tenant, old_hash, old_password):
+    username = "fixture-password-reset"
+    new_password = secrets.token_urlsafe(27)
+    with operator() as db:
+        as_operator(db, "account", old_hash, tenant=tenant, username=username, name="Teste de senha")
+    with httpx.Client(**settings) as client:
+        expect(client.post("/api/sessao", json={"username": username, "password": old_password}), 204)
+        expect(client.get("/api/sessao"), 200)
+        with operator() as db:
+            as_operator(db, "reset-password", hash_password(new_password), username=username)
+            assert db.execute(
+                "SELECT count(*) FROM naap_portfolio.audit_event "
+                "WHERE tenant_id = %s AND action = 'account.password_reset'", (tenant,),
+            ).fetchone()[0] == 1
+        with connect_api() as db:
+            assert not db.execute("SELECT naap_auth.ordinary_login_ready(%s, %s)",
+                                  (username, old_hash)).fetchone()[0]
+        expect(client.get("/api/sessao"), 401)
+        expect(client.post("/api/sessao", json={"username": username, "password": old_password}), 401)
+        expect(client.post("/api/sessao", json={"username": username, "password": new_password}), 204)
+        expect(client.delete("/api/sessao"), 204)
+    print("PASS: redefinição de senha, revogação de sessão e auditoria.")
 
 
 def verify_demo_admin(settings, foreign_group, stored, password):
@@ -42,7 +72,6 @@ def verify_demo_admin(settings, foreign_group, stored, password):
         expect(admin.get(path, headers={"X-NAAP-Session": "stale-browser-session"}), 409)
         assert expect(admin.get("/api/minhas-carteiras"), 200).json()["temporary_admin"] is True
         assert expect(admin.get(path), 200).json()["groups"] == []
-        assert "Grupos e usuários" in expect(admin.get("/administracao"), 200).text
         expect(admin.post(path + "/grupos", json={"name": "Grupo Novo"}), 403)
         expect(admin.post(path + "/grupos", headers=origin, json={"name": "  "}), 422)
         group = expect(admin.post(path + "/grupos", headers=origin, json={"name": "Grupo Novo"}), 201).json()["id"]
@@ -130,12 +159,8 @@ def verify_general_admin(settings, foreign_group, stored, password):
                 pass
             else:
                 raise AssertionError("O papel comum acessou uma operação da Gestão")
-        assert expect(admin.get("/"), 303).headers["location"] == "/gestao"
-        management_page = expect(admin.get("/gestao"), 200).text
-        assert 'id="management-home"' in management_page and "Painel de acessos" in management_page
-        panels = expect(admin.get("/static/panels.js"), 200)
-        assert "javascript" in panels.headers["content-type"]
-        assert "renderManagementDashboard" in panels.text and "renderPortfolio" in panels.text
+        spa(admin, "/gestao/pessoas")
+        expect(admin.get("/api/gestao/visao-geral", headers=browser_headers(admin)), 200)
         expect(admin.get(NOTE_A, headers=browser_headers(admin)), 403)
         assert {group["name"] for group in expect(admin.get(path), 200).json()} == {
             "Grupo A de teste", "Grupo B de teste"
@@ -162,7 +187,7 @@ def verify_general_admin(settings, foreign_group, stored, password):
         assert assigned["users"] == [{"username": user["username"], "name": "Conta", "enabled": True}]
         assert len(assigned["entities"]) == 2
         expect(member.post("/api/sessao", json={"username": user["username"], "password": password}), 204)
-        expect(member.get("/gestao"), 403)
+        expect(member.get("/api/gestao/visao-geral"), 403)
         expect(member.get(path), 403)
         expect(member.post(path, headers=origin, json={"operation": "create-group", "name": "Indevido"}), 403)
         profile = expect(member.get("/api/minhas-carteiras"), 200).json()
@@ -222,7 +247,7 @@ def verify_staff_roles(settings, group, foreign_group, password):
         expect(admin.get(administrators), 401)
         login(admin, owner)
         login(accountant, "fixture-a")
-        expect(accountant.get("/perfil/equipe"), 403)
+        expect(accountant.get("/api/perfil/equipe/relatorio"), 403)
         expect(accountant.get(team, headers=browser_headers(accountant)), 403)
         expect(accountant.get(administrators, headers=browser_headers(accountant)), 403)
         expect(admin.get(administrators), 409)
@@ -234,7 +259,7 @@ def verify_staff_roles(settings, group, foreign_group, password):
         change(admin, administrators, **second)
         change(admin, administrators, 409, **second)
         login(other_admin, deputy)
-        expect(other_admin.get("/gestao"), 200)
+        expect(other_admin.get("/api/gestao/visao-geral"), 200)
         active = expect(other_admin.get(administrators, headers=browser_headers(other_admin)), 200).json()
         assert {row["username"] for row in active if row["enabled"]} == {owner, deputy}
         assert [row["username"] for row in active if row["current"]] == [deputy]
@@ -247,8 +272,8 @@ def verify_staff_roles(settings, group, foreign_group, password):
                ibge="0000001", cnpj="00000000000102")
         login(lead, leader)
         assert expect(lead.get("/api/minhas-carteiras"), 200).json()["team_lead"]
-        assert "Minha equipe" in expect(lead.get("/perfil/equipe"), 200).text
-        expect(lead.get("/gestao"), 403)
+        assert expect(lead.get("/api/perfil/equipe/relatorio"), 200).json()["members"]
+        expect(lead.get("/api/gestao/visao-geral"), 403)
         expect(lead.get(team), 409)
         change(lead, management, 403, operation="set-role", group_id=group, username=colleague, role="team-lead")
         directory = expect(lead.get(team, params={"group_id": foreign_group}, headers=browser_headers(lead)), 200).json()
@@ -262,7 +287,7 @@ def verify_staff_roles(settings, group, foreign_group, password):
         change(admin, management, 409, operation="set-role", group_id=foreign_group, username=leader, role="accountant")
         change(admin, management, operation="set-role", group_id=group, username=leader, role="accountant")
         expect(lead.get(team, headers=browser_headers(lead)), 403)
-        expect(lead.get("/perfil/equipe"), 403)
+        expect(lead.get("/api/perfil/equipe/relatorio"), 403)
         change(admin, management, operation="set-role", group_id=group, username=colleague, role="team-lead")
         users = expect(admin.get(management, params={"group_id": group}), 200).json()["users"]
         assert next(row for row in users if row["username"] == colleague)["role"] == "team-lead"
@@ -399,15 +424,14 @@ def main():
     settings = {"base_url": "http://mvp:8010", "headers": {"Host": "127.0.0.1:8010"}, "timeout": 10}
     with httpx.Client(**settings) as client_a, httpx.Client(**settings) as colleague, httpx.Client(**settings) as client_b:
         expect(client_a.get("/api/saude"), 200)
-        login = expect(client_a.get("/"), 200)
-        assert "Acesse sua conta" in login.text and "/perfil/licitacoes" not in login.text
-        for page in ("/perfil", "/perfil/licitacoes", "/gestao", "/administracao"):
-            assert expect(client_a.get(page), 303).headers["location"] == "/"
-        for page in ("index.html", "portfolio.html", "management.html"):
-            expect(client_a.get("/static/" + page), 404)
-        for page in ("/docs", "/openapi.json", "/static/ausente.js"):
+        # A SPA é pública e só contém código; todos os dados ficam atrás das rotas /api.
+        for page in ("/", "/carteira", "/gestao/pessoas", "/ferramentas/limites-dispensa"):
+            spa(client_a, page)
+        assert expect(client_a.get("/perfil/licitacoes"), 308).headers["location"] == "/licitacoes"
+        for page in ("/static/index.html", "/docs", "/openapi.json", "/static/ausente.js", "/administracao", "/qualquer"):
             expect(client_a.get(page), 404)
-        expect(client_a.get("/static/login.js"), 200)
+        for api in ("/api/avisos", "/api/solicitacoes", "/api/pessoas", "/api/ferramentas", "/api/gestao/visao-geral"):
+            expect(client_a.get(api), 401)
         expect(client_a.get("/api/sessao"), 401)
         expect(client_a.get(PREFERENCES), 401)
         expect(client_a.put(PREFERENCES, headers=ORIGIN, json=DEFAULT_PREFERENCES), 401)
@@ -427,13 +451,10 @@ def main():
         auth = expect(client_a.post("/api/sessao", json={"username": users[0], "password": password}), 204)
         cookie = auth.headers["set-cookie"].lower()
         assert "httponly" in cookie and "samesite=lax" in cookie and "max-age=28800" in cookie
-        assert expect(client_a.get("/"), 303).headers["location"] == "/perfil"
-        assert expect(client_a.get("/minhas-carteiras"), 303).headers["location"] == "/perfil#carteiras"
-        profile_page = expect(client_a.get("/perfil"), 200).text
-        assert 'id="portfolio-panel"' in profile_page and "Preferências de avisos" in profile_page
-        assert "Consulta de licitações" in expect(client_a.get("/perfil/licitacoes"), 200).text
-        expect(client_a.get("/gestao"), 403)
-        expect(client_a.get("/administracao"), 403)
+        assert expect(client_a.get("/minhas-carteiras"), 308).headers["location"] == "/carteira"
+        expect(client_a.get("/api/gestao/visao-geral"), 403)
+        expect(client_a.get("/api/perfil/equipe/relatorio"), 403)
+        expect(client_a.put("/api/ferramentas/validador-cnpj", headers={**ORIGIN, **browser_headers(client_a)}, json={"enabled": False}), 403)
         first_session = expect(client_a.get("/api/sessao"), 200).json()
         assert expect(client_a.get("/api/licitacoes", params=SEARCH), 200).json() == {"result": None}
         expect(client_a.post("/api/licitacoes/atualizar", json=SEARCH), 403)
@@ -490,6 +511,7 @@ def main():
     verify_demo_admin(settings, b, stored, password)
     verify_general_admin(settings, b, stored, password)
     verify_staff_roles(settings, a, b, password)
+    verify_password_reset(settings, a, stored, password)
 
 
 if __name__ == "__main__":

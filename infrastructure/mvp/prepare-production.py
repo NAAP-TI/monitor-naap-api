@@ -6,6 +6,7 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,7 +65,19 @@ def publish(path, content, mode):
             temp.unlink()
 
 
-def prepare(stack, port, generate_admin):
+def pilot_origin(value):
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?", value):
+        raise ValueError("Informe a origem HTTPS do piloto sem caminho, credenciais ou barra final.")
+    url = urlsplit(value)
+    host = url.hostname
+    if not host or "." not in host or any(not label or label.startswith("-") or label.endswith("-")
+                                         for label in host.split(".")) or url.port == 0:
+        raise ValueError("Informe um hostname DNS válido e, se necessário, uma porta HTTPS válida.")
+    return f"https://{host}" + (f":{url.port}" if url.port not in (None, 443) else "")
+
+
+def prepare(stack, port, generate_admin, public_origin=""):
+    public_origin = pilot_origin(public_origin) if public_origin else ""
     home = Path.home().resolve(strict=True)
     data_dir = home / ".local/share"
     application_dir = data_dir / "naap-monitor"
@@ -75,7 +88,7 @@ def prepare(stack, port, generate_admin):
     require_new_stack(stack)
     revision = command("git", "rev-parse", "--short=12", "HEAD")
     values = {"NAAP_STACK": stack, "NAAP_HTTP_PORT": str(port), "NAAP_APP_IMAGE": f"naap-monitor:{revision}",
-              "NAAP_SECRET_DIR": str(secret_dir)}
+              "NAAP_SECRET_DIR": str(secret_dir), "NAAP_PUBLIC_ORIGIN": public_origin}
     template = (ROOT / ".env.example").read_text(encoding="utf-8")
     lines = []
     for line in template.splitlines():
@@ -117,6 +130,7 @@ def main():
     parser = argparse.ArgumentParser(description="Prepara a configuração e os segredos de uma instalação nova no Ubuntu.")
     parser.add_argument("--stack", default="naap-monitor-vps")
     parser.add_argument("--port", type=int, default=8010)
+    parser.add_argument("--public-origin", default="", help="Origem HTTPS do piloto, sem caminho.")
     parser.add_argument("--generate-admin-password", action="store_true")
     args = parser.parse_args()
     if os.name != "posix":
@@ -124,7 +138,7 @@ def main():
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", args.stack) or not 1024 <= args.port <= 65535:
         parser.error("Use um nome de projeto Compose válido e uma porta entre 1024 e 65535.")
     try:
-        prepare(args.stack, args.port, args.generate_admin_password)
+        prepare(args.stack, args.port, args.generate_admin_password, args.public_origin)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
