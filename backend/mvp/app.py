@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -11,26 +12,38 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import accounts, auth, demo_admin, general_admin, notification_preferences, pncp, portfolio_notes, storage
+from . import accounts, auth, demo_admin, general_admin, notification_preferences, pncp, portfolio_notes, storage, workspace
 
 
 class Assets(StaticFiles):
     async def get_response(self, path, scope):
-        if Path(path).suffix not in {".css", ".js"}:
+        if Path(path).suffix not in {".css", ".js", ".woff2", ".svg", ".png", ".ico"}:
             raise HTTPException(404)
-        return await super().get_response(path, scope)
+        response = await super().get_response(path, scope)
+        if path.startswith("assets/"):
+            # Nomes com hash: o conteúdo nunca muda para o mesmo endereço.
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
-FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "mvp"
+
+FRONTEND = Path(os.environ.get("NAAP_FRONTEND_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
+SPA_ROUTES = {
+    "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil",
+    "/gestao", "/gestao/pessoas", "/gestao/estrutura", "/gestao/administradores",
+}
+LEGACY_ROUTES = {"/minhas-carteiras": "/carteira", "/perfil/licitacoes": "/licitacoes", "/perfil/equipe": "/equipe"}
 app = FastAPI(title="NAAP Monitor", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=auth.allowed_hosts())
 app.include_router(auth.router)
 app.include_router(notification_preferences.router)
 app.include_router(portfolio_notes.router)
+app.include_router(workspace.router)
 if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router)
 if auth.LOCAL_ADMIN_DEMO:
     app.include_router(demo_admin.router)
-app.mount("/static", Assets(directory=FRONTEND), name="static")
+if (FRONTEND / "index.html").is_file():
+    app.mount("/static", Assets(directory=FRONTEND), name="static")
 fetch_lock = Lock()
 documents_lock = Lock()
 last_attempt = float("-inf")
@@ -40,7 +53,7 @@ last_documents_attempt = float("-inf")
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store"
+    response.headers.setdefault("Cache-Control", "no-store")
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Content-Security-Policy"] = (
@@ -61,67 +74,6 @@ async def invalid_request(_request: Request, exception: RequestValidationError):
     return JSONResponse({"detail": detail}, status_code=422)
 
 
-@app.get("/", include_in_schema=False)
-def sign_in_page(request: Request):
-    session = auth.active_session(request)
-    if session:
-        return RedirectResponse("/gestao" if session.general else "/perfil", status_code=303)
-    return FileResponse(FRONTEND / "login.html")
-
-
-@app.get("/minhas-carteiras", include_in_schema=False)
-def own_portfolios_link():
-    return RedirectResponse("/perfil#carteiras", status_code=303)
-
-
-@app.get("/perfil", include_in_schema=False)
-def profile(request: Request):
-    if not auth.active_session(request):
-        return RedirectResponse("/", status_code=303)
-    return FileResponse(FRONTEND / "portfolio.html")
-
-
-@app.get("/perfil/licitacoes", include_in_schema=False)
-def dashboard(request: Request):
-    if not auth.active_session(request):
-        return RedirectResponse("/", status_code=303)
-    return FileResponse(FRONTEND / "index.html")
-
-
-@app.get("/perfil/equipe", include_in_schema=False)
-def team_page(request: Request):
-    session = auth.active_session(request)
-    if not session:
-        return RedirectResponse("/", status_code=303)
-    if not session.team_lead:
-        raise HTTPException(403, "Esta visão pertence à liderança do grupo.")
-    return FileResponse(FRONTEND / "team.html")
-
-
-@app.get("/administracao", include_in_schema=False)
-def administration(request: Request):
-    if not auth.LOCAL_ADMIN_DEMO:
-        raise HTTPException(404)
-    session = auth.active_session(request)
-    if not session:
-        return RedirectResponse("/", status_code=303)
-    if not session.temporary:
-        raise HTTPException(403)
-    return FileResponse(FRONTEND / "admin.html")
-
-
-@app.get("/gestao", include_in_schema=False)
-def management(request: Request):
-    if auth.PUBLIC_ORIGIN:
-        raise HTTPException(404)
-    session = auth.active_session(request)
-    if not session:
-        return RedirectResponse("/", status_code=303)
-    if not session.general:
-        raise HTTPException(403)
-    return FileResponse(FRONTEND / "management.html")
-
-
 @app.get("/api/saude")
 def health():
     with storage.connect() as connection:
@@ -131,7 +83,9 @@ def health():
         available = connection.execute(
             "SELECT to_regprocedure('naap_auth.notification_preferences(text,jsonb)') IS NOT NULL "
             "AND to_regprocedure('naap_auth.portfolio_note(text,text,text,text,integer)') IS NOT NULL "
-            "AND to_regprocedure('naap_auth.team_directory(text)') IS NOT NULL"
+            "AND to_regprocedure('naap_auth.team_directory(text)') IS NOT NULL "
+            "AND to_regprocedure('naap_auth.ordinary_login_ready(text,text)') IS NOT NULL"
+            " AND to_regprocedure('naap_auth.member_notices(text)') IS NOT NULL"
         ).fetchone()[0]
         if not available:
             raise HTTPException(503, "A migração do perfil ainda está pendente.")
@@ -181,3 +135,17 @@ async def refresh(search: pncp.Search, request: Request):
         return {"result": await run_in_threadpool(storage.save, search, result)}
     finally:
         fetch_lock.release()
+
+
+# Precisa ficar por último: qualquer outra rota tem prioridade.
+@app.get("/{page:path}", include_in_schema=False)
+def single_page_app(page: str):
+    path = "/" + page.rstrip("/")
+    if path in SPA_ROUTES or path.startswith("/ferramentas/"):
+        index = FRONTEND / "index.html"
+        if not index.is_file():
+            raise HTTPException(503, "Interface não compilada. Rode o build do frontend (dev.ps1 faz isso).")
+        return FileResponse(index)
+    if path in LEGACY_ROUTES:
+        return RedirectResponse(LEGACY_ROUTES[path], status_code=308)
+    raise HTTPException(404)

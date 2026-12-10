@@ -1,0 +1,18 @@
+services:
+  redis:
+    profiles: [infra-tests]
+
+  postgres:
+    restart: unless-stopped
+    logging: &logs
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  mvp:
+    restart: unless-stopped
+    environment:
+      NAAP_PUBLIC_ORIGIN: ${NAAP_PUBLIC_ORIGIN:?Informe a origem HTTPS do piloto}
+      NAAP_LOCAL_ADMIN_DEMO: "0"
+    logging: *logs

@@ -36,7 +36,6 @@ node_modules/
 out/
 dist/
 build/
-!/harness/build/
 coverage/
 playwright-report/
 test-results/

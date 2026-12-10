@@ -44,6 +44,7 @@ def parser():
         command.add_argument("ibge")
         command.add_argument("--cnpj")
     commands.add_parser("disable").add_argument("username")
+    commands.add_parser("reset-password", help="Redefine a senha de uma conta operacional e revoga suas sessões.").add_argument("username")
     return root
 
 
@@ -137,12 +138,21 @@ def manage(db, args, stored_password):
         return cnpj
 
     account = db.execute(
-        "SELECT tenant_id, account_id FROM naap_auth.credential WHERE username = %s AND NOT general_admin FOR UPDATE",
+        "SELECT tenant_id, account_id, enabled, temporary_admin_until IS NOT NULL "
+        "FROM naap_auth.credential WHERE username = %s AND NOT general_admin FOR UPDATE",
         (args.username,),
     ).fetchone()
     if not account:
         raise ValueError("Usuário não encontrado.")
-    tenant, account_id = account
+    tenant, account_id, enabled, temporary = account
+    if args.command == "reset-password":
+        if not enabled or temporary:
+            raise ValueError("Redefina apenas a senha de uma conta operacional ativa.")
+        db.execute("UPDATE naap_auth.credential SET password_hash = %s WHERE username = %s",
+                   (stored_password, args.username))
+        db.execute("DELETE FROM naap_auth.session WHERE username = %s", (args.username,))
+        audit(db, tenant, "account.password_reset", "account", account_id)
+        return args.username
     if args.command == "disable":
         db.execute("UPDATE naap_auth.credential SET enabled = false WHERE username = %s", (args.username,))
         db.execute("DELETE FROM naap_auth.session WHERE username = %s", (args.username,))
@@ -186,7 +196,7 @@ def main():
         args.name = args.name.strip()
         if not 1 <= len(args.name) <= 100:
             cli.error("Informe um nome de 1 a 100 caracteres.")
-    if args.command in {"account", "temporary-admin", "bootstrap-admin"}:
+    if args.command in {"account", "temporary-admin", "bootstrap-admin", "reset-password"}:
         if getattr(args, "password_stdin", False):
             if sys.stdin.isatty():
                 cli.error("Use um pipe seguro ou omita --password-stdin.")
@@ -194,7 +204,7 @@ def main():
         else:
             if not sys.stdin.isatty():
                 cli.error("Use um terminal interativo para informar a senha sem exibi-la.")
-            password = getpass.getpass("Senha inicial: ")
+            password = getpass.getpass("Nova senha: " if args.command == "reset-password" else "Senha inicial: ")
             confirmation = getpass.getpass("Confirme a senha: ")
         if password != confirmation or not 15 <= len(password) <= 128:
             cli.error("As senhas precisam coincidir e conter de 15 a 128 caracteres.")

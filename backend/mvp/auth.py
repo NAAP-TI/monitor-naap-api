@@ -158,9 +158,15 @@ def sign_in(credentials: Credentials, request: Request, response: Response):
             if not accounts.verify_password(credentials.password, ordinary[0] if ordinary else general_hash):
                 failed_attempts[username] = (first_failure, failures + 1)
                 raise HTTPException(401, "Usuário ou senha inválidos.")
-            if general_hash and not admin_db.execute(
-                "SELECT naap_auth.general_admin_login_ready(%s, %s)", (username, general_hash),
-            ).fetchone()[0]:
+            if general_hash:
+                ready = admin_db.execute(
+                    "SELECT naap_auth.general_admin_login_ready(%s, %s)", (username, general_hash),
+                ).fetchone()[0]
+            else:
+                ready = db.execute(
+                    "SELECT naap_auth.ordinary_login_ready(%s, %s)", (username, ordinary[0]),
+                ).fetchone()[0]
+            if not ready:
                 raise HTTPException(401, "Usuário ou senha inválidos.")
             failed_attempts.pop(username, None)
             previous = read_token(request)

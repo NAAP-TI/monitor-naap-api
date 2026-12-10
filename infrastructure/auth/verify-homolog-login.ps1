@@ -1,10 +1,15 @@
 #Requires -Version 7.4
 [CmdletBinding()]
-param()
+param([uri]$BaseUrl = 'http://127.0.0.1:8011/')
 
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Utility
-$base = [uri]'http://127.0.0.1:8011/'
+$base = $BaseUrl
+if (!$base.IsAbsoluteUri -or $base.UserInfo -or $base.Query -or $base.Fragment -or $base.AbsolutePath -ne '/' -or
+    ($base.Scheme -ne 'https' -and $base.AbsoluteUri -ne 'http://127.0.0.1:8011/')) {
+    throw 'Informe uma origem HTTPS sem caminho ou use o túnel padrão da homologação.'
+}
+$verifyTls = $base.Scheme -eq 'https'
 $origin = $base.GetLeftPart([UriPartial]::Authority)
 
 function Send-HomologRequest {
@@ -35,7 +40,19 @@ function Send-HomologRequest {
     try {
         Invoke-WebRequest @request
     } catch {
-        throw "Falha ao consultar $Path pelo túnel local. Confira o SSH e a porta 8011."
+        throw "Falha ao consultar $Path. Confira o endereço, a conexão e o certificado HTTPS, quando aplicável."
+    }
+}
+
+function Assert-SecureSessionCookie {
+    param($Response)
+
+    $cookie = @($Response.Headers['Set-Cookie'] | Where-Object { $_ -cmatch '^__Host-naap_session=' })
+    if ($cookie.Count -ne 1) { throw 'O login HTTPS não retornou o cookie de sessão esperado.' }
+    $attributes = @($cookie[0].Split(';') | Select-Object -Skip 1 | ForEach-Object Trim)
+    if ('Secure' -notin $attributes -or 'HttpOnly' -notin $attributes -or 'SameSite=Lax' -notin $attributes -or
+        'Path=/' -notin $attributes -or ($attributes -match '^Domain\s*=')) {
+        throw 'O cookie de sessão HTTPS não atende aos atributos esperados.'
     }
 }
 
@@ -95,6 +112,7 @@ function Test-Account {
         }
         Assert-Status $login 204 "$($Fixture.Label) - login"
         $authenticated = $true
+        if ($verifyTls) { Assert-SecureSessionCookie $login }
         $result = Send-HomologRequest -Path '/api/minhas-carteiras' -Session $session
         Assert-Status $result 200 "$($Fixture.Label) - consulta autenticada"
         try {
@@ -102,8 +120,12 @@ function Test-Account {
         } catch {
             throw "$($Fixture.Label) recebeu uma resposta de carteira inválida."
         }
-        if ($portfolio.group -cne $Fixture.Group -or $portfolio.temporary_admin -eq $true) {
+        if ($portfolio.group -cne $Fixture.Group -or $portfolio.temporary_admin -eq $true -or
+            $portfolio.general_admin -eq $true -or ($verifyTls -and $portfolio.team_lead -eq $true)) {
             throw "$($Fixture.Label) retornou outro grupo ou um perfil administrativo."
+        }
+        if ($verifyTls) {
+            Assert-Status (Send-HomologRequest -Path '/perfil/equipe' -Session $session) 403 "$($Fixture.Label) - acesso à liderança"
         }
         $actual = @(
             foreach ($municipality in $portfolio.municipalities) {
@@ -131,6 +153,11 @@ function Test-Account {
 Assert-Status (Send-HomologRequest -Path '/api/saude') 200 'Saúde'
 Assert-Status (Send-HomologRequest -Path '/api/minhas-carteiras') 401 'Consulta sem sessão'
 Assert-Status (Send-HomologRequest -Path '/administracao') 404 'Administração temporária'
+if ($verifyTls) {
+    Assert-Status (Send-HomologRequest -Path '/gestao') 404 'Gestão em origem HTTPS'
+    Assert-Status (Send-HomologRequest -Path '/api/gestao') 404 'API de Gestão em origem HTTPS'
+    Assert-Status (Send-HomologRequest -Path '/static/panels.js') 200 'Bundle do portal'
+}
 Write-Output 'PASS: saúde, bloqueio sem login e administração temporária desabilitada.'
 
 $first = Read-Fixture 'Conta A'

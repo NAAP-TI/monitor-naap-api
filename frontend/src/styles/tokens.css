@@ -1,0 +1,80 @@
+/* Tokens gerados a partir de frontend/design.json. Altere lá primeiro. */
+:root {
+  color-scheme: light;
+
+  /* Marca */
+  --plum-950: #1e0f19;
+  --plum-900: #2a1724;
+  --plum-800: #3a1e31;
+  --plum-700: #49263d;
+  --wine-600: #743756;
+  --wine-500: #91476d;
+  --wine-400: #ac5f86;
+  --wine-100: #f4e6ee;
+  --wine-50: #faf3f7;
+  --gold-500: #f2c544;
+  --gold-600: #c99a1a;
+  --gold-100: #fdf3d3;
+
+  /* Superfícies */
+  --canvas: #f7f4f6;
+  --surface: #ffffff;
+  --sunken: #f1ecef;
+  --inverse: #2a1724;
+  --overlay: rgba(30, 15, 25, 0.48);
+
+  /* Bordas */
+  --border-subtle: #ece4e9;
+  --border: #ddd1d8;
+  --border-strong: #9c8495;
+
+  /* Texto */
+  --text: #2a1724;
+  --text-2: #5e4d5a;
+  --text-3: #7a6976;
+  --text-disabled: #a898a3;
+  --on-brand: #ffffff;
+  --on-brand-muted: #e9d6e2;
+  --link: #743756;
+
+  /* Semânticas */
+  --success-fg: #1f6b45; --success-bg: #e5f4ec; --success-border: #b5dec7; --success: #2e8b57;
+  --warning-fg: #8a5a00; --warning-bg: #fdf3d3; --warning-border: #f0db97; --warning: #c99a1a;
+  --danger-fg: #b42318;  --danger-bg: #fdecea;  --danger-border: #f5c2bc;  --danger: #d92d20;
+  --info-fg: #245b8f;    --info-bg: #e8f1fa;    --info-border: #bcd4ec;    --info: #2f74b5;
+  --neutral-fg: #5e4d5a; --neutral-bg: #f1ecef; --neutral-border: #ddd1d8; --neutral: #7a6976;
+  --focus: #91476d;
+
+  /* Tipografia */
+  --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
+  --font-ui: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  /* Espaço (base 4px) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
+  --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px;
+  --gutter: clamp(16px, 3vw, 40px);
+
+  /* Forma */
+  --r-xs: 6px; --r-sm: 8px; --r-ctl: 10px; --r-md: 12px; --r-lg: 16px; --r-xl: 24px; --r-pill: 999px;
+
+  /* Elevação */
+  --e1: 0 1px 2px rgba(42, 23, 36, .05), 0 1px 1px rgba(42, 23, 36, .03);
+  --e2: 0 2px 4px rgba(42, 23, 36, .04), 0 8px 24px -8px rgba(73, 38, 61, .16);
+  --e3: 0 4px 8px rgba(42, 23, 36, .05), 0 20px 48px -12px rgba(73, 38, 61, .28);
+  --float: 0 24px 64px -16px rgba(30, 15, 25, .40);
+
+  /* Movimento */
+  --t-instant: 80ms; --t-fast: 160ms; --t-base: 220ms; --t-slow: 320ms;
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --ease-emph: cubic-bezier(.3, 0, 0, 1.15);
+
+  --sidebar: 264px;
+  --sidebar-collapsed: 76px;
+  --topbar: 68px;
+  --tabbar: 64px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-instant: 0ms; --t-fast: 0ms; --t-base: 0ms; --t-slow: 0ms; }
+}

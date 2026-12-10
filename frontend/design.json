@@ -1,0 +1,443 @@
+{
+  "name": "NAAP Monitor",
+  "version": "2.0.0",
+  "updated": "2026-12-10",
+  "direction": {
+    "concept": "Mesa de controle do contador público. Um painel que parece um livro-razão moderno: sóbrio na base, preciso nos números e caloroso na marca. A ameixa da NAAP dá autoridade, o dourado sinaliza o que exige ação.",
+    "brandTone": [
+      "confiável",
+      "preciso",
+      "acolhedor",
+      "objetivo"
+    ],
+    "principles": [
+      "Números primeiro: todo indicador usa algarismos tabulares e fica alinhado à direita em tabelas.",
+      "Uma ação primária por dobra. As ações secundárias aparecem como botões fantasma ou dentro do menu de contexto.",
+      "Divulgação progressiva: as listas mostram o essencial e os detalhes abrem em gaveta lateral, nunca em uma página nova.",
+      "O papel define a tela: cada perfil vê só o que pode agir. O que estiver bloqueado é escondido, não desabilitado.",
+      "Estados vazios ensinam: cada vazio diz o motivo e oferece o próximo passo."
+    ],
+    "density": {
+      "default": "confortável",
+      "tables": "compacta (linhas de 48px)",
+      "rule": "Formulários e cards respiram (24px de padding); tabelas e listas operacionais são densas (12px/16px)."
+    },
+    "sectionContrast": "Fundo creme frio (canvas) com cards brancos flutuantes. O topo de cada painel principal tem uma faixa 'hero' em ameixa profunda com textura de grade sutil, que marca o início da página e concentra o CTA primário.",
+    "microinteractions": {
+      "hover": "Cards elevam 2px e ganham sombra de nível 2 em 160ms. Linhas de tabela recebem fundo surface-sunken.",
+      "press": "Botões reduzem para scale(0.98) em 80ms.",
+      "focus": "Anel de 3px na cor focus com offset de 2px, sempre visível ao navegar por teclado.",
+      "enter": "Conteúdo entra com fade + translateY(6px) em 220ms, escalonado em 40ms por item (máximo 6 itens).",
+      "drawer": "Gaveta lateral desliza da direita em 260ms com curva emphasized; no mobile, vira bottom sheet.",
+      "reducedMotion": "Com prefers-reduced-motion, todas as transições viram troca instantânea de opacidade."
+    }
+  },
+  "color": {
+    "rule_60_30_10": {
+      "60": "Superfícies neutras: canvas #F7F4F6 e cards #FFFFFF.",
+      "30": "Ameixa NAAP: navegação, heros, títulos e tinta de texto (#2A1724 a #49263D).",
+      "10": "Acentos: vinho #91476D para CTAs e estados ativos; dourado #F2C544 apenas para destaque e alertas de prazo."
+    },
+    "brand": {
+      "plum-950": "#1E0F19",
+      "plum-900": "#2A1724",
+      "plum-800": "#3A1E31",
+      "plum-700": "#49263D",
+      "wine-600": "#743756",
+      "wine-500": "#91476D",
+      "wine-400": "#AC5F86",
+      "wine-100": "#F4E6EE",
+      "wine-50": "#FAF3F7",
+      "gold-500": "#F2C544",
+      "gold-600": "#C99A1A",
+      "gold-100": "#FDF3D3"
+    },
+    "surface": {
+      "canvas": "#F7F4F6",
+      "default": "#FFFFFF",
+      "raised": "#FFFFFF",
+      "sunken": "#F1ECEF",
+      "inverse": "#2A1724",
+      "overlay": "rgba(30, 15, 25, 0.48)"
+    },
+    "border": {
+      "subtle": "#ECE4E9",
+      "default": "#DDD1D8",
+      "strong": "#9C8495",
+      "inverse": "rgba(255, 255, 255, 0.14)"
+    },
+    "text": {
+      "primary": "#2A1724",
+      "secondary": "#5E4D5A",
+      "tertiary": "#7A6976",
+      "disabled": "#A898A3",
+      "onBrand": "#FFFFFF",
+      "onBrandMuted": "#E9D6E2",
+      "link": "#743756"
+    },
+    "action": {
+      "primary": {
+        "bg": "#91476D",
+        "bgHover": "#743756",
+        "fg": "#FFFFFF"
+      },
+      "secondary": {
+        "bg": "#FFFFFF",
+        "bgHover": "#FAF3F7",
+        "fg": "#49263D",
+        "border": "#DDD1D8"
+      },
+      "ghost": {
+        "bg": "transparent",
+        "bgHover": "#F4E6EE",
+        "fg": "#743756"
+      },
+      "danger": {
+        "bg": "#B42318",
+        "bgHover": "#912018",
+        "fg": "#FFFFFF"
+      },
+      "highlight": {
+        "bg": "#F2C544",
+        "bgHover": "#E5B52C",
+        "fg": "#2A1724"
+      }
+    },
+    "semantic": {
+      "success": {
+        "fg": "#1F6B45",
+        "bg": "#E5F4EC",
+        "border": "#B5DEC7",
+        "solid": "#2E8B57"
+      },
+      "warning": {
+        "fg": "#8A5A00",
+        "bg": "#FDF3D3",
+        "border": "#F0DB97",
+        "solid": "#C99A1A"
+      },
+      "danger": {
+        "fg": "#B42318",
+        "bg": "#FDECEA",
+        "border": "#F5C2BC",
+        "solid": "#D92D20"
+      },
+      "info": {
+        "fg": "#245B8F",
+        "bg": "#E8F1FA",
+        "border": "#BCD4EC",
+        "solid": "#2F74B5"
+      },
+      "neutral": {
+        "fg": "#5E4D5A",
+        "bg": "#F1ECEF",
+        "border": "#DDD1D8",
+        "solid": "#7A6976"
+      }
+    },
+    "focus": "#91476D",
+    "dataViz": {
+      "categorical": [
+        "#91476D",
+        "#2F74B5",
+        "#C99A1A",
+        "#2E8B57",
+        "#6E4FA3",
+        "#C2622D"
+      ],
+      "sequential": [
+        "#FAF3F7",
+        "#E9C9DA",
+        "#CC8EAE",
+        "#AC5F86",
+        "#743756",
+        "#49263D"
+      ],
+      "rule": "Nunca usar mais de 6 categorias; agrupar o excedente em 'Outros'. Valores em rótulos diretos sempre que couber."
+    },
+    "contrastChecks": {
+      "text.primary on canvas": "15.4:1 AAA",
+      "text.secondary on default": "7.8:1 AAA",
+      "text.tertiary on default": "5.1:1 AA",
+      "text.tertiary on canvas": "4.7:1 AA",
+      "action.primary.fg on action.primary.bg": "6.3:1 AA",
+      "text.onBrand on plum-700": "12.9:1 AAA",
+      "plum-900 on gold-500": "10.3:1 AAA",
+      "text.onBrandMuted on plum-900": "12.2:1 AAA",
+      "semantic.*.fg on semantic.*.bg": "5.3:1 a 6.7:1 AA"
+    }
+  },
+  "typography": {
+    "families": {
+      "display": {
+        "name": "Fraunces Variable",
+        "use": "Títulos de página e números-herói. Eixo opsz alto, peso 560 a 640. Dá a personalidade editorial de 'livro-razão'.",
+        "fallback": "Georgia, 'Times New Roman', serif"
+      },
+      "ui": {
+        "name": "Manrope Variable",
+        "use": "Toda a interface, tabelas e formulários. Algarismos limpos e boa leitura em tamanhos pequenos.",
+        "fallback": "'Segoe UI', system-ui, sans-serif"
+      },
+      "mono": {
+        "name": "ui-monospace",
+        "use": "CNPJ, códigos IBGE, números de controle do PNCP.",
+        "fallback": "'Cascadia Code', Consolas, monospace"
+      },
+      "hosting": "Servidas localmente via @fontsource-variable (a CSP do app só permite 'self')."
+    },
+    "numerals": "font-variant-numeric: tabular-nums lining-nums em métricas, tabelas, datas e valores monetários.",
+    "scale": {
+      "display-xl": {
+        "size": "clamp(2rem, 1.4rem + 2.4vw, 2.75rem)",
+        "lineHeight": 1.08,
+        "weight": 600,
+        "tracking": "-0.02em",
+        "family": "display"
+      },
+      "display-l": {
+        "size": "clamp(1.625rem, 1.3rem + 1.3vw, 2.125rem)",
+        "lineHeight": 1.12,
+        "weight": 600,
+        "tracking": "-0.015em",
+        "family": "display"
+      },
+      "metric": {
+        "size": "clamp(1.75rem, 1.4rem + 1.2vw, 2.25rem)",
+        "lineHeight": 1.05,
+        "weight": 600,
+        "tracking": "-0.02em",
+        "family": "display",
+        "numerals": "tabular"
+      },
+      "title-l": {
+        "size": "1.25rem",
+        "lineHeight": 1.3,
+        "weight": 700,
+        "tracking": "-0.01em",
+        "family": "ui"
+      },
+      "title-m": {
+        "size": "1.0625rem",
+        "lineHeight": 1.35,
+        "weight": 700,
+        "tracking": "-0.005em",
+        "family": "ui"
+      },
+      "body-l": {
+        "size": "1rem",
+        "lineHeight": 1.6,
+        "weight": 500,
+        "family": "ui"
+      },
+      "body": {
+        "size": "0.9375rem",
+        "lineHeight": 1.55,
+        "weight": 500,
+        "family": "ui"
+      },
+      "body-s": {
+        "size": "0.8125rem",
+        "lineHeight": 1.5,
+        "weight": 500,
+        "family": "ui"
+      },
+      "label": {
+        "size": "0.8125rem",
+        "lineHeight": 1.3,
+        "weight": 700,
+        "family": "ui"
+      },
+      "overline": {
+        "size": "0.6875rem",
+        "lineHeight": 1.2,
+        "weight": 800,
+        "tracking": "0.08em",
+        "transform": "uppercase",
+        "family": "ui"
+      }
+    }
+  },
+  "space": {
+    "base": "4px",
+    "grid": "Múltiplos de 8px para layout; 4px apenas para ajuste fino de ícone e texto.",
+    "scale": {
+      "0": "0",
+      "1": "4px",
+      "2": "8px",
+      "3": "12px",
+      "4": "16px",
+      "5": "20px",
+      "6": "24px",
+      "8": "32px",
+      "10": "40px",
+      "12": "48px",
+      "16": "64px"
+    },
+    "layout": {
+      "sidebar": "264px expandida, 76px recolhida, oculta abaixo de 1024px",
+      "contentMax": "1440px",
+      "gutter": "clamp(16px, 3vw, 40px)",
+      "sectionGap": "32px no desktop, 24px no mobile",
+      "cardGap": "16px a 20px"
+    },
+    "breakpoints": {
+      "sm": "480px",
+      "md": "768px",
+      "lg": "1024px",
+      "xl": "1280px",
+      "2xl": "1536px"
+    },
+    "touchTarget": "44px mínimo em qualquer elemento interativo"
+  },
+  "shape": {
+    "radius": {
+      "xs": "6px",
+      "sm": "8px",
+      "md": "12px",
+      "lg": "16px",
+      "xl": "24px",
+      "pill": "999px"
+    },
+    "usage": "Inputs e botões: 10px. Cards: 16px. Heros e modais: 24px. Badges: pill."
+  },
+  "elevation": {
+    "0": "none",
+    "1": "0 1px 2px rgba(42, 23, 36, 0.05), 0 1px 1px rgba(42, 23, 36, 0.03)",
+    "2": "0 2px 4px rgba(42, 23, 36, 0.04), 0 8px 24px -8px rgba(73, 38, 61, 0.16)",
+    "3": "0 4px 8px rgba(42, 23, 36, 0.05), 0 20px 48px -12px rgba(73, 38, 61, 0.28)",
+    "float": "0 24px 64px -16px rgba(30, 15, 25, 0.40)",
+    "usage": "1: cards em repouso. 2: hover e menus. 3: gavetas e popovers. float: modais e bottom sheets."
+  },
+  "motion": {
+    "duration": {
+      "instant": "80ms",
+      "fast": "160ms",
+      "base": "220ms",
+      "slow": "320ms"
+    },
+    "easing": {
+      "standard": "cubic-bezier(0.2, 0, 0, 1)",
+      "emphasized": "cubic-bezier(0.3, 0, 0, 1.15)",
+      "exit": "cubic-bezier(0.4, 0, 1, 1)"
+    }
+  },
+  "iconography": {
+    "library": "lucide-react",
+    "size": {
+      "sm": 16,
+      "md": 20,
+      "lg": 24
+    },
+    "strokeWidth": 1.75,
+    "rule": "Ícone sempre com texto visível ou aria-label. Ícones de navegação com 20px; dentro de badges, 14px."
+  },
+  "components": {
+    "navbar": {
+      "desktop": "Sidebar fixa em plum-900 com a marca no topo (emblema de barras + 'NAAP Monitor'), grupos de navegação com overline, item ativo com pílula wine-500 a 18% e barra dourada de 3px à esquerda. No rodapé: cartão do usuário (avatar com iniciais, nome, badge do papel) e Sair.",
+      "topbar": "Barra superior translúcida (canvas a 80% + backdrop-blur 12px) com breadcrumb, busca global (atalho Ctrl+K), sino de avisos com contador e seletor 'Visualizar como', disponível apenas para o admin.",
+      "mobile": "Abaixo de 1024px, a sidebar vira gaveta, aberta pelo botão de menu de 44px. Abaixo de 768px, entra uma tab bar inferior fixa com 4 destinos principais por papel e área segura (env(safe-area-inset-bottom))."
+    },
+    "hero": {
+      "anatomy": "Faixa no topo do conteúdo, raio 24px, gradiente plum-900 → plum-700 → wine-600 a 135°, textura de grade de linhas com 6% de opacidade e um brilho radial dourado sutil no canto superior direito. Contém overline (papel + data), título em display-xl, uma frase de contexto e no máximo 1 CTA primário (variante highlight dourada) + 1 link secundário.",
+      "metrics": "Logo abaixo, 3 a 4 cards de métrica sobrepostos à borda inferior do hero (margin-top -40px), criando o efeito flutuante."
+    },
+    "card": {
+      "anatomy": "surface.default, borda 1px border.subtle, raio 16px, elevação 1, padding 20px (24px a partir de md). Cabeçalho com título title-m + descrição body-s secondary + ação opcional (ghost) à direita.",
+      "metric": "Overline secondary, valor em metric (display, tabular), variação em badge semântico (▲ +12%) e sparkline de 32px opcional. Clicável quando leva a uma lista filtrada.",
+      "interactive": "Hover: translateY(-2px) + elevação 2 + borda border.default."
+    },
+    "button": {
+      "sizes": {
+        "sm": "36px (somente desktop, dentro de tabelas)",
+        "md": "44px",
+        "lg": "52px"
+      },
+      "anatomy": "Raio 10px, label 14px/700, ícone 18px com gap 8px, padding horizontal 16px (md).",
+      "variants": [
+        "primary",
+        "secondary",
+        "ghost",
+        "danger",
+        "highlight"
+      ],
+      "loading": "Spinner substitui o ícone e o label se mantém; o botão fica aria-busy.",
+      "iconOnly": "Quadrado de 44px com tooltip e aria-label obrigatórios."
+    },
+    "input": {
+      "anatomy": "Label acima (label), campo de 44px, raio 10px, borda border.default, fundo branco; hint abaixo em body-s tertiary; erro substitui o hint em semantic.danger.fg com ícone.",
+      "states": "Hover: borda strong. Focus: borda wine-500 + anel de 3px wine-100. Disabled: fundo sunken.",
+      "masks": "CNPJ (00.000.000/0000-00), IBGE (7 dígitos) e datas em pt-BR. Campo de busca com ícone à esquerda e atalho à direita."
+    },
+    "table": {
+      "anatomy": "Cabeçalho sticky em overline sobre fundo sunken; linhas de 48px com divisória border.subtle; números alinhados à direita e tabulares; primeira coluna com texto principal + linha secundária.",
+      "interaction": "Linha inteira clicável abre gaveta de detalhe. Ordenação por clique no cabeçalho (ícone de seta). Seleção múltipla com barra de ações flutuante no rodapé.",
+      "mobile": "Abaixo de 768px, cada linha vira um card empilhado com rótulo:valor; nada de rolagem horizontal."
+    },
+    "badge": {
+      "anatomy": "Pílula de 24px, padding 0 10px, body-s/700, ponto de 6px à esquerda na cor solid.",
+      "roles": {
+        "admin": "plum sólido + texto branco",
+        "lider": "gold-100 + texto warning.fg",
+        "contador": "wine-50 + texto wine-600"
+      },
+      "status": "Usa semantic.* bg/fg/border."
+    },
+    "modal": {
+      "anatomy": "Centralizado, largura de 560px, raio 24px, elevação float, overlay com blur de 4px. Cabeçalho com título title-l + botão fechar de 44px; rodapé com ações alinhadas à direita (primária por último).",
+      "mobile": "Vira bottom sheet de largura total com alça de arraste e raio 24px apenas no topo.",
+      "drawer": "Gaveta lateral de 480px para detalhes (licitação, cliente, pessoa)."
+    },
+    "toast": "Canto inferior direito (topo no mobile), surface.inverse, ícone semântico, some após 5s, com pausa no hover.",
+    "emptyState": "Ilustração geométrica com barras do emblema em wine-100, título title-m, uma frase explicando o motivo e um CTA para o próximo passo.",
+    "skeleton": "Blocos sunken com shimmer de 1.4s; respeita reduced-motion.",
+    "footer": "Rodapé discreto na área de conteúdo: fonte oficial dos dados (PNCP) com link, versão do app e 'Uso interno • Grupo NAAP'. Em body-s tertiary, separado por uma borda subtle."
+  },
+  "roles": {
+    "admin": {
+      "label": "Administrador geral",
+      "home": "Visão da organização: grupos, pessoas, carteiras sem responsável, saúde do monitoramento e auditoria recente.",
+      "nav": [
+        "Visão geral",
+        "Pessoas e acessos",
+        "Grupos",
+        "Clientes",
+        "Ferramentas",
+        "Avisos",
+        "Licitações"
+      ]
+    },
+    "lider": {
+      "label": "Contador-líder",
+      "home": "Painel da equipe: carteiras do grupo, prazos da semana, pedidos de acesso pendentes e relatório de entregas.",
+      "nav": [
+        "Painel",
+        "Minha equipe",
+        "Carteiras do grupo",
+        "Relatórios",
+        "Avisos",
+        "Licitações",
+        "Ferramentas"
+      ]
+    },
+    "contador": {
+      "label": "Contador",
+      "home": "Meu dia: clientes da carteira, prazos próximos, novas licitações dos clientes e atalhos das ferramentas.",
+      "nav": [
+        "Meu dia",
+        "Minha carteira",
+        "Licitações",
+        "Avisos",
+        "Ferramentas"
+      ]
+    }
+  },
+  "voice": {
+    "language": "pt-BR, segunda pessoa (você), frases curtas e verbos de ação.",
+    "examples": {
+      "emptyPortfolio": "Sua carteira ainda está vazia. Adicione a primeira prefeitura ou entidade para começar a acompanhar licitações.",
+      "error": "Não conseguimos falar com o PNCP agora. Seus dados salvos continuam disponíveis.",
+      "success": "Aviso publicado para 4 pessoas do grupo."
+    }
+  }
+}

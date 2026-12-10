@@ -1,50 +1,61 @@
 # NAAP Monitor
 
-Plataforma interna da assessoria contábil do Grupo NAAP, organizada pelas carteiras de prefeituras e entidades de cada grupo. A consulta ao PNCP é o primeiro módulo operacional disponível. O administrador cadastra equipes e concessões, e cada contador acompanha apenas as carteiras atribuídas à sua conta. Saiba mais nos [requisitos do produto](docs/requirements/PRODUCT_REQUIREMENTS.md).
+Aplicativo interno da NAAP para as equipes de contabilidade pública: carteiras de prefeituras e entidades, licitações do PNCP, avisos, solicitações entre contadores, relatórios da equipe e ferramentas de cálculo.
 
-## Estado do MVP
+## Rodar no seu computador
 
-**Sprint 6 em andamento • monitoramento contínuo pendente.** O Docker local compila e serve os painéis React de administrador e contador. O backend FastAPI mantém autenticação, isolamento entre grupos, preferências e cache de consultas no PostgreSQL. Consulte o [inventário validado por perfil](docs/quality/FUNCIONALIDADES_POR_PERFIL.md).
-
-| Área | Estado |
-| --- | --- |
-| Login, Gestão, carteiras e preferências | Implementados no MVP local, com administradores nominais e visão de equipe para o contador-líder |
-| Consulta pontual ao PNCP | Integrada à fonte oficial, com paginação, filtros e releitura do cache |
-| Documentos da contratação | Lista pública sob demanda com link oficial para cada documento |
-| Coleta por carteira | Primeiro incremento da Sprint 5 com execução por operador, progresso por página e deduplicação |
-| Agenda e atividade recente | Prévia visual com dados identificados como simulados |
-| Coleta contínua, alertas, análise de editais e contratos | Planejados no roadmap |
-| Homologação Ubuntu e migração para nuvem | Procedimentos documentados. Esta revisão aguarda validação no destino |
-
-## Executar localmente
-
-Na raiz do projeto, com PowerShell 7 e Docker em modo Linux:
+Pré-requisitos: Docker Desktop aberto, em modo Linux. Funciona no Windows PowerShell comum e no PowerShell 7.
 
 ```powershell
-pwsh -File infrastructure/mvp/start.ps1
+.\dev.ps1
 ```
 
-Abra o [portal local](http://127.0.0.1:8010/) e entre com uma conta provisionada. Para inicializar um volume novo com o primeiro administrador, execute o comando e defina a senha no prompt protegido:
+Na primeira vez, o build leva alguns minutos. No fim, o script mostra o endereço `http://127.0.0.1:8010/` e a senha das três contas de demonstração:
+
+| Conta | Papel |
+| --- | --- |
+| `admin.demo` | Administrador geral |
+| `lider.demo` | Contador-líder |
+| `contador.demo` | Contador |
+
+Outros comandos:
+
+| Comando | O que faz |
+| --- | --- |
+| `.\dev.ps1 front` | Abre a interface com recarga automática em `http://localhost:5173`. Precisa do Node 20 ou mais recente e da API rodando. |
+| `.\dev.ps1 logs` | Mostra os logs da API. |
+| `.\dev.ps1 down` | Para tudo. Os dados continuam salvos. |
+| `.\dev.ps1 reset` | Apaga o banco local, depois de pedir confirmação. |
+
+Se o Windows bloquear o script, rode antes `Set-ExecutionPolicy -Scope Process Bypass`.
+
+## Testar sem Docker local (direto na homologação)
+
+Na raiz do projeto, com PowerShell 7, Git e SSH, envie a versão atual para o servidor. Os arquivos ainda não commitados também vão:
 
 ```powershell
-docker compose -p naap-monitor-mvp -f infrastructure/compose.yaml -f infrastructure/compose.mvp.yaml run --rm --no-deps accounts-admin bootstrap-admin admin.local "Administrador local"
+pwsh -File .\infrastructure\homolog\update-admin.ps1 -Server tinaap@192.168.15.5
 ```
 
-[Primeiros acessos e atribuições](docs/security/PRIMEIRO_ADMIN.md) · [Roteiro de testes e apresentação](tests/README.md)
+O build da imagem acontece no servidor. Depois, abra o túnel descrito abaixo.
 
-Para testar com contas, carteiras e respostas do PNCP fictícias, use o [laboratório separado no Docker Desktop](tests/local-lab/README.md).
+## Acessar o servidor
 
-## Arquitetura e operação
+O servidor publica o app apenas em `127.0.0.1` do próprio servidor. Por isso o endereço não abre direto no navegador, mesmo quando o SSH funciona. É preciso abrir um túnel e deixar esse terminal aberto:
 
-| Documento | Conteúdo |
-| --- | --- |
-| [Mapa da arquitetura](docs/architecture/ARCHITECTURE.md) | Diretórios, módulos, dados, dependências e fronteiras do MVP |
-| [Páginas e API](docs/architecture/ROTAS.md) | Rotas, permissões, respostas e estados vazios |
-| [Identidade e desempenho](docs/quality/INTERFACE.md) | Padrões das telas e critérios de medição |
-| [Auditoria da revisão](docs/quality/AUDITORIA_MVP.md) | Achados, cobertura e pendências |
-| [Deploy Ubuntu e Portainer](docs/operacao/DEPLOY.md) | Preparação da VM, build, migrações e publicação privada |
-| [Backup e restauração](docs/operacao/BACKUP_RESTAURACAO.md) | Dump, integridade e ensaio de recuperação |
-| [Migração para nuvem](docs/operacao/MIGRACAO_NUVEM.md) | Preparação, transporte, restauração, corte e reversão |
-| [CI/CD da homologação](infrastructure/homolog/README.md) | Artefato, reconciliador e validação da revisão publicada |
+```powershell
+ssh -N -L 8011:127.0.0.1:8011 tinaap@192.168.15.5
+```
 
-[Índice da documentação](docs/README.md) · [Roadmap](PLANS.md) · [Segurança](SECURITY.md) · [Contribuição](CONTRIBUTING.md)
+Com o túnel aberto, acesse `http://127.0.0.1:8011/`. A homologação usa a porta 8011. Uma stack de produção normalmente usa a 8010. Os detalhes, inclusive o que fazer quando o SSH falha, estão em [docs/OPERACAO.md](docs/OPERACAO.md).
+
+## Estrutura
+
+```
+backend/mvp/        API FastAPI (sessão, carteiras, PNCP, avisos, solicitações, gestão)
+frontend/           SPA React + Vite; design.json é o design system
+infrastructure/     Docker Compose, migrações SQL, deploy de homologação e produção
+tests/              Testes automatizados
+docs/               ARQUITETURA.md e OPERACAO.md
+dev.ps1             Ambiente local em um comando
+```

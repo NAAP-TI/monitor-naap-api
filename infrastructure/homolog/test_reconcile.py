@@ -14,6 +14,8 @@ OTHER_REVISION = "b" * 40
 RUN = {"id": 123, "run_attempt": 2, "head_sha": REVISION, "event": "push",
        "head_branch": "main", "head_repository": {"full_name": reconcile.REPO},
        "status": "completed", "conclusion": "success"}
+DIRECT_ENV = {"GITHUB_REPOSITORY": reconcile.REPO, "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
+              "GITHUB_SHA": REVISION, "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2"}
 
 
 class DeploymentTest(unittest.TestCase):
@@ -42,6 +44,39 @@ class DeploymentTest(unittest.TestCase):
         self.assertIsNone(reconcile.approved_run(self.github, REVISION))
         self.github.json.return_value = {"workflow_runs": [RUN]}
         self.assertEqual(reconcile.approved_run(self.github, REVISION), RUN)
+
+    def test_direct_deploy_accepts_only_the_current_attempt_of_the_homolog_workflow(self):
+        live_run = RUN | {"path": ".github/workflows/homolog.yml@main", "status": "in_progress", "conclusion": None}
+        self.github.json.return_value = live_run
+        self.assertEqual(reconcile.workflow_run(self.github, DIRECT_ENV), live_run)
+        for env in ({"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_REF": "refs/heads/topic"},
+                    {"GITHUB_RUN_ATTEMPT": "1"}, {"GITHUB_SHA": OTHER_REVISION},
+                    {"GITHUB_REPOSITORY": "other/monitor-naap-api"}):
+            with self.subTest(env=env), self.assertRaises(reconcile.DeploymentError):
+                reconcile.workflow_run(self.github, DIRECT_ENV | env)
+        self.github.json.return_value = live_run | {"path": ".github/workflows/other.yml"}
+        with self.assertRaises(reconcile.DeploymentError):
+            reconcile.workflow_run(self.github, DIRECT_ENV)
+
+    @patch("reconcile.approved_run")
+    @patch("reconcile.normalize_source", return_value="0" * 64)
+    @patch("reconcile.download_release")
+    def test_direct_deploy_reuses_current_artifact_without_waiting_for_its_own_run(self, download, normalize, approve):
+        reconcile.reconcile(self.github, self.root, self.state, RUN)
+        download.assert_called_once()
+        self.assertEqual(download.call_args.args[:3], (self.github, RUN, REVISION))
+        approve.assert_not_called()
+        self.assertTrue((self.state / "deployed").is_file())
+
+    @patch("reconcile.download_release")
+    def test_direct_deploy_skips_superseded_or_previously_failed_revisions(self, download):
+        self.github.main.return_value = OTHER_REVISION
+        reconcile.reconcile(self.github, self.root, self.state, RUN)
+        self.github.main.return_value = REVISION
+        (self.state / "failed").write_text(REVISION + "\n")
+        with self.assertRaises(reconcile.DeploymentError):
+            reconcile.reconcile(self.github, self.root, self.state, RUN)
+        download.assert_not_called()
 
     def artifact(self, contents, *, correct_digest=True):
         archive = io.BytesIO()
@@ -73,14 +108,15 @@ class DeploymentTest(unittest.TestCase):
         for name in reconcile.HOST_CONFIG.values():
             (self.state / name).write_bytes(b"trusted\n")
 
-        panel_paths = ("frontend/mvp/react/package.json", "frontend/mvp/react/package-lock.json",
-                       "frontend/mvp/react/panels.jsx", "frontend/mvp/react/vite.config.js")
+        panel_paths = ("frontend/package.json", "frontend/package-lock.json", "frontend/index.html",
+                       "frontend/vite.config.js", "frontend/public/favicon.svg", "frontend/src/main.jsx",
+                       "frontend/src/pages/admin/People.jsx", "frontend/src/styles/app.css")
 
         def prepare(changed=False, with_link=False, unexpected_panel_file=False):
             with tarfile.open(source, "w:gz") as archive:
                 paths = (*reconcile.HOST_CONFIG, *panel_paths)
                 if unexpected_panel_file:
-                    paths += ("frontend/mvp/react/other.json",)
+                    paths += ("frontend/src/other.json",)
                 for name in paths:
                     data = b"changed\n" if changed and name.endswith(".yaml") else b"trusted\n"
                     entry = tarfile.TarInfo(name)

@@ -1,0 +1,89 @@
+# Arquitetura
+
+## Visão geral
+
+```mermaid
+flowchart LR
+  UI["SPA React (frontend/)"] -->|mesma origem| API["FastAPI (backend/mvp)"]
+  API --> PG["PostgreSQL 17"]
+  API --> PNCP["PNCP (consulta pública)"]
+  COL["collector (sob demanda)"] --> PNCP
+  COL --> PG
+  MIG["portfolio-migrations"] --> PG
+  CLI["accounts-admin (CLI)"] --> PG
+```
+
+Um só contêiner (`mvp`) serve a API e a interface. O Dockerfile compila a SPA com Node e copia `dist/` para a imagem Python. O FastAPI entrega os arquivos em `/static/` e devolve `index.html` para as rotas da SPA. A CSP é `default-src 'self'`, então fontes, ícones e scripts são todos locais, sem CDN. O Redis existe no compose base, mas nenhuma funcionalidade usa ainda.
+
+## Papéis
+
+| Papel | Como é definido | O que vê |
+| --- | --- | --- |
+| Administrador geral | `credential.general_admin` (criado com `bootstrap-admin` ou pela tela Administradores) | Início com visão de todos os grupos, Pessoas, Estrutura, Administradores, Avisos globais e liga/desliga de ferramentas. Só funciona quando `NAAP_PUBLIC_ORIGIN` está vazio, ou seja, em rede privada ou por túnel. |
+| Contador-líder | `credential.team_lead` dentro de um grupo | Tudo do contador, mais Equipe (carteiras dos colegas) e Relatórios (exportação em CSV e impressão). |
+| Contador | conta comum de um grupo | Início, Carteira (adiciona e remove clientes e faz anotações), Licitações, Avisos, Solicitações, Ferramentas e Perfil. |
+
+Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O aviso do administrador pode ser global ou de um grupo.
+
+## Pastas
+
+| Caminho | Conteúdo |
+| --- | --- |
+| `backend/mvp/app.py` | App FastAPI, headers de segurança, consulta PNCP com cache e entrega da SPA |
+| `backend/mvp/auth.py`, `accounts.py` | Login, cookies de sessão, conferência de origem, conexões por papel do PostgreSQL e hash scrypt |
+| `backend/mvp/workspace.py` | Avisos, pessoas, solicitações, adição e remoção de clientes, relatório da equipe, ferramentas e visão geral do admin |
+| `backend/mvp/general_admin.py` | Gestão de grupos, contas, liderança e administradores |
+| `backend/mvp/notification_preferences.py`, `portfolio_notes.py` | Preferências de aviso e anotações particulares |
+| `backend/mvp/pncp.py`, `storage.py`, `collector.py` | Cliente PNCP validado, snapshots em cache e coleta por CNPJ |
+| `backend/mvp/provision.py`, `demo.py` | CLI administrativa e contas de demonstração do `dev.ps1` |
+| `frontend/design.json` | Design system: paleta 60-30-10 com contraste AA, tipografia, grid de 4/8 px e componentes |
+| `frontend/src/` | `api.js` (sessão e erros), `router.jsx`, `App.jsx` (rotas por papel), `components/` (UI e Shell), `pages/`, `tools/` (calculadoras) e `styles/` |
+| `infrastructure/compose*.yaml` | Base (Postgres e Redis), MVP e ajustes de produção |
+| `infrastructure/database/` | Migração 0001 (carteiras), fixtures e verificação SQL |
+| `infrastructure/auth/` | Migrações 0002 a 0010 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
+| `infrastructure/homolog/` | Pacote do CI, reconciliador e atualizador do servidor de homologação |
+| `infrastructure/production/`, `mvp/` | Exemplo de Nginx, preparação de produção e init do schema de cache |
+
+## Dados e segurança
+
+- **Esquemas.** `naap_portfolio` guarda grupos (tenants), municípios, entidades, atribuições e auditoria. `naap_auth` guarda credenciais, sessões, preferências, anotações, avisos, solicitações e configuração das ferramentas. `naap_mvp` guarda os snapshots do PNCP.
+- **Isolamento.** A API nunca acessa tabelas diretamente. Ela chama funções `SECURITY DEFINER` passando o digest da sessão, e cada função confere o papel e o grupo. Há três papéis de conexão: `naap_portfolio_api` para membros, `naap_general_admin_api` para o admin (senha derivada dos dois segredos) e `naap_mvp_reader` para o cache.
+- **Escritas.** Exigem cookie de sessão, cabeçalho `X-NAAP-Session` igual ao da aba e `Origin` conferida. Os erros do banco viram HTTP: 42501 vira 403, P0002 vira 404, violação de unicidade vira 409 e erro de validação vira 422.
+- **Regras confirmadas.** Cada cliente pertence a um único grupo por vez, e a transferência entre grupos é decisão da gestão. Os dados do PNCP são a fonte primária. Informação ausente fica nula, nunca é inventada.
+
+## API
+
+| Rota | Quem usa |
+| --- | --- |
+| `GET/POST/DELETE /api/sessao` | Todos |
+| `GET /api/minhas-carteiras`, `PUT /api/perfil/carteiras/{ibge}/anotacao` | Membros |
+| `POST /api/minhas-carteiras/clientes`, `.../clientes/remover` | Membros |
+| `GET /api/licitacoes`, `POST /api/licitacoes/atualizar`, `GET /api/licitacoes/documentos` | Membros |
+| `GET/POST /api/avisos`, `DELETE /api/avisos/{id}` | Todos (o escopo depende do papel) |
+| `GET /api/pessoas`, `GET/POST /api/solicitacoes`, `POST /api/solicitacoes/{id}/resposta` | Membros |
+| `GET /api/perfil/equipe`, `GET /api/perfil/equipe/relatorio` | Contador-líder |
+| `GET/PUT /api/perfil/notificacoes` | Membros |
+| `GET /api/ferramentas`, `PUT /api/ferramentas/{chave}` | Todos lêem, só o admin altera |
+| `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral` | Administrador geral |
+| `GET /api/saude` | Healthcheck |
+
+As rotas antigas `/minhas-carteiras`, `/perfil/licitacoes` e `/perfil/equipe` redirecionam (308) para `/carteira`, `/licitacoes` e `/equipe`.
+
+## Ferramentas do contador
+
+Todas rodam no navegador e não enviam dados ao servidor.
+
+- **Prazos de licitação.** Calcula os prazos mínimos do art. 55 da Lei 14.133/2021 em dias úteis, considerando os feriados nacionais (inclusive os móveis) e os feriados locais informados.
+- **Limites de dispensa.** Usa os valores de 2026 do Decreto 12.807/2025: art. 75 I R$ 130.984,20, art. 75 II R$ 65.492,11 e art. 95 §2º R$ 13.098,41.
+- **Índices constitucionais.** Educação 25% (CF art. 212), saúde 15% (LC 141), Fundeb 70% (Lei 14.113 art. 26) e pessoal na LRF (54%, prudencial 51,3%, alerta 48,6%).
+- **Validador de CNPJ**, que já aceita o formato alfanumérico.
+- **Reajuste contratual** por índice acumulado.
+
+Os valores legais ficam em `frontend/src/tools/calculators.jsx`. Atualize-os quando sair um novo decreto anual.
+
+## Decisões
+
+- **Monólito modular.** Um serviço, um banco e fronteiras definidas por módulo e por esquema.
+- **Isolamento no banco.** O isolamento entre grupos é garantido no PostgreSQL, e não apenas na API.
+- **Humano no circuito.** Análises e recomendações exigem aprovação antes de qualquer envio externo. Apenas alertas factuais oficiais podem ser automáticos.
+- **Processamento assíncrono.** Fica para quando a coleta contínua e o envio de alertas forem aprovados. Hoje o coletor roda sob demanda.

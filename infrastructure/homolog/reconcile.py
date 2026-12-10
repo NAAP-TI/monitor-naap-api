@@ -31,11 +31,14 @@ HOST_CONFIG = {
 }
 SOURCE_PATH = re.compile(
     r"(?:\.dockerignore|backend/mvp/(?:[a-z0-9_]+\.py|Dockerfile|requirements\.txt)|"
-    r"frontend/mvp/(?:[a-z0-9_-]+\.(?:html|js|css)|react/(?:package(?:-lock)?\.json|panels\.jsx|vite\.config\.js))|"
+    r"frontend/(?:package(?:-lock)?\.json|index\.html|vite\.config\.js|public/[a-z0-9_-]+\.(?:svg|png|ico)|"
+    r"src/(?:[a-z0-9_]+/){0,2}[A-Za-z0-9_-]+\.(?:jsx?|css))|"
     r"infrastructure/(?:compose(?:\.mvp)?\.yaml|mvp/init\.sh|"
     r"database/(?:migrate\.sql|migrations/[a-z0-9_]+\.sql)|auth/(?:migrate\.sh|[a-z0-9_]+\.sql)))"
 )
-SOURCE_DIRS = {"backend", "backend/mvp", "frontend", "frontend/mvp", "frontend/mvp/react", "infrastructure",
+SOURCE_DIRS = {"backend", "backend/mvp", "frontend", "frontend/public", "frontend/src", "frontend/src/components",
+               "frontend/src/pages", "frontend/src/pages/admin", "frontend/src/styles", "frontend/src/tools",
+               "infrastructure",
                "infrastructure/auth", "infrastructure/database", "infrastructure/database/migrations",
                "infrastructure/mvp"}
 
@@ -87,6 +90,23 @@ def approved_run(github, revision):
     if newest and newest["status"] == "completed" and newest["conclusion"] == "success":
         return newest
     return None
+
+
+def workflow_run(github, environment):
+    revision = environment.get("GITHUB_SHA", "")
+    run_id = environment.get("GITHUB_RUN_ID", "")
+    attempt = environment.get("GITHUB_RUN_ATTEMPT", "")
+    if (environment.get("GITHUB_REPOSITORY", "").lower() != REPO.lower()
+            or environment.get("GITHUB_EVENT_NAME") != "push" or environment.get("GITHUB_REF") != "refs/heads/main"
+            or not SHA.fullmatch(revision) or not run_id.isdecimal() or not attempt.isdecimal()):
+        raise DeploymentError("O deploy direto exige uma execução de push na main neste repositório.")
+    run = github.json(f"/actions/runs/{int(run_id)}")
+    if (run["id"] != int(run_id) or run["run_attempt"] != int(attempt) or run["head_sha"] != revision
+            or run["head_branch"] != "main" or run["event"] != "push"
+            or run["path"].split("@", 1)[0] != ".github/workflows/homolog.yml"
+            or run["head_repository"]["full_name"].lower() != REPO.lower()):
+        raise DeploymentError("A execução do GitHub não corresponde ao workflow de homologação.")
+    return run
 
 
 def download_release(github, run, revision, destination):
@@ -151,8 +171,11 @@ def normalize_source(source, destination, state):
     return hashlib.sha256(destination.read_bytes()).hexdigest()
 
 
-def reconcile(github, root, state):
+def reconcile(github, root, state, direct_run=None):
     revision = github.main()
+    if direct_run and direct_run["head_sha"] != revision:
+        print("A main avançou. A execução mais recente avaliará o deploy.")
+        return
     active = root / "stack" / ".naap-homolog-revision"
     if active.is_symlink() or not active.is_file():
         raise DeploymentError("Instalação existente da homologação não localizada.")
@@ -162,9 +185,11 @@ def reconcile(github, root, state):
     if completed.is_file() and completed.read_text().strip() == f"{revision} {digest}":
         return
     if blocked.is_file() and blocked.read_text().strip() == revision:
+        if direct_run:
+            raise DeploymentError(f"Deploy de {revision} aguarda revisão da falha anterior.")
         print(f"Deploy de {revision} aguarda revisão da falha anterior.")
         return
-    run = approved_run(github, revision)
+    run = direct_run or approved_run(github, revision)
     if not run:
         print(f"Aguardando CI verde na main para {revision}.")
         return
@@ -202,16 +227,24 @@ def main():
         raise DeploymentError("Diretórios da homologação e do CD precisam existir.")
     if any(path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077 for path in (root, state)):
         raise DeploymentError("Diretórios da homologação e do CD devem ser privados.")
-    secret = state / "github-token"
-    mode = secret.lstat()
-    if not stat.S_ISREG(mode.st_mode) or mode.st_uid != os.getuid() or mode.st_mode & 0o077:
-        raise DeploymentError("O token deve ser um arquivo regular privado do operador.")
-    token = secret.read_text(encoding="ascii").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_]+", token):
+    direct = sys.argv[1:] == ["--github-actions"]
+    if direct:
+        token = os.environ.pop("NAAP_ACTIONS_TOKEN", "")
+    elif len(sys.argv) == 1:
+        secret = state / "github-token"
+        mode = secret.lstat()
+        if not stat.S_ISREG(mode.st_mode) or mode.st_uid != os.getuid() or mode.st_mode & 0o077:
+            raise DeploymentError("O token deve ser um arquivo regular privado do operador.")
+        token = secret.read_text(encoding="ascii").strip()
+    else:
+        raise DeploymentError("Modo de deploy desconhecido.")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", token):
         raise DeploymentError("Formato de token inválido.")
+    github = GitHub(token)
     with (state / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        reconcile(GitHub(token), root, state)
+        run = workflow_run(github, os.environ) if direct else None
+        reconcile(github, root, state, run)
 
 
 if __name__ == "__main__":
