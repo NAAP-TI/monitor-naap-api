@@ -1,15 +1,16 @@
 import {
   AlertTriangle, ArrowRight, BellRing, Briefcase, Building2, CalendarClock, FileSearch, Inbox, Landmark, Megaphone,
-  Plus, Users, Wrench,
+  Network, Plus, Users, Wrench,
 } from "lucide-react";
 import { api } from "../api.js";
 import { useProfile } from "../App.jsx";
 import { Link, useRouter } from "../router.jsx";
 import {
-  Badge, Bars, Button, Card, Empty, LoadingCard, Metric, ROLE, displayName, formatDate, number, timeAgo, useLoad,
+  Badge, Bars, Button, Card, Empty, LoadingCard, Metric, ROLE, displayName, formatDate, number, useLoad,
 } from "../components/ui.jsx";
-import { NoticeItem } from "./Notices.jsx";
+import { NoticeItem, activeSystem } from "./Notices.jsx";
 import { TOOL_LIST } from "./Tools.jsx";
+import { ActivityItem } from "./admin/Activity.jsx";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const greeting = () => {
@@ -78,6 +79,17 @@ function RecentNotices({ notices }) {
   );
 }
 
+function SystemNotices({ notices }) {
+  const active = notices.filter(activeSystem).slice(0, 3);
+  if (!active.length) return null;
+  return (
+    <Card title="Comunicados do sistema" description="Manutenções, novidades e atualizações publicadas pela administração." flush className="system-card"
+      action={<Link to="/avisos" className="btn ghost sm">Mural <ArrowRight size={16} aria-hidden="true" /></Link>}>
+      <div>{active.map((item) => <NoticeItem key={item.id} notice={item} />)}</div>
+    </Card>
+  );
+}
+
 function ToolShortcuts() {
   const tools = useLoad(() => api("/api/ferramentas"));
   const enabled = TOOL_LIST.filter((tool) => tools.data?.[tool.key]).slice(0, 4);
@@ -134,7 +146,9 @@ function MemberHome() {
             ? `Você acompanha ${profile.group}. Veja a carga da equipe, os prazos e o que espera resposta.`
             : pending > 0
               ? `Você tem ${pending} ${pending === 1 ? "solicitação esperando" : "solicitações esperando"} sua resposta.`
-              : "Tudo em dia por aqui. Confira os avisos e as licitações dos seus clientes."}
+              : cities === 0
+                ? "Sua carteira ainda está vazia. Adicione as prefeituras e entidades que você atende."
+                : "Tudo em dia por aqui. Confira os avisos e as licitações dos seus clientes."}
         </Hero>
         <div className="metrics enter">
           {lead ? (
@@ -158,6 +172,7 @@ function MemberHome() {
       ) : (
         <div className="grid grid-main enter">
           <div className="grid">
+            <SystemNotices notices={data.data.notices} />
             {lead && (
               <Card title="Carga por pessoa" description="Municípios atribuídos em cada carteira da equipe." action={<Link to="/equipe" className="btn ghost sm">Equipe</Link>}>
                 {members.length === 0 ? <Empty title="Equipe sem pessoas ativas" /> : (
@@ -165,7 +180,7 @@ function MemberHome() {
                 )}
               </Card>
             )}
-            <RecentNotices notices={data.data.notices} />
+            <RecentNotices notices={data.data.notices.filter((item) => !activeSystem(item))} />
           </div>
           <div className="grid" style={{ alignContent: "start" }}>
             <Deadlines notices={data.data.notices} />
@@ -177,22 +192,6 @@ function MemberHome() {
   );
 }
 
-const ACTIONS = {
-  "group.created": "criou um grupo", "account.created": "cadastrou uma pessoa", "account.disabled": "desativou uma conta",
-  "assignment.created": "atribuiu um cliente", "assignment.revoked": "revogou um cliente", "notice.created": "publicou um aviso",
-  "notice.archived": "arquivou um aviso", "request.created": "enviou uma solicitação", "request.answered": "respondeu uma solicitação",
-  "request.declined": "recusou uma solicitação", "portfolio.self_assigned": "adicionou um cliente à carteira",
-  "portfolio.self_released": "removeu um cliente da carteira", "portfolio_note.updated": "atualizou uma anotação",
-  "team_lead.granted": "definiu uma liderança", "team_lead.revoked": "removeu uma liderança", "tool.enabled": "ativou uma ferramenta",
-  "tool.disabled": "desativou uma ferramenta", "municipality.created": "cadastrou um município", "entity.created": "cadastrou uma entidade", "administrator.created": "cadastrou um administrador", "administrator.revoked": "revogou um administrador",
-};
-
-function actorName(actor) {
-  if (!actor || actor.startsWith("local-operator")) return "Operação";
-  if (actor.startsWith("general-admin")) return "Administração";
-  return displayName(actor);
-}
-
 function AdminHome() {
   const profile = useProfile();
   const { navigate } = useRouter();
@@ -200,6 +199,8 @@ function AdminHome() {
   const groups = data.data?.groups ?? [];
   const total = (key) => groups.reduce((sum, group) => sum + group[key], 0);
   const unassigned = total("unassigned_people");
+  const people = total("members");
+  const clients = total("municipalities") + total("entities");
 
   return (
     <div className="page">
@@ -208,18 +209,26 @@ function AdminHome() {
           overline={`Administração geral · ${longDate()}`}
           title={`${greeting()}, ${displayName(profile.account).split(" ")[0]}.`}
           actions={<>
-            <Link to="/gestao/pessoas" className="btn highlight lg"><Users size={18} aria-hidden="true" /> Gerenciar pessoas</Link>
+            {people === 0
+              ? <Link to="/gestao/mapa" className="btn highlight lg"><Network size={18} aria-hidden="true" /> Montar o Mapa de grupos</Link>
+              : clients === 0
+                ? <Link to="/gestao/estrutura" className="btn highlight lg"><Landmark size={18} aria-hidden="true" /> Cadastrar clientes</Link>
+                : <Link to="/gestao/pessoas" className="btn highlight lg"><Users size={18} aria-hidden="true" /> Gerenciar pessoas</Link>}
             <Link to="/avisos">Publicar aviso geral</Link>
           </>}
         >
-          {unassigned > 0
-            ? `${unassigned} ${unassigned === 1 ? "pessoa ainda não tem" : "pessoas ainda não têm"} carteira atribuída. Comece por elas.`
-            : "Toda a equipe está com carteira atribuída. Acompanhe os grupos e a atividade recente."}
+          {!data.data ? null
+            : groups.length === 0 ? "Nenhum grupo cadastrado ainda. Comece criando os grupos e as pessoas no Mapa de grupos."
+              : people === 0 ? "Nenhum contador ou líder cadastrado ainda. Cadastre a equipe no Mapa de grupos."
+                : clients === 0 ? "Nenhuma prefeitura ou entidade cadastrada ainda. Mapeie os clientes de cada grupo em Clientes."
+                  : unassigned > 0
+                    ? `${unassigned} ${unassigned === 1 ? "pessoa ainda não tem" : "pessoas ainda não têm"} carteira atribuída. Comece por elas.`
+                    : "Todas as pessoas cadastradas têm carteira atribuída."}
         </Hero>
         <div className="metrics enter">
           <Metric icon={Building2} label="Grupos" value={number.format(groups.length)} onClick={() => navigate("/gestao/mapa")} />
-          <Metric icon={Users} label="Pessoas ativas" value={number.format(total("members"))} tone="info" onClick={() => navigate("/gestao/pessoas")} />
-          <Metric icon={Landmark} label="Clientes cadastrados" value={number.format(total("municipalities") + total("entities"))} hint={`${number.format(total("municipalities"))} municípios · ${number.format(total("entities"))} entidades`} onClick={() => navigate("/gestao/estrutura")} />
+          <Metric icon={Users} label="Pessoas ativas" value={number.format(people)} tone="info" onClick={() => navigate("/gestao/pessoas")} />
+          <Metric icon={Landmark} label="Clientes cadastrados" value={number.format(clients)} hint={`${number.format(total("municipalities"))} municípios · ${number.format(total("entities"))} entidades`} onClick={() => navigate("/gestao/estrutura")} />
           <Metric icon={Megaphone} tone="gold" label="Avisos na semana" value={number.format(data.data?.notices_7d ?? 0)} onClick={() => navigate("/avisos")} />
         </div>
       </div>
@@ -229,9 +238,9 @@ function AdminHome() {
       ) : (
         <div className="grid grid-main enter">
           <Card title="Grupos de trabalho" description="Pessoas, carteiras e monitoramento por grupo." flush
-            action={<Link to="/gestao/estrutura" className="btn ghost sm">Gerenciar</Link>}>
+            action={<Link to="/gestao/mapa" className="btn ghost sm">Mapa de grupos</Link>}>
             {groups.length === 0 ? (
-              <Empty title="Nenhum grupo criado" action={<Link to="/gestao/estrutura" className="btn primary"><Plus size={18} aria-hidden="true" /> Criar grupo</Link>}>
+              <Empty title="Nenhum grupo criado" action={<Link to="/gestao/mapa" className="btn primary"><Plus size={18} aria-hidden="true" /> Criar no Mapa de grupos</Link>}>
                 Grupos organizam as equipes de contadores e suas carteiras de clientes.
               </Empty>
             ) : (
@@ -245,7 +254,7 @@ function AdminHome() {
                         <td className="r" data-label="Pessoas">{number.format(group.members)}</td>
                         <td className="r" data-label="Municípios">{number.format(group.municipalities)}</td>
                         <td className="r" data-label="Entidades">{number.format(group.entities)}</td>
-                        <td className="r" data-label="Sem carteira">{group.unassigned_people ? <Badge tone="warning">{group.unassigned_people}</Badge> : <Badge tone="success">0</Badge>}</td>
+                        <td className="r" data-label="Sem carteira">{group.members === 0 ? <span className="subtle">—</span> : group.unassigned_people ? <Badge tone="warning">{group.unassigned_people}</Badge> : <Badge tone="success">0</Badge>}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -254,23 +263,19 @@ function AdminHome() {
             )}
           </Card>
           <div className="grid" style={{ alignContent: "start" }}>
-            <Card title="Atividade recente" description="Últimas ações registradas na auditoria.">
-              {data.data.recent_activity.length === 0 ? <p className="muted">Nada registrado ainda.</p> : (
+            <Card title="Atividade das equipes" description="Últimas ações de líderes e contadores."
+              action={data.data.recent_activity.length > 0 && <Link to="/gestao/atividade" className="btn ghost sm">Log completo <ArrowRight size={16} aria-hidden="true" /></Link>}>
+              {data.data.recent_activity.length === 0 ? (
+                <p className="muted">{people === 0 ? "Sem atividade: nenhum contador cadastrado ainda." : "Nenhuma ação de líderes ou contadores registrada ainda."}</p>
+              ) : (
                 <ol className="timeline">
-                  {data.data.recent_activity.map((event, index) => (
-                    <li key={index}>
-                      <span>
-                        <strong>{actorName(event.actor)}</strong> {ACTIONS[event.action] ?? event.action}
-                        <span className="subtle"> · {event.group} · {timeAgo(event.at)}</span>
-                      </span>
-                    </li>
-                  ))}
+                  {data.data.recent_activity.map((event) => <ActivityItem key={event.id} event={event} />)}
                 </ol>
               )}
             </Card>
             <Card title="Atalhos" flush>
               <ul className="list">
-                {[["/gestao/estrutura", "Cadastrar município ou entidade", Landmark], ["/ferramentas", "Ligar ou desligar ferramentas", Wrench], ["/avisos", "Publicar aviso para todos", BellRing], ["/gestao/administradores", "Revisar administradores", Briefcase]].map(([href, label, Icon]) => (
+                {[["/gestao/estrutura", "Cadastrar prefeitura ou entidade", Landmark], ["/ferramentas", "Ligar ou desligar ferramentas", Wrench], ["/avisos", "Publicar aviso para todos", BellRing], ["/gestao/administradores", "Revisar administradores", Briefcase]].map(([href, label, Icon]) => (
                   <li key={href}><Link to={href} className="list-item"><span className="metric-icon"><Icon size={18} aria-hidden="true" /></span><span className="grow"><strong>{label}</strong></span><ArrowRight size={16} aria-hidden="true" className="subtle" /></Link></li>
                 ))}
               </ul>

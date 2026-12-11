@@ -15,7 +15,7 @@ const NAV = {
       ["/", "Visão geral", LayoutGrid],
       ["/gestao/mapa", "Mapa de grupos", Network],
       ["/gestao/pessoas", "Pessoas e acessos", Users],
-      ["/gestao/estrutura", "Grupos e clientes", Building2],
+      ["/gestao/estrutura", "Clientes", Building2],
       ["/gestao/administradores", "Administradores", ShieldCheck],
     ]],
     ["Operação", [

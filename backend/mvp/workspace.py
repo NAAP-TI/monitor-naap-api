@@ -1,11 +1,11 @@
 """Avisos, solicitações entre contadores, carteira gerida pelo contador, relatórios e ferramentas."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -27,7 +27,7 @@ class Strict(BaseModel):
 
 
 class NoticeIn(Strict):
-    kind: Literal["licitacao", "prazo", "servico", "geral"]
+    kind: Literal["licitacao", "prazo", "servico", "geral", "manutencao", "novidade", "atualizacao"]
     severity: Literal["info", "atencao", "critico"] = "info"
     title: Short
     body: Long = ""
@@ -205,3 +205,12 @@ def set_tool(tool: Literal[TOOLS], payload: ToolIn, session: Session, request: R
 def overview(session: Session):
     general(session)
     return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_overview(%s)", session.digest)
+
+
+@router.get("/gestao/atividade")
+def activity(session: Session, antes: datetime | None = None, grupo: UUID | None = None,
+             limite: int = Query(50, ge=1, le=200)):
+    """Log das ações de contadores e líderes (sem ações da administração), do mais recente ao mais antigo."""
+    general(session)
+    return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_activity(%s, %s, %s, %s)",
+                session.digest, antes, grupo, limite)

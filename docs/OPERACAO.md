@@ -49,11 +49,33 @@ O `cloudflared` roda como serviço no próprio servidor e encaminha `https://mon
 echo 'NAAP_TUNNEL_ORIGIN=https://monitor.dcnaap.com.br' >> ~/naap-monitor-homolog/stack/homolog.env
 ```
 
-Pelo endereço do túnel entram só contadores e líderes, com cookie `Secure`. O administrador geral e a Gestão continuam só pelo túnel SSH (`http://127.0.0.1:8011`): pelo Cloudflare, o login do administrador geral é recusado e `/api/gestao` responde 404. Os e-mails de notificação passam a ter link para esse endereço.
+Pelo endereço do túnel entram contadores e líderes, com cookie `Secure`. O administrador geral e a Gestão só funcionam por ali com o Cloudflare Access ativo e configurado na aplicação (§2.2). Sem isso, pelo Cloudflare o login do administrador geral é recusado, `/api/gestao` responde 404 e a Gestão fica só pelo túnel SSH (`http://127.0.0.1:8011`). Os e-mails de notificação passam a ter link para esse endereço.
 
 Não use `NAAP_PUBLIC_ORIGIN` na homologação. Ele é o modo de produção: desliga a Gestão de vez, exige HTTPS em todas as origens (o acesso pelo túnel SSH deixa de logar) e o deploy (`update-admin.sh`) recusa o arquivo.
 
 **Enquanto o Cloudflare Access não estiver ativo, o endereço fica aberto na internet, protegido só pelo login.** Não divulgue o link. Para ativar: Cloudflare Zero Trust > Access > Applications > Add an application > Self-hosted, domínio `monitor.dcnaap.com.br`, política Allow com os e-mails da equipe (ou "Emails ending in @naap.com.br") e login por código de e-mail (One-time PIN). No `cloudflared`, não defina `httpHostHeader`, porque a aplicação precisa receber o nome original.
+
+### 2.2 Administrador geral pelo Cloudflare (Zero Trust)
+
+A aplicação libera a Gestão pelo endereço do túnel só quando a requisição chega com o token do Cloudflare Access (cabeçalho `Cf-Access-Jwt-Assertion`) assinado pela sua equipe, com a audiência da aplicação, dentro da validade e com um e-mail da lista de administradores. A senha do administrador continua obrigatória. O código fica em `backend/mvp/access.py`.
+
+1. Ative o Access em `monitor.dcnaap.com.br` como descrito acima. A política Allow precisa incluir os e-mails dos contadores **e** o seu.
+2. Em Zero Trust > Access > Applications > (a aplicação) > Overview, copie o **Application Audience (AUD) Tag**. Em Settings > Custom Pages (ou no topo do painel), anote o **Team domain**, no formato `<equipe>.cloudflareaccess.com`.
+3. No servidor, acrescente ao `homolog.env` (valores de exemplo):
+
+   ```bash
+   cat >> ~/naap-monitor-homolog/stack/homolog.env <<'EOF'
+   NAAP_ACCESS_TEAM_DOMAIN=<equipe>.cloudflareaccess.com
+   NAAP_ACCESS_AUD=<AUD Tag>
+   NAAP_ACCESS_ADMIN_EMAILS=seu.email@naap.com.br
+   EOF
+   ```
+
+   Vários administradores: separe os e-mails por vírgula. Enquanto qualquer uma das três estiver vazia, a Gestão continua só por SSH.
+4. Como o `compose.mvp.yaml` passou a repassar essas variáveis, rode `pwsh -File .\infrastructure\homolog\setup-runner.ps1` **antes** do push.
+5. Depois do deploy, entre por `https://monitor.dcnaap.com.br` com o e-mail listado (código do Access) e faça login com o usuário de administrador. Se a Gestão não abrir, `docker logs` do serviço `mvp` mostra "Token do Cloudflare Access recusado" com o motivo (audiência, emissor ou validade).
+
+O servidor precisa de saída HTTPS para `<equipe>.cloudflareaccess.com`, de onde vêm as chaves públicas (guardadas por uma hora).
 
 ## 3. Atualizar a homologação
 
@@ -79,7 +101,9 @@ Os demais usuários, grupos, lideranças e administradores são criados pela int
 
 **Estrutura das equipes em lote:** em Gestão > Mapa de grupos > Importar estrutura, cole uma linha por grupo (`Grupo A: Laura, Matheus e Fabio Henrique (líder)`). A prévia mostra o que será criado; nada é apagado, e grupos ou pessoas que já existem (mesmo nome no mesmo grupo) são mantidos, só ganhando a liderança se marcada. As contas novas recebem senha inicial aleatória, exibida uma única vez para ser copiada e entregue por canal seguro.
 
-**Contratação individual:** em Gestão > Mapa de grupos, use **Novo grupo** ou **Nova pessoa** (nome, grupo, papel de contador ou contador-líder; usuário e senha provisória são sugeridos e mostrados uma vez ao final). O mesmo cadastro existe em Pessoas e acessos e em Grupos e clientes.
+**Contratação individual:** em Gestão > Mapa de grupos, use **Novo grupo** ou **Nova pessoa** (nome, grupo, papel de contador ou contador-líder; usuário e senha provisória são sugeridos e mostrados uma vez ao final). Pessoas e acessos também cadastra pessoas no grupo selecionado. Prefeituras e entidades ficam em Gestão > Clientes.
+
+**Comunicados do sistema:** em Avisos > Publicar aviso, escolha Manutenção programada, Novidade ou Atualização do sistema. Vai para todos os contadores e líderes (sino, mural e painel inicial) e para os canais externos de quem recebe avisos. Publique a manutenção antes de rodar um deploy que derrube o sistema.
 
 **Senhas:** toda senha definida pela Gestão (cadastro individual ou importação) e toda redefinição pela CLI (`reset-password`) é provisória: no próximo login, o contador ou líder só entra no sistema depois de criar a própria senha. A qualquer momento, cada um troca a senha em Meu perfil > Trocar senha; as outras sessões abertas da conta são encerradas. O administrador geral continua trocando senha por outro administrador.
 
@@ -117,7 +141,7 @@ Para retomar uma coleta, repita os mesmos filtros. `--replay` reprocessa uma jan
 
 ### 6.1 Conferência de IBGE e CNPJ dos clientes
 
-Os formulários de cliente (Minha carteira e Grupos e clientes) só aceitam municípios da tabela do IBGE embutida na API (`backend/mvp/municipios.py`, 5.571 municípios) e conferem cada CNPJ antes de gravar: dígitos verificadores, consulta à Receita pela BrasilAPI e, se ela falhar, ao PNCP. O CNPJ de outro município é recusado.
+Os formulários de cliente (Minha carteira e Gestão > Clientes) só aceitam municípios da tabela do IBGE embutida na API (`backend/mvp/municipios.py`, 5.571 municípios) e conferem cada CNPJ antes de gravar: dígitos verificadores, consulta à Receita pela BrasilAPI e, se ela falhar, ao PNCP. O CNPJ de outro município é recusado.
 
 - O servidor precisa de saída HTTPS para `brasilapi.com.br` e `pncp.gov.br`. Para conferir: `curl -s https://brasilapi.com.br/api/cnpj/v1/<CNPJ> | head -c 300`.
 - Cada consulta fica 30 dias em `naap_auth.cnpj_directory`. Para forçar nova consulta de um CNPJ: `DELETE FROM naap_auth.cnpj_directory WHERE cnpj = '<CNPJ>';`.

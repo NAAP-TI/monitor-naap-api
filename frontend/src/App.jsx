@@ -14,6 +14,7 @@ import Tools from "./pages/Tools.jsx";
 import People from "./pages/admin/People.jsx";
 import Structure from "./pages/admin/Structure.jsx";
 import GroupMap from "./pages/admin/GroupMap.jsx";
+import Activity from "./pages/admin/Activity.jsx";
 import Administrators from "./pages/admin/Administrators.jsx";
 import Profile from "./pages/Profile.jsx";
 import FirstAccess from "./pages/FirstAccess.jsx";
@@ -39,7 +40,8 @@ const ROUTES = {
   "/ferramentas": { title: "Ferramentas", element: Tools, roles: ["admin", "lider", "contador"], prefix: true },
   "/gestao/mapa": { title: "Mapa de grupos", element: GroupMap, roles: ["admin"] },
   "/gestao/pessoas": { title: "Pessoas e acessos", element: People, roles: ["admin"] },
-  "/gestao/estrutura": { title: "Grupos e clientes", element: Structure, roles: ["admin"] },
+  "/gestao/estrutura": { title: "Clientes", element: Structure, roles: ["admin"] },
+  "/gestao/atividade": { title: "Log de atividade", element: Activity, roles: ["admin"] },
   "/gestao/administradores": { title: "Administradores", element: Administrators, roles: ["admin"] },
   "/perfil": { title: "Meu perfil", element: Profile, roles: ["admin", "lider", "contador"] },
 };

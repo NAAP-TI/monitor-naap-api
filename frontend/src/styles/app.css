@@ -560,3 +560,9 @@ button.metric:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
 .access-sheet { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--s4); margin: 0; padding: var(--s3) var(--s4); border-radius: var(--r-md); background: var(--sunken); }
 .access-sheet dt { color: var(--text-3); font-size: 13px; }
 .access-sheet dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+
+/* Comunicados do sistema e log de atividade */
+.notice.system { box-shadow: inset 3px 0 0 var(--wine-500); }
+.notice.system .notice-icon { background: var(--wine-50); color: var(--wine-600); }
+.system-card { border-color: var(--wine-100); }
+.activity-target { font-weight: 650; }

@@ -32,7 +32,7 @@ class Assets(StaticFiles):
 FRONTEND = Path(os.environ.get("NAAP_FRONTEND_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 SPA_ROUTES = {
     "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil",
-    "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/administradores",
+    "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores",
 }
 LEGACY_ROUTES = {"/minhas-carteiras": "/carteira", "/perfil/licitacoes": "/licitacoes", "/perfil/equipe": "/equipe"}
 

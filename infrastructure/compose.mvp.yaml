@@ -21,6 +21,10 @@ services:
       NAAP_AUTH_DB_PASSWORD_FILE: /run/secrets/auth_db_password
       NAAP_PUBLIC_ORIGIN: ${NAAP_PUBLIC_ORIGIN:-}
       NAAP_TUNNEL_ORIGIN: ${NAAP_TUNNEL_ORIGIN:-}
+      # Gestão pelo túnel só com Cloudflare Access validado (vazias = Gestão só por SSH).
+      NAAP_ACCESS_TEAM_DOMAIN: ${NAAP_ACCESS_TEAM_DOMAIN:-}
+      NAAP_ACCESS_AUD: ${NAAP_ACCESS_AUD:-}
+      NAAP_ACCESS_ADMIN_EMAILS: ${NAAP_ACCESS_ADMIN_EMAILS:-}
       NAAP_LOCAL_ADMIN_DEMO: ${NAAP_LOCAL_ADMIN_DEMO:-0}
       NAAP_NOTIFIER: ${NAAP_NOTIFIER:-1}
       NAAP_NOTIFICATIONS_DIR: /run/naap-notifications

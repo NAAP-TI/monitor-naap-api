@@ -217,6 +217,32 @@ def verify_general_admin(settings, foreign_group, stored, password):
                            json={"ibge": "2600302", "cnpj": GRAVATA, "entity": "Trocado"}), 409)
         expect(member.post(clients, headers=browser_headers(member),
                            json={"ibge": "2606408", "cnpj": "00000000000101", "entity": "Dígito"}), 422)
+        # Avisos do sistema: só a Gestão publica, sempre para todos, e chegam ao sino mesmo com o tópico desligado.
+        notice = {"severity": "info", "title": "Aviso da conta", "body": "", "client": "", "link": "", "due_on": None}
+        expect(member.post("/api/avisos", headers=browser_headers(member), json={**notice, "kind": "manutencao"}), 403)
+        expect(member.post("/api/avisos", headers=browser_headers(member), json={**notice, "kind": "geral"}), 201)
+        with operator() as db:
+            db.execute("INSERT INTO naap_auth.notification_preference (username, publications, changes, deadlines, notices) "
+                       "VALUES (%s, true, true, true, false) "
+                       "ON CONFLICT (username) DO UPDATE SET notices = false", (user["username"],))
+        system = expect(admin.post("/api/avisos", headers=browser_headers(admin), json={
+            **notice, "kind": "manutencao", "title": "Sistema fora do ar sábado", "group_id": group}), 201).json()
+        assert system["scope"] == "Todos os grupos"
+        expect(admin.post("/api/avisos", headers=browser_headers(admin),
+                          json={**notice, "kind": "geral", "title": "Aviso comum da gestão", "group_id": group}), 201)
+        titles = [item["title"] for item in expect(member.get("/api/alertas"), 200).json()["items"]]
+        assert "Manutenção programada · Sistema fora do ar sábado" in titles and not any("Aviso comum" in t for t in titles)
+        # Log de atividade: só contadores e líderes, com o alvo descrito e paginação.
+        log = expect(admin.get("/api/gestao/atividade", params={"grupo": group}), 200).json()
+        assert [(item["action"], item["target"], item["role"]) for item in log["items"]] == [
+            ("notice.created", "Aviso da conta", "contador")], log
+        assert log["more"] is False
+        recent = expect(admin.get("/api/gestao/visao-geral"), 200).json()["recent_activity"]
+        assert all(item["role"] in ("lider", "contador") for item in recent) and recent
+        with operator() as db:
+            own = db.execute("SELECT tenant_id FROM naap_auth.credential WHERE username = %s", (username,)).fetchone()[0]
+        expect(admin.get("/api/gestao/atividade", params={"grupo": str(own)}), 403)
+        expect(member.get("/api/gestao/atividade"), 403)
         profile = expect(member.get("/api/minhas-carteiras"), 200).json()
         assert "general_admin" not in profile
         assert [entity["name"] for entity in profile["municipalities"][0]["entities"]] == ["Entidade da gestão"]

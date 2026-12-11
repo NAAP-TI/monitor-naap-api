@@ -11,7 +11,7 @@ import psycopg
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from . import accounts
+from . import access, accounts
 
 router = APIRouter()
 SESSION_SECONDS = 8 * 60 * 60
@@ -37,7 +37,8 @@ SECURE_COOKIE = bool(PUBLIC_ORIGIN)
 COOKIE = "__Host-naap_session" if SECURE_COOKIE else "naap_session"
 GENERAL_COOKIE = "naap_general_session"
 # Endereço HTTPS extra de uma instalação privada (ex.: Cloudflare Tunnel na homologação).
-# Por ele entram só contadores; administrador geral e Gestão continuam restritos ao acesso local/SSH.
+# Por ele entram contadores; administrador geral e Gestão só com Cloudflare Access validado (access.py),
+# senão continuam restritos ao acesso local/SSH.
 TUNNEL_ORIGIN = "" if PUBLIC_ORIGIN else normalize_origin(os.environ.get("NAAP_TUNNEL_ORIGIN", ""), "NAAP_TUNNEL_ORIGIN")
 TUNNEL_HOST = urlsplit(TUNNEL_ORIGIN).hostname if TUNNEL_ORIGIN else None
 LINK_ORIGIN = PUBLIC_ORIGIN or TUNNEL_ORIGIN
@@ -53,7 +54,9 @@ def via_tunnel(request: Request) -> bool:
 
 
 def general_allowed(request: Request) -> bool:
-    return not PUBLIC_ORIGIN and not via_tunnel(request)
+    if PUBLIC_ORIGIN:
+        return False
+    return not via_tunnel(request) or access.tunnel_admin(request) is not None
 
 
 def require_local_access(request: Request):

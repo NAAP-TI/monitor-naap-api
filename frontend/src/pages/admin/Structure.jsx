@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { Building2, FolderPlus, Landmark, Plus } from "lucide-react";
+import { Building2, Landmark, Network, Plus } from "lucide-react";
+import { Link } from "../../router.jsx";
 import { api } from "../../api.js";
 import { Button, Card, Dialog, Empty, Field, LoadingCard, formatCnpj, number, useLoad, useToast } from "../../components/ui.jsx";
 import { CnpjField, MunicipalityPicker, cityLabel, cnpjMismatch, useMunicipios } from "../../components/ClientFields.jsx";
-import { NewGroup } from "./CreateDialogs.jsx";
 import { GroupPicker, change, useGroups, useSelectedGroup } from "./shared.jsx";
 
 function FormDialog({ title, submitLabel, onClose, onSubmit, children }) {
@@ -75,7 +75,7 @@ function EntityDialog({ group, cities, onClose, onSubmit }) {
 
 export default function Structure() {
   const toast = useToast();
-  const { groups, reload } = useGroups();
+  const { groups } = useGroups();
   const [selected, select] = useSelectedGroup(groups);
   const group = groups?.find((item) => item.id === selected);
   const directory = useLoad(() => (selected ? api(`/api/gestao?group_id=${selected}`) : new Promise(() => {})), [selected]);
@@ -101,14 +101,13 @@ export default function Structure() {
       <header className="page-head">
         <div>
           <p className="overline">Administração</p>
-          <h1>Grupos e clientes</h1>
-          <p>Cada grupo reúne uma equipe e o seu cadastro de prefeituras e entidades. Um cliente pertence a um grupo por vez.</p>
+          <h1>Clientes</h1>
+          <p>Prefeituras e entidades atendidas por cada grupo, com código IBGE e CNPJ conferidos. Um cliente pertence a um grupo por vez. Grupos e pessoas são criados no Mapa de grupos.</p>
         </div>
-        <Button variant="primary" icon={FolderPlus} onClick={() => setDialog("group")}>Novo grupo</Button>
       </header>
 
       {groups && groups.length === 0 ? (
-        <Card><Empty title="Nenhum grupo criado" action={<Button variant="primary" icon={FolderPlus} onClick={() => setDialog("group")}>Criar o primeiro grupo</Button>}>Comece criando um grupo para cada equipe de contadores.</Empty></Card>
+        <Card><Empty title="Nenhum grupo criado" action={<Link className="btn primary" to="/gestao/mapa"><Network size={18} aria-hidden="true" /> Ir para o Mapa de grupos</Link>}>Os clientes são cadastrados dentro de um grupo. Crie os grupos no Mapa de grupos.</Empty></Card>
       ) : (
         <>
           <div className="spread" style={{ alignItems: "flex-end" }}>
@@ -149,7 +148,6 @@ export default function Structure() {
         </>
       )}
 
-      {dialog === "group" && <NewGroup onClose={close} onDone={() => { close(); reload(); }} />}
       {dialog === "city" && <CityDialog group={group} onClose={close} onSubmit={createCity} />}
       {dialog === "entity" && <EntityDialog group={group} cities={data.municipalities} onClose={close} onSubmit={createEntity} />}
     </div>

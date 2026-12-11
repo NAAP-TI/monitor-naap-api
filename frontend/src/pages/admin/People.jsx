@@ -143,7 +143,7 @@ export default function People() {
     return (
       <div className="page">
         <header className="page-head"><div><h1>Pessoas e acessos</h1></div></header>
-        <Card><Empty title="Crie o primeiro grupo" action={<Link className="btn primary" to="/gestao/estrutura"><Plus size={18} aria-hidden="true" /> Criar grupo</Link>}>As pessoas são cadastradas dentro de um grupo de trabalho.</Empty></Card>
+        <Card><Empty title="Crie o primeiro grupo" action={<Link className="btn primary" to="/gestao/mapa"><Plus size={18} aria-hidden="true" /> Criar no Mapa de grupos</Link>}>As pessoas são cadastradas dentro de um grupo de trabalho.</Empty></Card>
       </div>
     );
   }
