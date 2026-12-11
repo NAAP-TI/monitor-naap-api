@@ -40,14 +40,14 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `frontend/src/` | `api.js` (sessão e erros), `router.jsx`, `App.jsx` (rotas por papel), `components/` (UI e Shell), `pages/`, `tools/` (calculadoras) e `styles/` |
 | `infrastructure/compose*.yaml` | Base (Postgres e Redis), MVP e ajustes de produção |
 | `infrastructure/database/` | Migração 0001 (carteiras), fixtures e verificação SQL |
-| `infrastructure/auth/` | Migrações 0002 a 0010 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
+| `infrastructure/auth/` | Migrações 0002 a 0011 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
 | `infrastructure/homolog/` | Pacote do CI, reconciliador e atualizador do servidor de homologação |
 | `infrastructure/production/`, `mvp/` | Exemplo de Nginx, preparação de produção e init do schema de cache |
 
 ## Dados e segurança
 
-- **Esquemas.** `naap_portfolio` guarda grupos (tenants), municípios, entidades, atribuições e auditoria. `naap_auth` guarda credenciais, sessões, preferências, anotações, avisos, solicitações e configuração das ferramentas. `naap_mvp` guarda os snapshots do PNCP.
-- **Isolamento.** A API nunca acessa tabelas diretamente. Ela chama funções `SECURITY DEFINER` passando o digest da sessão, e cada função confere o papel e o grupo. Há três papéis de conexão: `naap_portfolio_api` para membros, `naap_general_admin_api` para o admin (senha derivada dos dois segredos) e `naap_mvp_reader` para o cache.
+- **Esquemas.** `naap_portfolio` guarda grupos (tenants), municípios, entidades, atribuições e auditoria. `naap_auth` guarda credenciais, sessões, preferências e canais de notificação, alertas e fila de envio, registros públicos do PNCP vistos pelo monitor, anotações, avisos, solicitações e configuração das ferramentas. `naap_mvp` guarda os snapshots do PNCP.
+- **Isolamento.** A API nunca acessa tabelas diretamente. Ela chama funções `SECURITY DEFINER` passando o digest da sessão, e cada função confere o papel e o grupo. Há quatro papéis de conexão: `naap_portfolio_api` para membros, `naap_general_admin_api` para o admin e `naap_notifier` para o monitor de notificações (ambos com senha derivada dos dois segredos) e `naap_mvp_reader` para o cache.
 - **Escritas.** Exigem cookie de sessão, cabeçalho `X-NAAP-Session` igual ao da aba e `Origin` conferida. Os erros do banco viram HTTP: 42501 vira 403, P0002 vira 404, violação de unicidade vira 409 e erro de validação vira 422.
 - **Regras confirmadas.** Cada cliente pertence a um único grupo por vez, e a transferência entre grupos é decisão da gestão. Os dados do PNCP são a fonte primária. Informação ausente fica nula, nunca é inventada.
 
@@ -62,7 +62,8 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET/POST /api/avisos`, `DELETE /api/avisos/{id}` | Todos (o escopo depende do papel) |
 | `GET /api/pessoas`, `GET/POST /api/solicitacoes`, `POST /api/solicitacoes/{id}/resposta` | Membros |
 | `GET /api/perfil/equipe`, `GET /api/perfil/equipe/relatorio` | Contador-líder |
-| `GET/PUT /api/perfil/notificacoes` | Membros |
+| `GET/PUT /api/perfil/notificacoes`, `POST .../telegram`, `POST .../{canal}/teste` | Membros |
+| `GET /api/alertas`, `POST /api/alertas/lidos` | Membros (sino do topo) |
 | `GET /api/ferramentas`, `PUT /api/ferramentas/{chave}` | Todos lêem, só o admin altera |
 | `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral` | Administrador geral |
 | `GET /api/saude` | Healthcheck |
@@ -86,4 +87,5 @@ Os valores legais ficam em `frontend/src/tools/calculators.jsx`. Atualize-os qua
 - **Monólito modular.** Um serviço, um banco e fronteiras definidas por módulo e por esquema.
 - **Isolamento no banco.** O isolamento entre grupos é garantido no PostgreSQL, e não apenas na API.
 - **Humano no circuito.** Análises e recomendações exigem aprovação antes de qualquer envio externo. Apenas alertas factuais oficiais podem ser automáticos.
-- **Processamento assíncrono.** Fica para quando a coleta contínua e o envio de alertas forem aprovados. Hoje o coletor roda sob demanda.
+- **Monitor e notificações dentro da API.** `backend/mvp/notifier.py` roda como tarefas asyncio no processo da API (sem serviço novo no Compose). A cada 20 minutos consulta no PNCP, para cada município inteiro e entidade das carteiras, as contratações atualizadas no dia (modalidades 1 a 13), as propostas em aberto (a cada 6 h) e os contratos dos órgãos. O banco decide quem recebe: `naap_auth.notifier_ingest` cria alertas de nova licitação, alteração de situação ou retificação e contrato publicado; `notifier_deadlines` cria lembretes de prazo de propostas conforme a antecedência de cada pessoa. Avisos internos e solicitações geram alertas por gatilho. Cada alerta vai para o sino e para a fila dos canais ativos (e-mail, Telegram, Slack, WhatsApp); a entrega agrupa os alertas por pessoa e canal, tenta até 5 vezes com espera crescente e descarta pendências com mais de 2 dias. `NAAP_NOTIFIER=0` desliga tudo. Um advisory lock evita coleta duplicada se houver duas instâncias.
+- **Coletor sob demanda.** `collector.py` continua disponível para coletas pontuais por CNPJ.

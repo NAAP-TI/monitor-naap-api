@@ -434,3 +434,41 @@ button.metric:hover .metric-icon, a.metric:hover .metric-icon { transform: scale
 .metric-icon { transition: transform var(--t-fast) var(--ease); }
 button.metric:active { transform: translateY(0); box-shadow: var(--e2); }
 button.metric:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
+
+/* ---------- Notificações ---------- */
+.pref-row { display: flex; align-items: center; gap: var(--s3); min-height: 60px; padding: var(--s3) 0; border-top: 1px solid var(--border-subtle); }
+.pref-row .grow { flex: 1; min-width: 0; cursor: pointer; }
+.pref-row strong { display: block; font-size: 14.5px; }
+.pref-row span { display: block; font-size: 13px; color: var(--text-3); }
+.select.compact { width: auto; min-height: 36px; padding-block: 0; font-size: 13px; }
+@media (max-width: 600px) { .pref-row { flex-wrap: wrap; } .pref-row .grow { flex-basis: calc(100% - 60px); } .pref-row .switch { order: 2; } .pref-row .select.compact { order: 3; } }
+.channel-grid { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.channel-tile { display: grid; gap: var(--s3); align-content: start; padding: var(--s4); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); background: var(--surface); transition: border-color var(--t-fast), box-shadow var(--t-fast); }
+.channel-tile.on { border-color: var(--wine-100); box-shadow: inset 3px 0 0 var(--wine-500); }
+.channel-tile header { display: flex; align-items: center; gap: var(--s2); }
+.channel-tile h4 { flex: 1; margin: 0; font-size: 15px; font-weight: 750; }
+.channel-tile p, .channel-tile small { font-size: 12.5px; line-height: 1.45; }
+.channel-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--wine-50); color: var(--wine-600); }
+.error-text { color: var(--danger-fg); overflow-wrap: anywhere; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-pill); background: transparent; font-size: 12px; font-weight: 700; color: var(--text-3); cursor: pointer; transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast); }
+.chip[aria-pressed="true"] { background: var(--wine-50); border-color: var(--wine-100); color: var(--wine-600); }
+.chip:disabled { opacity: .45; cursor: not-allowed; }
+@media (pointer: coarse) { .chip { min-height: 40px; } }
+
+.alerts { position: relative; }
+.alerts-panel { position: absolute; z-index: 40; top: calc(100% + 8px); right: 0; width: min(420px, calc(100vw - 24px)); max-height: min(560px, calc(100dvh - var(--topbar) - 24px)); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); box-shadow: var(--float); animation: enter var(--t-base) var(--ease-emph); }
+.alerts-panel header, .alerts-panel footer { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s3) var(--s4); }
+.alerts-panel header { border-bottom: 1px solid var(--border-subtle); }
+.alerts-panel footer { border-top: 1px solid var(--border-subtle); }
+.alerts-list { overflow-y: auto; }
+.alerts-list .list-item { align-items: flex-start; min-height: 0; padding: var(--s3) var(--s4); }
+.alerts-list .list-item:hover { background: var(--wine-50); }
+.alerts-list .list-item.fresh { background: var(--gold-100); }
+.alerts-list .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.alert-icon { display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; margin-top: 2px; border-radius: var(--r-sm); background: var(--wine-50); color: var(--wine-600); }
+.alert-icon.deadlines { background: var(--warning-bg); color: var(--warning-fg); }
+.alert-icon.changes { background: var(--info-bg); color: var(--info-fg); }
+.alert-icon.contracts { background: var(--success-bg); color: var(--success-fg); }
+.alerts-empty { padding: var(--s6) var(--s4); font-size: 14px; color: var(--text-3); text-align: center; }
+@media (max-width: 767px) { .alerts-panel { position: fixed; top: calc(var(--topbar) + 4px); left: 12px; right: 12px; width: auto; } }

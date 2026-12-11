@@ -1,4 +1,6 @@
+import asyncio
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -12,7 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import accounts, auth, demo_admin, general_admin, notification_preferences, pncp, portfolio_notes, storage, workspace
+from . import (accounts, auth, demo_admin, general_admin, notification_preferences, notifier, pncp, portfolio_notes,
+               storage, workspace)
 
 
 class Assets(StaticFiles):
@@ -32,7 +35,19 @@ SPA_ROUTES = {
     "/gestao", "/gestao/pessoas", "/gestao/estrutura", "/gestao/administradores",
 }
 LEGACY_ROUTES = {"/minhas-carteiras": "/carteira", "/perfil/licitacoes": "/licitacoes", "/perfil/equipe": "/equipe"}
-app = FastAPI(title="NAAP Monitor", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Monitor das carteiras e fila de notificações (NAAP_NOTIFIER=0 desliga).
+    tasks = notifier.start()
+    yield
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+app = FastAPI(title="NAAP Monitor", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=auth.allowed_hosts())
 app.include_router(auth.router)
 app.include_router(notification_preferences.router)
@@ -81,7 +96,7 @@ def health():
     with accounts.connect_api() as connection:
         connection.execute("SELECT 1 FROM naap_auth.session LIMIT 1")
         available = connection.execute(
-            "SELECT to_regprocedure('naap_auth.notification_preferences(text,jsonb)') IS NOT NULL "
+            "SELECT to_regprocedure('naap_auth.notification_settings(text,jsonb)') IS NOT NULL "
             "AND to_regprocedure('naap_auth.portfolio_note(text,text,text,text,integer)') IS NOT NULL "
             "AND to_regprocedure('naap_auth.team_directory(text)') IS NOT NULL "
             "AND to_regprocedure('naap_auth.ordinary_login_ready(text,text)') IS NOT NULL"

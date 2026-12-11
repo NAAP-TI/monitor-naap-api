@@ -6,6 +6,7 @@ import {
 import { api, signOut } from "../api.js";
 import { useProfile } from "../App.jsx";
 import { Link, useRouter } from "../router.jsx";
+import AlertsMenu from "./AlertsMenu.jsx";
 import { IconButton, RoleBadge, displayName, initials } from "./ui.jsx";
 
 const NAV = {
@@ -173,15 +174,17 @@ export default function Shell({ title, children }) {
           <IconButton className="menu-btn" label="Abrir menu" icon={Menu} onClick={() => setOpen(true)} aria-expanded={open} />
           <IconButton className="collapse-btn" label={collapsed ? "Expandir menu" : "Recolher menu"} icon={collapsed ? ChevronsRight : ChevronsLeft} onClick={toggleCollapsed} />
           <div className="crumbs">
-            <span className="hide-sm">{profile.group}</span>
+            <span className="hide-sm">{profile.role === "admin" ? "Todos os grupos" : profile.group}</span>
             <span aria-hidden="true" className="hide-sm">/</span>
             <strong>{title}</strong>
           </div>
           <div className="topbar-actions">
-            <Link to="/avisos" className="icon-btn" aria-label={counts.notices ? `Avisos, ${counts.notices} novos` : "Avisos"} title="Avisos">
-              <Bell size={20} strokeWidth={1.75} aria-hidden="true" />
-              {counts.notices > 0 && <span className="dot" />}
-            </Link>
+            {profile.role === "admin" ? (
+              <Link to="/avisos" className="icon-btn" aria-label={counts.notices ? `Avisos, ${counts.notices} novos` : "Avisos"} title="Avisos">
+                <Bell size={20} strokeWidth={1.75} aria-hidden="true" />
+                {counts.notices > 0 && <span className="dot" />}
+              </Link>
+            ) : <AlertsMenu notices={counts.notices} />}
             <Link to="/perfil" className="icon-btn" aria-label="Meu perfil" title="Meu perfil">
               <span className="avatar sm plum" aria-hidden="true">{initials(profile.account)}</span>
             </Link>

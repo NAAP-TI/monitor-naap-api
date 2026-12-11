@@ -4,9 +4,11 @@ import subprocess
 import sys
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 
 import httpx
 import psycopg
+from psycopg.types.json import Jsonb
 
 from backend.mvp.accounts import connect_api, connection, hash_password, session_digest
 from backend.mvp.auth import GENERAL_COOKIE, normalize_origin
@@ -140,7 +142,8 @@ def verify_general_admin(settings, foreign_group, stored, password):
         expect(admin.get(path, headers={"X-NAAP-Session": "stale-browser-session"}), 409)
         profile = expect(admin.get("/api/minhas-carteiras"), 200).json()
         assert profile["general_admin"] and profile["municipalities"] == []
-        verify_preferences(admin, member, sign_in_later=True)
+        expect(admin.get(PREFERENCES), 403)
+        assert expect(admin.get("/api/alertas"), 200).json() == {"unread": 0, "items": []}
         assert admin.cookies.get(GENERAL_COOKIE) and not admin.cookies.get("naap_session")
         with connect_api() as db:
             assert not db.execute("SELECT 1 FROM naap_auth.credential WHERE username = %s", (username,)).fetchone()
@@ -371,27 +374,73 @@ def verify_portfolio_notes(owner, colleague, other_group):
     else:
         raise AssertionError("O papel da API leu a tabela de anotações diretamente.")
     print("PASS: anotações isoladas, escopo municipal e por entidade, proteção contra conflito de edição.")
-DEFAULT_PREFERENCES = {"publications": False, "changes": False, "deadlines": False}
+DEFAULT_PREFERENCES = {"publications": True, "changes": True, "deadlines": True, "contracts": False,
+                       "notices": True, "requests": True, "deadline_days": 2, "paused": False}
+ALL_TOPICS = ["publications", "changes", "deadlines", "contracts", "notices", "requests"]
 
 
-def verify_preferences(client, other, *, sign_in_later=False):
-    assert expect(client.get(PREFERENCES), 200).json() == DEFAULT_PREFERENCES
-    selected = {**DEFAULT_PREFERENCES, "publications": True, "deadlines": True}
+def preferences_of(client):
+    data = expect(client.get(PREFERENCES), 200).json()
+    assert set(data["channels"]) == {"email", "telegram", "slack", "whatsapp"}
+    assert set(data["available"]) == set(data["channels"]) and "monitor" in data
+    return data["preferences"]
+
+
+def verify_preferences(client, other):
+    assert preferences_of(client) == DEFAULT_PREFERENCES
+    selected = {**DEFAULT_PREFERENCES, "contracts": True, "deadline_days": 5}
+    body = {"preferences": selected, "channels": {
+        "email": {"address": " Contador.A@Example.com ", "enabled": True, "topics": ["publications", "deadlines"]},
+        "whatsapp": {"address": "(98) 99999-0000", "enabled": False, "topics": ALL_TOPICS},
+        "telegram": {"address": "123456", "enabled": True, "topics": ALL_TOPICS},
+    }}
     view = expect(client.get("/api/sessao"), 200).json()["id"]
     headers = {**ORIGIN, "X-NAAP-Session": view}
-    expect(client.put(PREFERENCES, json=selected), 403)
-    expect(client.put(PREFERENCES, headers={"Origin": "https://example.invalid"}, json=selected), 403)
-    expect(client.put(PREFERENCES, headers=ORIGIN, json=selected), 409)
-    expect(client.put(PREFERENCES, headers=headers, json={**selected, "username": "other-user"}), 422)
-    expect(client.put(PREFERENCES, headers=headers, json={**selected, "changes": "true"}), 422)
-    assert expect(client.put(PREFERENCES, headers=headers, json=selected), 200).json() == selected
-    assert expect(client.get(PREFERENCES), 200).json() == selected
-    if sign_in_later:
-        expect(other.get(PREFERENCES), 401)
-    else:
-        expect(other.put(PREFERENCES, headers=headers, json=selected), 409)
-        expect(other.get("/api/minhas-carteiras", headers=headers), 409)
-        assert expect(other.get(PREFERENCES), 200).json() == DEFAULT_PREFERENCES
+    expect(client.put(PREFERENCES, json=body), 403)
+    expect(client.put(PREFERENCES, headers={"Origin": "https://example.invalid"}, json=body), 403)
+    expect(client.put(PREFERENCES, headers=ORIGIN, json=body), 409)
+    expect(client.put(PREFERENCES, headers=headers, json={**body, "username": "other-user"}), 422)
+    expect(client.put(PREFERENCES, headers=headers,
+                      json={**body, "preferences": {**selected, "changes": "true"}}), 422)
+    expect(client.put(PREFERENCES, headers=headers,
+                      json={**body, "preferences": {**selected, "deadline_days": 9}}), 422)
+    for channel, address in (("email", "sem-arroba"), ("whatsapp", "abc"), ("slack", "canal geral")):
+        invalid = {**body, "channels": {channel: {"address": address, "enabled": True, "topics": ALL_TOPICS}}}
+        expect(client.put(PREFERENCES, headers=headers, json=invalid), 422)
+    saved = expect(client.put(PREFERENCES, headers=headers, json=body), 200).json()
+    assert saved["preferences"] == selected
+    assert saved["channels"]["email"] == {**saved["channels"]["email"], "address": "contador.a@example.com",
+                                          "enabled": True, "topics": ["publications", "deadlines"]}
+    assert saved["channels"]["whatsapp"]["address"] == "5598999990000" and not saved["channels"]["whatsapp"]["enabled"]
+    # O Telegram só recebe endereço pelo vínculo com o bot.
+    assert saved["channels"]["telegram"]["address"] is None and not saved["channels"]["telegram"]["enabled"]
+    assert preferences_of(client) == selected
+    expect(client.post("/api/perfil/notificacoes/slack/teste", headers=headers), 503)
+
+    # O monitor grava uma licitação nova do órgão da carteira: alerta no sino e envio por e-mail na fila.
+    record = {"kind": "compra", "control": "00000000000101-1-000001/2026", "cnpj": "00000000000101",
+              "ibge": "0000001", "title": "Aquisição de material de expediente", "status": "Divulgada no PNCP",
+              "published": "2026-12-10T09:00:00-03:00", "updated": "2026-12-10T09:00:00-03:00",
+              "deadline": None, "summary": "Pregão eletrônico · Material de expediente",
+              "link": "https://pncp.gov.br/app/editais/00000000000101/2026/1", "snapshot": {"organization": "Entidade A"}}
+    with operator() as db:
+        raised = db.execute("SELECT naap_auth.notifier_ingest(%s)",
+                            (Jsonb([{**record, "published": datetime.now(UTC).isoformat()}]),)).fetchone()[0]
+        assert raised >= 1
+        queued = db.execute(
+            "SELECT d.channel FROM naap_auth.alert_delivery AS d JOIN naap_auth.alert AS a USING (alert_id) "
+            "WHERE a.dedupe_key = 'pub:' || %s AND d.status = 'pending'", (record["control"],)).fetchall()
+        assert ("email",) in queued and ("whatsapp",) not in queued
+    alerts = expect(client.get("/api/alertas"), 200).json()
+    assert alerts["unread"] >= 1 and alerts["items"][0]["title"].startswith("Nova licitação · Entidade A")
+    expect(client.post("/api/alertas/lidos"), 403)
+    assert expect(client.post("/api/alertas/lidos", headers=headers), 200).json()["unread"] == 0
+    # O colega atende o município inteiro e também recebe o alerta da entidade.
+    assert any(item["title"] == alerts["items"][0]["title"] for item in expect(other.get("/api/alertas"), 200).json()["items"])
+
+    expect(other.put(PREFERENCES, headers=headers, json=body), 409)
+    expect(other.get("/api/minhas-carteiras", headers=headers), 409)
+    assert preferences_of(other) == DEFAULT_PREFERENCES
     return selected
 
 
@@ -434,7 +483,7 @@ def main():
             expect(client_a.get(api), 401)
         expect(client_a.get("/api/sessao"), 401)
         expect(client_a.get(PREFERENCES), 401)
-        expect(client_a.put(PREFERENCES, headers=ORIGIN, json=DEFAULT_PREFERENCES), 401)
+        expect(client_a.put(PREFERENCES, headers=ORIGIN, json={"preferences": DEFAULT_PREFERENCES}), 401)
         expect(client_a.get("/api/licitacoes", params=SEARCH), 401)
         expect(client_a.post("/api/licitacoes/atualizar", headers=ORIGIN, json=SEARCH), 401)
         expect(client_a.get("/api/minhas-carteiras"), 401)
@@ -478,7 +527,9 @@ def main():
             as_operator(db, "assign", username=users[1], ibge="0000001", cnpj=None)
         verify_portfolio_notes(client_a, colleague, client_b)
         selected = verify_preferences(client_a, colleague)
-        assert expect(client_b.get(PREFERENCES), 200).json() == DEFAULT_PREFERENCES
+        assert preferences_of(client_b) == DEFAULT_PREFERENCES
+        assert not any(item["title"].startswith("Nova licitação")
+                       for item in expect(client_b.get("/api/alertas"), 200).json()["items"])
         print("PASS: sessão, senha inválida, origem externa e isolamento de tenant, contador e entidade.")
 
         with operator() as db:
@@ -499,7 +550,7 @@ def main():
         expect(client_a.get(PREFERENCES), 401)
         expect(client_a.post("/api/sessao", json={"username": users[0], "password": password}), 204)
         assert expect(client_a.get("/api/sessao"), 200).json() != first_session
-        assert expect(client_a.get(PREFERENCES), 200).json() == selected
+        assert preferences_of(client_a) == selected
         with operator() as db:
             as_operator(db, "disable", username=users[1])
         expect(colleague.get("/api/minhas-carteiras"), 401)

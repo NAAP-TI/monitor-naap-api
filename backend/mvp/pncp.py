@@ -12,6 +12,12 @@ PUBLICATION_URL = "https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao"
 DETAIL_URL = "https://pncp.gov.br/api/consulta/v1/orgaos"
 DOCUMENTS_API = "https://pncp.gov.br/api/pncp/v1/orgaos"
 DOCUMENTS_SOURCE = DOCUMENTS_API
+# Monitor das carteiras (backend/mvp/notifier.py): todas as modalidades, 50 registros por página.
+UPDATES_URL = "https://pncp.gov.br/api/consulta/v1/contratacoes/atualizacao"
+OPEN_PROPOSALS_URL = "https://pncp.gov.br/api/consulta/v1/contratacoes/proposta"
+CONTRACTS_URL = "https://pncp.gov.br/api/consulta/v1/contratos"
+PORTAL_URL = "https://pncp.gov.br/app"
+ALL_MODALITIES = tuple(range(1, 14))
 DOCUMENT_CONTROL_PATTERN = r"^([A-Z0-9]{12}[0-9]{2})-1-([0-9]{1,10})/(20[0-9]{2}|21[0-9]{2}|2200)$"
 STATES = frozenset("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split())
 MODALITIES = {6, 7, 8, 9}
@@ -51,6 +57,7 @@ class Search(BaseModel):
 
 
 class Unit(BaseModel):
+    codigoIbge: str | None = None
     ufSigla: str | None = None
     municipioNome: str | None = None
     nomeUnidade: str | None = None
@@ -93,12 +100,66 @@ class Procurement(BaseModel):
             "source_url": (
                 f"{DETAIL_URL}/{self.orgaoEntidade.cnpj}/compras/{self.anoCompra}/{self.sequencialCompra}"
             ),
+            "ibge": self.unidadeOrgao.codigoIbge,
+            "portal_url": f"{PORTAL_URL}/editais/{self.orgaoEntidade.cnpj}/{self.anoCompra}/{self.sequencialCompra}",
         }
 
 
 class Page(BaseModel):
     data: list[Procurement] = Field(max_length=10)
     totalRegistros: int = Field(ge=0)
+    totalPaginas: int = Field(ge=0)
+    numeroPagina: int = Field(ge=1)
+
+
+class MonitorPage(BaseModel):
+    data: list[Procurement] | None = Field(default=None, max_length=50)
+    totalPaginas: int = Field(ge=0)
+    numeroPagina: int = Field(ge=1)
+
+
+class ContractKind(BaseModel):
+    nome: str | None = None
+
+
+class Contract(BaseModel):
+    numeroControlePNCP: str = Field(min_length=1, max_length=120)
+    anoContrato: int = Field(ge=2000, le=2200)
+    sequencialContrato: int = Field(ge=1)
+    orgaoEntidade: Organization
+    unidadeOrgao: Unit | None = None
+    objetoContrato: str | None = Field(default=None, max_length=24000)
+    nomeRazaoSocialFornecedor: str | None = None
+    tipoContrato: ContractKind | None = None
+    valorGlobal: Decimal | None = Field(default=None, allow_inf_nan=False)
+    dataPublicacaoPncp: str | None = None
+    dataAtualizacao: str | None = None
+    dataVigenciaInicio: str | None = None
+    dataVigenciaFim: str | None = None
+
+    def project(self) -> dict:
+        unit = self.unidadeOrgao or Unit()
+        return {
+            "id": self.numeroControlePNCP,
+            "title": self.objetoContrato or "Contrato sem objeto informado",
+            "organization": self.orgaoEntidade.razaoSocial,
+            "cnpj": self.orgaoEntidade.cnpj,
+            "ibge": unit.codigoIbge,
+            "city": unit.municipioNome,
+            "state": unit.ufSigla,
+            "supplier": self.nomeRazaoSocialFornecedor,
+            "kind": self.tipoContrato.nome if self.tipoContrato else None,
+            "value": str(self.valorGlobal) if self.valorGlobal is not None else None,
+            "published": self.dataPublicacaoPncp,
+            "updated": self.dataAtualizacao,
+            "starts": self.dataVigenciaInicio,
+            "ends": self.dataVigenciaFim,
+            "portal_url": f"{PORTAL_URL}/contratos/{self.orgaoEntidade.cnpj}/{self.anoContrato}/{self.sequencialContrato}",
+        }
+
+
+class ContractPage(BaseModel):
+    data: list[Contract] | None = Field(default=None, max_length=500)
     totalPaginas: int = Field(ge=0)
     numeroPagina: int = Field(ge=1)
 
@@ -189,3 +250,17 @@ async def fetch_documents(control: str) -> list[dict]:
     return [{"number": number, "title": item.titulo, "kind": item.tipoDocumentoNome,
              "published": item.dataPublicacaoPncp, "source_url": f"{DOCUMENTS_SOURCE}/{resource}/{number}"}
             for number, item in sorted(distinct.items())]
+
+
+async def fetch_monitor_page(url: str, params: dict, contracts: bool = False) -> tuple[list[dict], int]:
+    """Uma página das consultas do monitor. Devolve (registros projetados, total de páginas)."""
+    status, data = await fetch_json(url, params=params, limit=6 * 1024 * 1024)
+    if status == 204:
+        return [], 0
+    try:
+        page = (ContractPage if contracts else MonitorPage).model_validate(data)
+    except ValidationError as exc:
+        raise PncpError("O PNCP retornou dados fora do formato esperado.") from exc
+    if page.numeroPagina != params.get("pagina", 1):
+        raise PncpError("O PNCP retornou uma página diferente da solicitada.")
+    return [item.project() for item in page.data or []], page.totalPaginas

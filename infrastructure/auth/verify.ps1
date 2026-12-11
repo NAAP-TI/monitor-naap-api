@@ -14,6 +14,7 @@ $environment = @{
     NAAP_PUBLIC_ORIGIN = $env:NAAP_PUBLIC_ORIGIN
     NAAP_LOCAL_ADMIN_DEMO = $env:NAAP_LOCAL_ADMIN_DEMO
     NAAP_APP_IMAGE = $env:NAAP_APP_IMAGE
+    NAAP_NOTIFIER = $env:NAAP_NOTIFIER
 }
 $dockerStarted = $false
 
@@ -27,6 +28,9 @@ try {
         [IO.File]::WriteAllText($path, [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant())
         $paths += $path
     }
+    # Pasta dos canais de notificação: criada vazia para o Docker não criá-la como root.
+    $notificationsDir = Join-Path $testDir 'notifications'
+    [IO.Directory]::CreateDirectory($notificationsDir) | Out-Null
 
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     $listener.Start()
@@ -36,6 +40,7 @@ try {
     $env:NAAP_PUBLIC_ORIGIN = ''
     $env:NAAP_LOCAL_ADMIN_DEMO = '1'
     $env:NAAP_APP_IMAGE = $testImage
+    $env:NAAP_NOTIFIER = '0'
 
     $existing = @(docker ps -aq --filter "label=com.docker.compose.project=$testProject")
     if ($LASTEXITCODE -ne 0 -or $existing.Count -gt 0) { throw 'Não foi possível confirmar o projeto de teste exclusivo.' }
@@ -70,6 +75,7 @@ try {
             }
         }
         foreach ($path in $paths) { Remove-Item -LiteralPath $path }
+        if ($notificationsDir -and (Test-Path -LiteralPath $notificationsDir)) { [IO.Directory]::Delete($notificationsDir, $false) }
         if (Test-Path -LiteralPath $testDir) { [IO.Directory]::Delete($testDir, $false) }
     } finally {
         foreach ($name in $environment.Keys) {

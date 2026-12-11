@@ -52,6 +52,8 @@ switch ($Action) {
     'up' {
         Assert-Docker
         foreach ($name in 'postgres_password', 'mvp_db_password', 'auth_db_password') { Get-Secret $name | Out-Null }
+        # Credenciais dos canais de notificação (opcionais): email.json, telegram.json, slack.json, whatsapp.json.
+        [IO.Directory]::CreateDirectory((Join-Path $secrets 'notifications')) | Out-Null
         $demo = Get-Secret 'demo_password' 10
         Write-Host 'Construindo e iniciando (a primeira vez leva alguns minutos)...' -ForegroundColor Cyan
         Invoke-Docker @compose up -d --build --wait --wait-timeout 180 mvp
