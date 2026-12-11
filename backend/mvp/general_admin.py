@@ -137,6 +137,16 @@ def directory(request: Request, group_id: UUID | None = None):
         raise HTTPException(403, "A sessão ou o grupo não permite esta operação.") from exc
 
 
+@router.get("/mapa")
+def group_map(request: Request):
+    digest = session_digest(request)
+    try:
+        with accounts.connect_general_admin() as db:
+            return db.execute("SELECT naap_auth.general_admin_group_map(%s)", (digest,)).fetchone()[0]
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, "A sessão não permite esta operação.") from exc
+
+
 @router.post("", status_code=204)
 def change(command: ManagementChange, request: Request):
     validate_write_origin(request)

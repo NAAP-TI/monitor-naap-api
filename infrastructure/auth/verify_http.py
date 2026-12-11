@@ -154,7 +154,8 @@ def verify_general_admin(settings, foreign_group, stored, password):
         expect(member.get(path, headers=forged_cookie), 403)
         expect(member.get("/api/minhas-carteiras", headers=forged_cookie), 401)
         for sql in ("SELECT 1 FROM naap_auth.general_session LIMIT 1",
-                    "SELECT naap_auth.general_admin_directory(NULL, NULL)"):
+                    "SELECT naap_auth.general_admin_directory(NULL, NULL)",
+                    "SELECT naap_auth.general_admin_group_map(NULL)"):
             try:
                 with connect_api() as db:
                     db.execute(sql)
@@ -163,6 +164,7 @@ def verify_general_admin(settings, foreign_group, stored, password):
             else:
                 raise AssertionError("O papel comum acessou uma operação da Gestão")
         spa(admin, "/gestao/pessoas")
+        spa(admin, "/gestao/mapa")
         expect(admin.get("/api/gestao/visao-geral", headers=browser_headers(admin)), 200)
         expect(admin.get(NOTE_A, headers=browser_headers(admin)), 403)
         assert {group["name"] for group in expect(admin.get(path), 200).json()} == {
@@ -237,7 +239,7 @@ def verify_tunnel(settings, username, password):
         assert cookie.startswith("naap_session=") and "; secure" in cookie and "httponly" in cookie
         session = {"Cookie": "naap_session=" + signed.cookies["naap_session"]}
         assert "general_admin" not in expect(tunnel.get("/api/minhas-carteiras", headers=session), 200).json()
-        for path in ("/api/gestao", "/api/gestao/administradores", "/api/administracao"):
+        for path in ("/api/gestao", "/api/gestao/mapa", "/api/gestao/administradores", "/api/administracao"):
             expect(tunnel.get(path, headers=session), 404)
         expect(tunnel.get("/api/gestao/visao-geral", headers=session), 403)
         expect(tunnel.delete("/api/sessao", headers={**session, "Origin": TUNNEL}), 204)
@@ -327,6 +329,13 @@ def verify_staff_roles(settings, group, foreign_group, password):
         change(admin, management, operation="set-role", group_id=group, username=colleague, role="team-lead")
         users = expect(admin.get(management, params={"group_id": group}), 200).json()["users"]
         assert next(row for row in users if row["username"] == colleague)["role"] == "team-lead"
+        group_map = expect(admin.get(management + "/mapa"), 200).json()
+        mapped = next(row for row in group_map if row["id"] == str(group))
+        member = next(row for row in mapped["members"] if row["username"] == colleague)
+        assert member["lead"] and member["clients"] == [{"city": "Prefeitura A", "entity": "Entidade A reservada"}]
+        assert all(row["username"] != owner for entry in group_map for row in entry["members"])
+        expect(lead.get(management + "/mapa"), 403)
+        expect(accountant.get(management + "/mapa"), 403)
 
         change(admin, administrators, operation="revoke-administrator", username=deputy)
         expect(other_admin.get("/api/sessao"), 401)

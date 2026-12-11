@@ -19,7 +19,7 @@ Um só contêiner (`mvp`) serve a API e a interface. O Dockerfile compila a SPA 
 
 | Papel | Como é definido | O que vê |
 | --- | --- | --- |
-| Administrador geral | `credential.general_admin` (criado com `bootstrap-admin` ou pela tela Administradores) | Início com visão de todos os grupos, Pessoas, Estrutura, Administradores, Avisos globais e liga/desliga de ferramentas. Só funciona quando `NAAP_PUBLIC_ORIGIN` está vazio, ou seja, em rede privada ou por túnel SSH. Pelo endereço de `NAAP_TUNNEL_ORIGIN` (Cloudflare Tunnel) o login do administrador geral e a Gestão ficam indisponíveis. |
+| Administrador geral | `credential.general_admin` (criado com `bootstrap-admin` ou pela tela Administradores) | Início com visão de todos os grupos, Mapa de grupos, Pessoas, Estrutura, Administradores, Avisos globais e liga/desliga de ferramentas. Só funciona quando `NAAP_PUBLIC_ORIGIN` está vazio, ou seja, em rede privada ou por túnel SSH. Pelo endereço de `NAAP_TUNNEL_ORIGIN` (Cloudflare Tunnel) o login do administrador geral e a Gestão ficam indisponíveis. |
 | Contador-líder | `credential.team_lead` dentro de um grupo | Tudo do contador, mais Equipe (carteiras dos colegas) e Relatórios (exportação em CSV e impressão). |
 | Contador | conta comum de um grupo | Início, Carteira (adiciona e remove clientes e faz anotações), Licitações, Avisos, Solicitações, Ferramentas e Perfil. |
 
@@ -40,7 +40,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `frontend/src/` | `api.js` (sessão e erros), `router.jsx`, `App.jsx` (rotas por papel), `components/` (UI e Shell), `pages/`, `tools/` (calculadoras) e `styles/` |
 | `infrastructure/compose*.yaml` | Base (Postgres e Redis), MVP e ajustes de produção |
 | `infrastructure/database/` | Migração 0001 (carteiras), fixtures e verificação SQL |
-| `infrastructure/auth/` | Migrações 0002 a 0011 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
+| `infrastructure/auth/` | Migrações 0002 a 0012 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
 | `infrastructure/homolog/` | Pacote do CI, reconciliador e atualizador do servidor de homologação |
 | `infrastructure/production/`, `mvp/` | Exemplo de Nginx, preparação de produção e init do schema de cache |
 
@@ -65,7 +65,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET/PUT /api/perfil/notificacoes`, `POST .../telegram`, `POST .../{canal}/teste` | Membros |
 | `GET /api/alertas`, `POST /api/alertas/lidos` | Membros (sino do topo) |
 | `GET /api/ferramentas`, `PUT /api/ferramentas/{chave}` | Todos lêem, só o admin altera |
-| `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral` | Administrador geral |
+| `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral`, `GET /api/gestao/mapa` | Administrador geral |
 | `GET /api/saude` | Healthcheck |
 
 As rotas antigas `/minhas-carteiras`, `/perfil/licitacoes` e `/perfil/equipe` redirecionam (308) para `/carteira`, `/licitacoes` e `/equipe`.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, FileSearch, Home, Inbox, LayoutGrid,
-  LogOut, Megaphone, Menu, MoreHorizontal, ShieldCheck, Users, Wrench,
+  LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
 import { useProfile } from "../App.jsx";
@@ -13,6 +13,7 @@ const NAV = {
   admin: [
     ["Gestão", [
       ["/", "Visão geral", LayoutGrid],
+      ["/gestao/mapa", "Mapa de grupos", Network],
       ["/gestao/pessoas", "Pessoas e acessos", Users],
       ["/gestao/estrutura", "Grupos e clientes", Building2],
       ["/gestao/administradores", "Administradores", ShieldCheck],

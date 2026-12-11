@@ -239,4 +239,15 @@ SELECT EXISTS (
     INSERT INTO naap_portfolio.schema_migration (version) VALUES (11);
 \endif
 
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 12
+) AS auth_v12_applied \gset
+
+\if :auth_v12_applied
+    \echo Migration 0012 already applied.
+\else
+    \ir group_map.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (12);
+\endif
+
 COMMIT;

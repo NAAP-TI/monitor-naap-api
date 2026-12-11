@@ -77,6 +77,8 @@ O script empacota os arquivos da aplicação, inclusive os ainda não commitados
 
 Os demais usuários, grupos, lideranças e administradores são criados pela interface, em Gestão.
 
+**Estrutura das equipes em lote:** em Gestão > Mapa de grupos > Importar estrutura, cole uma linha por grupo (`Grupo A: Laura, Matheus e Fabio Henrique (líder)`). A prévia mostra o que será criado; nada é apagado, e grupos ou pessoas que já existem (mesmo nome no mesmo grupo) são mantidos, só ganhando a liderança se marcada. As contas novas recebem senha inicial aleatória, exibida uma única vez para ser copiada e entregue por canal seguro.
+
 ## 4. Produção (piloto)
 
 1. Use um checkout fixo da revisão aprovada. Rode `python3 infrastructure/mvp/prepare-production.py --stack naap-monitor-piloto --port 8010 --public-origin https://SEU-DOMINIO`. O script gera `.env.production` e os três segredos fora do repositório.

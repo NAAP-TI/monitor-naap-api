@@ -217,7 +217,7 @@ function AdminHome() {
             : "Toda a equipe está com carteira atribuída. Acompanhe os grupos e a atividade recente."}
         </Hero>
         <div className="metrics enter">
-          <Metric icon={Building2} label="Grupos" value={number.format(groups.length)} onClick={() => navigate("/gestao/estrutura")} />
+          <Metric icon={Building2} label="Grupos" value={number.format(groups.length)} onClick={() => navigate("/gestao/mapa")} />
           <Metric icon={Users} label="Pessoas ativas" value={number.format(total("members"))} tone="info" onClick={() => navigate("/gestao/pessoas")} />
           <Metric icon={Landmark} label="Clientes cadastrados" value={number.format(total("municipalities") + total("entities"))} hint={`${number.format(total("municipalities"))} municípios · ${number.format(total("entities"))} entidades`} onClick={() => navigate("/gestao/estrutura")} />
           <Metric icon={Megaphone} tone="gold" label="Avisos na semana" value={number.format(data.data?.notices_7d ?? 0)} onClick={() => navigate("/avisos")} />
