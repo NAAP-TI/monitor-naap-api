@@ -7,45 +7,7 @@ import {
 } from "../../components/ui.jsx";
 import { GroupPicker, change, useGroups, useSelectedGroup } from "./shared.jsx";
 import { StrengthMeter, generatePassword } from "../../components/PasswordForm.jsx";
-
-function NewPerson({ group, onClose, onDone }) {
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const submit = async (event) => {
-    event.preventDefault();
-    const form = Object.fromEntries(new FormData(event.currentTarget));
-    setBusy(true);
-    setError("");
-    try {
-      await change({ operation: "create-account", group_id: group.id, username: form.username, name: form.name, password: form.password, role: form.role });
-      toast(`${form.name} cadastrado em ${group.name}.`);
-      onDone();
-    } catch (failure) {
-      setError(failure.message);
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog title={`Nova pessoa · ${group.name}`} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit" form="person-form" icon={UserPlus} loading={busy}>Cadastrar</Button></>}>
-      <form id="person-form" className="stack" onSubmit={submit}>
-        {error && <div className="callout danger" role="alert">{error}</div>}
-        <Field label="Nome completo"><input className="input" name="name" required maxLength={100} autoFocus /></Field>
-        <div className="form-grid">
-          <Field label="Usuário" hint="Minúsculas, números, ponto ou hífen"><input className="input" name="username" required minLength={3} maxLength={64} pattern="[a-z0-9][a-z0-9._\-]{2,63}" autoCapitalize="none" spellCheck={false} placeholder="nome.sobrenome" /></Field>
-          <Field label="Papel">
-            <select className="select" name="role" defaultValue="accountant">
-              <option value="accountant">Contador</option>
-              <option value="team-lead">Contador-líder</option>
-            </select>
-          </Field>
-        </div>
-        <Field label="Senha inicial" hint="Mínimo de 15 caracteres. É provisória: a pessoa cria a própria senha no primeiro acesso."><input className="input" name="password" type="password" required minLength={15} maxLength={128} autoComplete="new-password" /></Field>
-      </form>
-    </Dialog>
-  );
-}
+import { NewPerson } from "./CreateDialogs.jsx";
 
 function Assign({ group, directory, person, onClose, onDone }) {
   const toast = useToast();

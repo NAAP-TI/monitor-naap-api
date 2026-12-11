@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (accounts, auth, demo_admin, general_admin, notification_preferences, notifier, pncp, portfolio_notes,
-               storage, workspace)
+               storage, validation, workspace)
 
 
 class Assets(StaticFiles):
@@ -53,6 +53,7 @@ app.include_router(auth.router)
 app.include_router(notification_preferences.router)
 app.include_router(portfolio_notes.router)
 app.include_router(workspace.router)
+app.include_router(validation.router)
 if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router, dependencies=[Depends(auth.require_local_access)])
 if auth.LOCAL_ADMIN_DEMO:

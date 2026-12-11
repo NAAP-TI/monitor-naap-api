@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Briefcase, Building2, Copy, Crown, FileUp, Search, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, Briefcase, Building2, Copy, Crown, FileUp, FolderPlus, Search, UserPlus, Users } from "lucide-react";
 import { api } from "../../api.js";
 import { Link } from "../../router.jsx";
 import {
   Badge, Button, Callout, Card, Dialog, Empty, Field, LoadingCard, Metric, displayName, initials, number, useLoad, useToast,
 } from "../../components/ui.jsx";
-import { change } from "./shared.jsx";
+import { change, usernameFor } from "./shared.jsx";
+import { NewGroup, NewPerson } from "./CreateDialogs.jsx";
 import { generatePassword } from "../../components/PasswordForm.jsx";
 
 // ---------- Texto livre -> estrutura ----------
@@ -13,10 +14,6 @@ import { generatePassword } from "../../components/PasswordForm.jsx";
 const byName = new Intl.Collator("pt-BR", { sensitivity: "base" });
 const fold = (value) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
-export function usernameFor(name) {
-  const base = fold(name).replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "").slice(0, 60);
-  return base.length >= 3 ? base : `${base || "pessoa"}.naap`;
-}
 
 // "Grupo A: Laura, Matheus e Fabio Henrique (líder)" -> { name, people: [{ name, lead }] }
 export function parseStructure(text) {
@@ -297,6 +294,11 @@ export default function GroupMap() {
   const map = useLoad(() => api("/api/gestao/mapa"), []);
   const [query, setQuery] = useState("");
   const [importing, setImporting] = useState(false);
+  const [creating, setCreating] = useState(null);
+  const finish = () => {
+    setCreating(null);
+    map.reload();
+  };
   const groups = map.data ?? [];
   const needle = fold(query);
 
@@ -316,13 +318,17 @@ export default function GroupMap() {
           <h1>Mapa de grupos</h1>
           <p>Onde cada colaborador está: grupos, quem lidera, quem compõe a equipe e a carteira de cada um, sempre a partir do cadastro atual.</p>
         </div>
-        <Button variant="primary" icon={FileUp} disabled={!map.data} onClick={() => setImporting(true)}>Importar estrutura</Button>
+        <div className="row">
+          <Button icon={FolderPlus} disabled={!map.data} onClick={() => setCreating("group")}>Novo grupo</Button>
+          <Button icon={UserPlus} disabled={!groups.length} onClick={() => setCreating("person")}>Nova pessoa</Button>
+          <Button variant="primary" icon={FileUp} disabled={!map.data} onClick={() => setImporting(true)}>Importar estrutura</Button>
+        </div>
       </header>
 
       {map.loading && !map.data ? <LoadingCard lines={6} /> : map.error ? (
         <Card><Empty title="Não foi possível carregar o mapa">{map.error.message}</Empty></Card>
       ) : groups.length === 0 ? (
-        <Card><Empty title="Nenhum grupo cadastrado" action={<Button variant="primary" icon={FileUp} onClick={() => setImporting(true)}>Importar estrutura</Button>}>Cole a composição das equipes (uma linha por grupo) e o mapa é montado automaticamente.</Empty></Card>
+        <Card><Empty title="Nenhum grupo cadastrado" action={<div className="row" style={{ justifyContent: "center" }}><Button icon={FolderPlus} onClick={() => setCreating("group")}>Criar um grupo</Button><Button variant="primary" icon={FileUp} onClick={() => setImporting(true)}>Importar estrutura</Button></div>}>Importe a composição das equipes (uma linha por grupo) ou crie grupo a grupo e cadastre cada pessoa.</Empty></Card>
       ) : (
         <>
           <div className="map-stats">
@@ -345,6 +351,8 @@ export default function GroupMap() {
         </>
       )}
 
+      {creating === "group" && <NewGroup onClose={() => setCreating(null)} onDone={finish} />}
+      {creating === "person" && <NewPerson groups={groups} onClose={() => setCreating(null)} onDone={finish} />}
       {importing && map.data && (
         <ImportDialog map={map.data} onClose={() => setImporting(false)} onDone={() => { map.reload(); toast("Mapa atualizado."); }} />
       )}

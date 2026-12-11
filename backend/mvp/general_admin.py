@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from . import accounts, auth
+from . import accounts, auth, validation
 
 router = APIRouter(prefix="/api/gestao")
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -160,6 +160,10 @@ def change(command: ManagementChange, request: Request):
     digest = session_digest(request, required=isinstance(command, (SetRole, SetPassword)) or
                             isinstance(command, CreateAccount) and command.role == "team-lead")
     data = command.model_dump(mode="json", exclude={"operation", "password", "role"})
+    if isinstance(command, CreateMunicipality):
+        data["name"] = validation.municipality(command.ibge)[0]
+    elif isinstance(command, CreateEntity):
+        validation.verify_entity(command.cnpj, command.ibge)
     try:
         with accounts.connect_general_admin() as db:
             if isinstance(command, SetPassword):

@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Building2, FolderPlus, Landmark, Plus } from "lucide-react";
 import { api } from "../../api.js";
 import { Button, Card, Dialog, Empty, Field, LoadingCard, formatCnpj, number, useLoad, useToast } from "../../components/ui.jsx";
+import { CnpjField, MunicipalityPicker, cityLabel, cnpjMismatch, useMunicipios } from "../../components/ClientFields.jsx";
+import { NewGroup } from "./CreateDialogs.jsx";
 import { GroupPicker, change, useGroups, useSelectedGroup } from "./shared.jsx";
 
 function FormDialog({ title, submitLabel, onClose, onSubmit, children }) {
@@ -29,6 +31,48 @@ function FormDialog({ title, submitLabel, onClose, onSubmit, children }) {
   );
 }
 
+function CityDialog({ group, onClose, onSubmit }) {
+  const [city, setCity] = useState(null);
+  return (
+    <FormDialog title={`Novo município · ${group.name}`} submitLabel="Cadastrar" onClose={onClose}
+      onSubmit={() => {
+        if (!city) return Promise.reject(new Error("Escolha o município na lista."));
+        return onSubmit(city);
+      }}>
+      <MunicipalityPicker value={city} onChange={setCity} autoFocus />
+    </FormDialog>
+  );
+}
+
+function EntityDialog({ group, cities, onClose, onSubmit }) {
+  const official = useMunicipios();
+  const allowed = useMemo(() => cities.map((item) => item.ibge), [cities]);
+  const [city, setCity] = useState(null);
+  const [cnpj, setCnpj] = useState(null);
+  const [name, setName] = useState("");
+  const found = (result) => {
+    setCnpj(result);
+    if (!result) return;
+    const seat = result.municipalities.find((item) => allowed.includes(item.ibge));
+    if (!city && seat && official) setCity(official.find((item) => item.ibge === seat.ibge) ?? null);
+    if (!name) setName(result.name.slice(0, 100));
+  };
+  return (
+    <FormDialog title={`Nova entidade · ${group.name}`} submitLabel="Cadastrar" onClose={onClose}
+      onSubmit={(form) => {
+        if (!city) return Promise.reject(new Error("Escolha o município da entidade."));
+        if (cnpjMismatch(cnpj, city)) return Promise.reject(new Error(`O CNPJ informado não é de ${cityLabel(city)}.`));
+        return onSubmit({ ...form, ibge: city.ibge, name });
+      }}>
+      <MunicipalityPicker label="Município (do grupo)" value={city} onChange={setCity} only={allowed} />
+      <CnpjField city={city} onResult={found} autoFocus />
+      <Field label="Nome da entidade" hint="Preenchido com a razão social; pode trocar por um nome mais curto.">
+        <input className="input" name="name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Câmara Municipal" />
+      </Field>
+    </FormDialog>
+  );
+}
+
 export default function Structure() {
   const toast = useToast();
   const { groups, reload } = useGroups();
@@ -39,20 +83,14 @@ export default function Structure() {
   const data = directory.data;
   const close = () => setDialog(null);
 
-  const createGroup = async (form) => {
-    await change({ operation: "create-group", name: form.name });
-    toast(`Grupo ${form.name} criado.`);
-    close();
-    reload();
-  };
-  const createCity = async (form) => {
-    await change({ operation: "create-municipality", group_id: group.id, name: form.name, ibge: form.ibge });
-    toast(`${form.name} cadastrado.`);
+  const createCity = async (city) => {
+    await change({ operation: "create-municipality", group_id: group.id, name: city.name, ibge: city.ibge });
+    toast(`${city.name} cadastrado.`);
     close();
     directory.reload();
   };
   const createEntity = async (form) => {
-    await change({ operation: "create-entity", group_id: group.id, name: form.name, ibge: form.ibge, cnpj: form.cnpj.replace(/[.\/\s-]/g, "").toUpperCase() });
+    await change({ operation: "create-entity", group_id: group.id, name: form.name.trim(), ibge: form.ibge, cnpj: form.cnpj.replace(/[.\/\s-]/g, "").toUpperCase() });
     toast(`${form.name} cadastrada.`);
     close();
     directory.reload();
@@ -111,30 +149,9 @@ export default function Structure() {
         </>
       )}
 
-      {dialog === "group" && (
-        <FormDialog title="Novo grupo" submitLabel="Criar grupo" onClose={close} onSubmit={createGroup}>
-          <Field label="Nome do grupo" hint="Ex.: Equipe Litoral, Grupo Vale do Paraíba"><input className="input" name="name" required maxLength={100} autoFocus /></Field>
-        </FormDialog>
-      )}
-      {dialog === "city" && (
-        <FormDialog title={`Novo município · ${group.name}`} submitLabel="Cadastrar" onClose={close} onSubmit={createCity}>
-          <div className="form-grid">
-            <Field label="Código IBGE" hint="7 dígitos"><input className="input num" name="ibge" required pattern="[0-9]{7}" inputMode="numeric" maxLength={7} autoFocus /></Field>
-            <Field label="Nome do município"><input className="input" name="name" required maxLength={100} /></Field>
-          </div>
-        </FormDialog>
-      )}
-      {dialog === "entity" && (
-        <FormDialog title={`Nova entidade · ${group.name}`} submitLabel="Cadastrar" onClose={close} onSubmit={createEntity}>
-          <Field label="Município">
-            <select className="select" name="ibge" required>{data.municipalities.map((city) => <option key={city.ibge} value={city.ibge}>{city.name}</option>)}</select>
-          </Field>
-          <div className="form-grid">
-            <Field label="CNPJ"><input className="input num" name="cnpj" required maxLength={18} inputMode="numeric" autoFocus /></Field>
-            <Field label="Nome da entidade"><input className="input" name="name" required maxLength={100} placeholder="Ex.: Câmara Municipal" /></Field>
-          </div>
-        </FormDialog>
-      )}
+      {dialog === "group" && <NewGroup onClose={close} onDone={() => { close(); reload(); }} />}
+      {dialog === "city" && <CityDialog group={group} onClose={close} onSubmit={createCity} />}
+      {dialog === "entity" && <EntityDialog group={group} cities={data.municipalities} onClose={close} onSubmit={createEntity} />}
     </div>
   );
 }

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import accounts, auth
+from . import accounts, auth, validation
 
 router = APIRouter(prefix="/api")
 Session = Annotated[auth.Session, Depends(auth.require_session)]
@@ -159,8 +159,14 @@ def answer_request(target: UUID, payload: AnswerIn, session: Session, request: R
 def add_client(payload: ClientIn, session: Session, request: Request):
     writing(request, session)
     member(session)
+    data = payload.model_dump()
+    # Município e sede do CNPJ conferidos nas fontes oficiais: nome e código nunca ficam trocados.
+    data["city"] = validation.municipality(payload.ibge)[0]
+    if payload.cnpj:
+        official = validation.verify_entity(payload.cnpj, payload.ibge)
+        data["entity"] = payload.entity or official["name"][:140]
     call(accounts.connect_api, "SELECT naap_auth.member_add_client(%s, %s)::text",
-         session.digest, Jsonb(payload.model_dump()))
+         session.digest, Jsonb(data))
     return Response(status_code=204)
 
 

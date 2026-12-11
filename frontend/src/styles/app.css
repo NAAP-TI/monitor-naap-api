@@ -539,3 +539,24 @@ button.metric:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
 .check-card { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3); border-radius: var(--r-md); background: var(--sunken); cursor: pointer; font-size: 14px; }
 .check-card input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--wine-600); flex: none; }
 .check-card small { display: block; color: var(--text-3); font-size: 12.5px; margin-top: 2px; }
+
+/* Cadastro de clientes: município pela tabela IBGE e conferência de CNPJ */
+.field > label:first-child { font-size: 13px; font-weight: 700; }
+.city-picker { position: relative; }
+.city-input { position: relative; display: flex; align-items: center; }
+.city-input > svg { position: absolute; left: 12px; color: var(--text-3); pointer-events: none; }
+.city-input .input { padding-left: 36px; padding-right: 116px; width: 100%; }
+.city-code { position: absolute; right: 10px; font-size: 12px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--success-bg); color: var(--success-fg); }
+.city-options { margin: 0; padding: var(--s1); list-style: none; max-height: 280px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--e3); }
+.city-options li { display: flex; justify-content: space-between; gap: var(--s3); padding: 8px 10px; border-radius: var(--r-sm); cursor: pointer; font-size: 14px; }
+.city-options li[aria-selected="true"] { background: var(--wine-50); }
+.cnpj-result { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s3); border-radius: var(--r-md); border: 1px solid; font-size: 13.5px; }
+.cnpj-result > div { display: grid; gap: 2px; min-width: 0; }
+.cnpj-result strong { overflow-wrap: anywhere; }
+.cnpj-result.ok { background: var(--success-bg); color: var(--success-fg); border-color: var(--success-border); }
+.cnpj-result.danger { background: var(--danger-bg); color: var(--danger-fg); border-color: var(--danger-border); }
+.cnpj-result > svg { flex: none; margin-top: 1px; }
+.cnpj-warning { font-weight: 700; }
+.access-sheet { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--s4); margin: 0; padding: var(--s3) var(--s4); border-radius: var(--r-md); background: var(--sunken); }
+.access-sheet dt { color: var(--text-3); font-size: 13px; }
+.access-sheet dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }

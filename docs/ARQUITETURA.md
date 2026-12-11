@@ -33,6 +33,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `backend/mvp/auth.py`, `accounts.py` | Login, cookies de sessão, conferência de origem, conexões por papel do PostgreSQL e hash scrypt |
 | `backend/mvp/workspace.py` | Avisos, pessoas, solicitações, adição e remoção de clientes, relatório da equipe, ferramentas e visão geral do admin |
 | `backend/mvp/general_admin.py` | Gestão de grupos, contas, liderança e administradores |
+| `backend/mvp/validation.py`, `municipios.py` | Conferência de clientes: tabela oficial dos 5.571 municípios do IBGE e consulta do CNPJ (Receita via BrasilAPI, com PNCP de reserva e cache de 30 dias em `naap_auth.cnpj_directory`) |
 | `backend/mvp/notification_preferences.py`, `portfolio_notes.py` | Preferências de aviso e anotações particulares |
 | `backend/mvp/pncp.py`, `storage.py`, `collector.py` | Cliente PNCP validado, snapshots em cache e coleta por CNPJ |
 | `backend/mvp/provision.py`, `demo.py` | CLI administrativa e contas de demonstração do `dev.ps1` |
@@ -40,7 +41,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `frontend/src/` | `api.js` (sessão e erros), `router.jsx`, `App.jsx` (rotas por papel), `components/` (UI e Shell), `pages/`, `tools/` (calculadoras) e `styles/` |
 | `infrastructure/compose*.yaml` | Base (Postgres e Redis), MVP e ajustes de produção |
 | `infrastructure/database/` | Migração 0001 (carteiras), fixtures e verificação SQL |
-| `infrastructure/auth/` | Migrações 0002 a 0014 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
+| `infrastructure/auth/` | Migrações 0002 a 0015 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
 | `infrastructure/homolog/` | Pacote do CI, reconciliador e atualizador do servidor de homologação |
 | `infrastructure/production/`, `mvp/` | Exemplo de Nginx, preparação de produção e init do schema de cache |
 
@@ -49,6 +50,8 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 - **Esquemas.** `naap_portfolio` guarda grupos (tenants), municípios, entidades, atribuições e auditoria. `naap_auth` guarda credenciais, sessões, preferências e canais de notificação, alertas e fila de envio, registros públicos do PNCP vistos pelo monitor, anotações, avisos, solicitações e configuração das ferramentas. `naap_mvp` guarda os snapshots do PNCP.
 - **Isolamento.** A API nunca acessa tabelas diretamente. Ela chama funções `SECURITY DEFINER` passando o digest da sessão, e cada função confere o papel e o grupo. Há quatro papéis de conexão: `naap_portfolio_api` para membros, `naap_general_admin_api` para o admin e `naap_notifier` para o monitor de notificações (ambos com senha derivada dos dois segredos) e `naap_mvp_reader` para o cache.
 - **Escritas.** Exigem cookie de sessão, cabeçalho `X-NAAP-Session` igual ao da aba e `Origin` conferida. Os erros do banco viram HTTP: 42501 vira 403, P0002 vira 404, violação de unicidade vira 409 e erro de validação vira 422.
+- **Clientes conferidos.** Todo município cadastrado (pela gestão ou pelo próprio contador na carteira) precisa existir na tabela do IBGE e recebe o nome oficial. Toda entidade tem o CNPJ conferido (dígitos verificadores e consulta à Receita/PNCP) e é recusada com 409 se a sede for outro município, o que impede, por exemplo, cadastrar o CNPJ de Gravatá em Agrestina. Se as duas fontes estiverem fora do ar, o cadastro de entidade responde 503 e pode ser repetido depois.
+- **Quem cadastra o quê.** Só o administrador geral cria grupos e pessoas (importação em massa ou cadastro individual no Mapa de grupos, Pessoas e Grupos e clientes). Contadores e líderes só adicionam prefeituras e entidades à própria carteira.
 - **Regras confirmadas.** Cada cliente pertence a um único grupo por vez, e a transferência entre grupos é decisão da gestão. Os dados do PNCP são a fonte primária. Informação ausente fica nula, nunca é inventada.
 
 ## API
@@ -66,6 +69,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET /api/alertas`, `POST /api/alertas/lidos` | Membros (sino do topo) |
 | `GET /api/ferramentas`, `PUT /api/ferramentas/{chave}` | Todos lêem, só o admin altera |
 | `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral`, `GET /api/gestao/mapa` | Administrador geral |
+| `GET /api/municipios`, `GET /api/cnpj?numero=` | Todos (tabela do IBGE e consulta de CNPJ para os formulários) |
 | `GET /api/saude` | Healthcheck |
 
 As rotas antigas `/minhas-carteiras`, `/perfil/licitacoes` e `/perfil/equipe` redirecionam (308) para `/carteira`, `/licitacoes` e `/equipe`.

@@ -33,3 +33,11 @@ export function useSelectedGroup(groups) {
 }
 
 export const change = (body) => api("/api/gestao", { method: "POST", body });
+
+const fold = (value) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Sugestão de usuário a partir do nome: "João Lucas" -> "joao.lucas". */
+export function usernameFor(name) {
+  const base = fold(name).replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "").slice(0, 60);
+  return base.length >= 3 ? base : `${base || "pessoa"}.naap`;
+}

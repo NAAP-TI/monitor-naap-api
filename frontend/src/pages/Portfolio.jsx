@@ -4,28 +4,51 @@ import { api } from "../api.js";
 import { useProfile } from "../App.jsx";
 import { Link } from "../router.jsx";
 import { Badge, Button, Card, Dialog, Empty, Field, IconButton, formatCnpj, number, useToast } from "../components/ui.jsx";
+import { CnpjField, MunicipalityPicker, cityLabel, cnpjMismatch } from "../components/ClientFields.jsx";
 
 function AddClient({ onClose, onDone }) {
   const toast = useToast();
   const [kind, setKind] = useState("municipio");
+  const [city, setCity] = useState(null);
+  const [cnpj, setCnpj] = useState(null);
+  const [entity, setEntity] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [cityError, setCityError] = useState("");
+
+  const found = (result) => {
+    setCnpj(result);
+    if (!result) return;
+    if (!city && result.municipalities.length === 1) {
+      const [seat] = result.municipalities;
+      setCity({ ibge: seat.ibge, name: seat.name, uf: seat.uf });
+    }
+    if (!entity) setEntity(result.name.slice(0, 100));
+  };
 
   const submit = async (event) => {
     event.preventDefault();
+    if (!city) {
+      setCityError("Escolha o município na lista.");
+      return;
+    }
+    if (kind === "entidade" && cnpjMismatch(cnpj, city)) {
+      setError(`O CNPJ informado não é de ${cityLabel(city)}.`);
+      return;
+    }
     const form = Object.fromEntries(new FormData(event.currentTarget));
-    const cnpj = (form.cnpj ?? "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+    const digits = (form.cnpj ?? "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();
     setBusy(true);
     setError("");
     try {
       await api("/api/minhas-carteiras/clientes", {
         method: "POST",
-        body: { ibge: form.ibge.trim(), city: form.city.trim(), ...(kind === "entidade" ? { cnpj, entity: form.entity.trim() } : {}) },
+        body: { ibge: city.ibge, city: city.name, ...(kind === "entidade" ? { cnpj: digits, entity: entity.trim() } : {}) },
       });
-      toast(kind === "entidade" ? "Entidade adicionada à sua carteira." : "Município adicionado à sua carteira.");
+      toast(kind === "entidade" ? "Entidade adicionada à sua carteira." : `${city.name} adicionado à sua carteira.`);
       onDone();
     } catch (failure) {
-      setError(failure.status === 409 ? "Este cliente já está na sua carteira ou o CNPJ pertence a outro município." : failure.message);
+      setError(failure.message);
       setBusy(false);
     }
   };
@@ -34,7 +57,7 @@ function AddClient({ onClose, onDone }) {
     <Dialog
       title="Adicionar cliente"
       onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit" form="client-form" loading={busy} icon={Plus}>Adicionar à carteira</Button></>}
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit" form="client-form" loading={busy} icon={Plus} disabled={kind === "entidade" && cnpjMismatch(cnpj, city)}>Adicionar à carteira</Button></>}
     >
       <form id="client-form" className="stack" onSubmit={submit}>
         <div className="segmented" role="group" aria-label="Tipo de cliente">
@@ -42,23 +65,14 @@ function AddClient({ onClose, onDone }) {
           <button type="button" aria-pressed={kind === "entidade"} onClick={() => setKind("entidade")}>Entidade pública</button>
         </div>
         {error && <div className="callout danger" role="alert">{error}</div>}
-        <div className="form-grid">
-          <Field label="Código IBGE" hint="7 dígitos, ex.: 3550308">
-            <input className="input num" name="ibge" required pattern="[0-9]{7}" inputMode="numeric" maxLength={7} autoFocus />
-          </Field>
-          <Field label="Município" hint="Pode ficar vazio se o município já existe no grupo">
-            <input className="input" name="city" maxLength={100} placeholder="Ex.: São Paulo" />
-          </Field>
-        </div>
+        <MunicipalityPicker value={city} onChange={(value) => { setCity(value); setCityError(""); }} autoFocus error={cityError} />
         {kind === "entidade" && (
-          <div className="form-grid">
-            <Field label="CNPJ da entidade">
-              <input className="input num" name="cnpj" required inputMode="numeric" maxLength={18} placeholder="00.000.000/0000-00" />
+          <>
+            <CnpjField city={city} onResult={found} />
+            <Field label="Nome da entidade" hint="Preenchido com a razão social; pode trocar por um nome mais curto.">
+              <input className="input" name="entity" maxLength={100} value={entity} onChange={(event) => setEntity(event.target.value)} placeholder="Ex.: Fundo Municipal de Saúde" />
             </Field>
-            <Field label="Nome da entidade" hint="Vazio se a entidade já existe no grupo">
-              <input className="input" name="entity" maxLength={100} placeholder="Ex.: Fundo Municipal de Saúde" />
-            </Field>
-          </div>
+          </>
         )}
         <p className="subtle" style={{ fontSize: 13 }}>
           {kind === "municipio" ? "Prefeitura: você passa a acompanhar todas as entidades do município cadastradas no grupo." : "Entidade: você acompanha apenas este órgão (câmara, fundo, autarquia, consórcio)."}

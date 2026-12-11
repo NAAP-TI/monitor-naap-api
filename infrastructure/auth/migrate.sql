@@ -272,4 +272,15 @@ SELECT EXISTS (
     INSERT INTO naap_portfolio.schema_migration (version) VALUES (14);
 \endif
 
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 15
+) AS auth_v15_applied \gset
+
+\if :auth_v15_applied
+    \echo Migration 0015 already applied.
+\else
+    \ir cnpj_directory.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (15);
+\endif
+
 COMMIT;

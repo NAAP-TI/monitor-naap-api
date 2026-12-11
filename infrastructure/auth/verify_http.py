@@ -180,10 +180,25 @@ def verify_general_admin(settings, foreign_group, stored, password):
         change("create-account", 422, **user, name="Conta", password=password, general_admin=True)
         change("create-account", **user, name="Conta", password=password)
         change("create-account", 409, **user, name="Duplicada", password=password)
-        change("create-municipality", group_id=group, ibge="0000001", name="Município da gestão")
-        change("create-entity", group_id=group, ibge="0000001", cnpj="00000000000101", name="Entidade da gestão")
-        change("create-entity", group_id=group, ibge="0000001", cnpj="00000000000102", name="Entidade reservada")
-        access = {**user, "ibge": "0000001", "cnpj": "00000000000101"}
+        # Validação de clientes: IBGE oficial, dígitos do CNPJ e sede do CNPJ (cache semeado, sem rede).
+        with operator() as db:
+            db.execute("INSERT INTO naap_auth.cnpj_directory (cnpj, name, ibge_codes, source) VALUES "
+                       "(%s, 'Prefeitura de Gravatá', ARRAY['2606408'], 'teste'), "
+                       "(%s, 'Câmara de Gravatá', ARRAY['2606408'], 'teste')", (GRAVATA, GRAVATA_RESERVED))
+        change("create-municipality", 422, group_id=group, ibge="0000001", name="Município inexistente")
+        change("create-municipality", group_id=group, ibge="2606408", name="Nome trocado")
+        change("create-municipality", group_id=group, ibge="2600302", name="Agrestina")
+        change("create-entity", 422, group_id=group, ibge="2606408", cnpj="00000000000101", name="Dígito errado")
+        change("create-entity", 409, group_id=group, ibge="2600302", cnpj=GRAVATA, name="CNPJ de Gravatá em Agrestina")
+        change("create-entity", group_id=group, ibge="2606408", cnpj=GRAVATA, name="Entidade da gestão")
+        change("create-entity", group_id=group, ibge="2606408", cnpj=GRAVATA_RESERVED, name="Entidade reservada")
+        cities = expect(admin.get(path, params={"group_id": group}), 200).json()["municipalities"]
+        assert {row["ibge"]: row["name"] for row in cities} == {"2606408": "Gravatá", "2600302": "Agrestina"}
+        assert len(expect(admin.get("/api/municipios"), 200).json()) == 5571
+        found = expect(admin.get("/api/cnpj", params={"numero": f"{GRAVATA[:2]}.{GRAVATA[2:5]}.{GRAVATA[5:8]}/{GRAVATA[8:12]}-{GRAVATA[12:]}"}), 200)
+        assert found.json()["municipalities"] == [{"ibge": "2606408", "name": "Gravatá", "uf": "PE"}]
+        expect(admin.get("/api/cnpj", params={"numero": "00000000000101"}), 422)
+        access = {**user, "ibge": "2606408", "cnpj": GRAVATA}
         change("assign", 422, **user, ibge=access["ibge"])
         change("assign", 409, **{**access, "group_id": str(foreign_group)})
         change("assign", **access)
@@ -196,6 +211,12 @@ def verify_general_admin(settings, foreign_group, stored, password):
         expect(member.get("/api/gestao/visao-geral"), 403)
         expect(member.get(path), 403)
         expect(member.post(path, headers=origin, json={"operation": "create-group", "name": "Indevido"}), 403)
+        clients = "/api/minhas-carteiras/clientes"
+        expect(member.post(clients, headers=browser_headers(member), json={"ibge": "9999999", "city": "X"}), 422)
+        expect(member.post(clients, headers=browser_headers(member),
+                           json={"ibge": "2600302", "cnpj": GRAVATA, "entity": "Trocado"}), 409)
+        expect(member.post(clients, headers=browser_headers(member),
+                           json={"ibge": "2606408", "cnpj": "00000000000101", "entity": "Dígito"}), 422)
         profile = expect(member.get("/api/minhas-carteiras"), 200).json()
         assert "general_admin" not in profile
         assert [entity["name"] for entity in profile["municipalities"][0]["entities"]] == ["Entidade da gestão"]
@@ -214,7 +235,8 @@ def verify_general_admin(settings, foreign_group, stored, password):
                 (group, username),
             ).fetchall()
             assert sorted(action for action, in events) == sorted([
-                "group.created", "account.created", "municipality.created", "entity.created", "entity.created",
+                "group.created", "account.created", "municipality.created", "municipality.created",
+                "entity.created", "entity.created",
                 "assignment.created", "assignment.revoked", "account.disabled",
             ])
         expect(admin.delete("/api/sessao"), 204)
@@ -222,6 +244,8 @@ def verify_general_admin(settings, foreign_group, stored, password):
     print("PASS: primeiro administrador sem carteira, gestão, limites de acesso, revogação e auditoria.")
 
 
+GRAVATA = "99000001000101"  # CNPJs fictícios com dígitos válidos, sede semeada no cache como Gravatá-PE
+GRAVATA_RESERVED = "99000002000148"
 TUNNEL = "https://monitor.example.invalid"  # NAAP_TUNNEL_ORIGIN definido em verify.ps1
 
 

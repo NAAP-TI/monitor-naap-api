@@ -79,6 +79,8 @@ Os demais usuários, grupos, lideranças e administradores são criados pela int
 
 **Estrutura das equipes em lote:** em Gestão > Mapa de grupos > Importar estrutura, cole uma linha por grupo (`Grupo A: Laura, Matheus e Fabio Henrique (líder)`). A prévia mostra o que será criado; nada é apagado, e grupos ou pessoas que já existem (mesmo nome no mesmo grupo) são mantidos, só ganhando a liderança se marcada. As contas novas recebem senha inicial aleatória, exibida uma única vez para ser copiada e entregue por canal seguro.
 
+**Contratação individual:** em Gestão > Mapa de grupos, use **Novo grupo** ou **Nova pessoa** (nome, grupo, papel de contador ou contador-líder; usuário e senha provisória são sugeridos e mostrados uma vez ao final). O mesmo cadastro existe em Pessoas e acessos e em Grupos e clientes.
+
 **Senhas:** toda senha definida pela Gestão (cadastro individual ou importação) e toda redefinição pela CLI (`reset-password`) é provisória: no próximo login, o contador ou líder só entra no sistema depois de criar a própria senha. A qualquer momento, cada um troca a senha em Meu perfil > Trocar senha; as outras sessões abertas da conta são encerradas. O administrador geral continua trocando senha por outro administrador.
 
 **Esqueceu a senha / reenviar acessos:** em Pessoas e acessos, o ícone de chave da pessoa abre o painel de acesso: nova senha (ou gerar uma forte), confirmação, medidor de força e a opção "Alterar senha ao logar". A redefinição encerra as sessões abertas da pessoa. Para refazer os acessos de uma equipe inteira sem apagar nada, use Importar estrutura com a opção "Gerar nova senha provisória para quem já está cadastrado".
@@ -112,6 +114,15 @@ naap_compose run --rm --no-deps collector <UUID_GRUPO> <CNPJ> 2026-12-01 2026-12
 ```
 
 Para retomar uma coleta, repita os mesmos filtros. `--replay` reprocessa uma janela que já terminou, e a deduplicação continua valendo.
+
+### 6.1 Conferência de IBGE e CNPJ dos clientes
+
+Os formulários de cliente (Minha carteira e Grupos e clientes) só aceitam municípios da tabela do IBGE embutida na API (`backend/mvp/municipios.py`, 5.571 municípios) e conferem cada CNPJ antes de gravar: dígitos verificadores, consulta à Receita pela BrasilAPI e, se ela falhar, ao PNCP. O CNPJ de outro município é recusado.
+
+- O servidor precisa de saída HTTPS para `brasilapi.com.br` e `pncp.gov.br`. Para conferir: `curl -s https://brasilapi.com.br/api/cnpj/v1/<CNPJ> | head -c 300`.
+- Cada consulta fica 30 dias em `naap_auth.cnpj_directory`. Para forçar nova consulta de um CNPJ: `DELETE FROM naap_auth.cnpj_directory WHERE cnpj = '<CNPJ>';`.
+- Se as duas fontes estiverem fora do ar, o cadastro da entidade responde "tente de novo em instantes" e nada é gravado.
+- Atualizar a tabela de municípios (novo município criado por lei) é trocar `municipios.py` e fazer deploy.
 
 ## 7. Notificações (e-mail, Telegram, Slack, WhatsApp)
 
