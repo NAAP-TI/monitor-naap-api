@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
-import { Ban, Briefcase, Crown, Link2, Plus, Search, Trash2, UserPlus } from "lucide-react";
+import { Ban, Briefcase, Crown, Eye, EyeOff, KeyRound, Lightbulb, Link2, Plus, Search, Sparkles, Trash2, UserPlus } from "lucide-react";
 import { api } from "../../api.js";
 import { Link } from "../../router.jsx";
 import {
   Badge, Button, Card, Dialog, Empty, Field, IconButton, LoadingCard, displayName, formatCnpj, initials, useLoad, useToast,
 } from "../../components/ui.jsx";
 import { GroupPicker, change, useGroups, useSelectedGroup } from "./shared.jsx";
+import { StrengthMeter, generatePassword } from "../../components/PasswordForm.jsx";
 
 function NewPerson({ group, onClose, onDone }) {
   const toast = useToast();
@@ -40,7 +41,7 @@ function NewPerson({ group, onClose, onDone }) {
             </select>
           </Field>
         </div>
-        <Field label="Senha inicial" hint="Mínimo de 15 caracteres. Entregue por um canal seguro."><input className="input" name="password" type="password" required minLength={15} maxLength={128} autoComplete="new-password" /></Field>
+        <Field label="Senha inicial" hint="Mínimo de 15 caracteres. É provisória: a pessoa cria a própria senha no primeiro acesso."><input className="input" name="password" type="password" required minLength={15} maxLength={128} autoComplete="new-password" /></Field>
       </form>
     </Dialog>
   );
@@ -83,6 +84,66 @@ function Assign({ group, directory, person, onClose, onDone }) {
   );
 }
 
+function Access({ group, person, onClose, onDone }) {
+  const toast = useToast();
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [changeOnLogin, setChangeOnLogin] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const mismatch = confirmation && password !== confirmation;
+  const nothing = !password && changeOnLogin === Boolean(person.change_on_login);
+  const generate = () => {
+    const value = generatePassword();
+    setPassword(value);
+    setConfirmation(value);
+    setVisible(true);
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    if (password && password !== confirmation) return;
+    setBusy(true);
+    setError("");
+    try {
+      await change({ operation: "set-password", group_id: group.id, username: person.username, password: password || null, change_on_login: changeOnLogin });
+      toast(password ? `Senha de ${displayName(person.name)} redefinida. As sessões abertas foram encerradas.` : "Opção de acesso atualizada.");
+      onDone();
+    } catch (failure) {
+      setError(failure.message);
+      setBusy(false);
+    }
+  };
+  const type = visible ? "text" : "password";
+  return (
+    <Dialog title={`Acesso · ${displayName(person.name)}`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit" form="access-form" icon={KeyRound} loading={busy} disabled={nothing || mismatch || (password && !confirmation)}>Salvar</Button></>}>
+      <form id="access-form" className="stack" onSubmit={submit}>
+        {error && <div className="callout danger" role="alert">{error}</div>}
+        <Field label="Usuário"><input className="input mono" value={person.username} readOnly /></Field>
+        <Field label="Nova senha" hint="Deixe em branco para manter a senha atual e só mudar a opção abaixo.">
+          {(id) => (
+            <div className="password-field">
+              <input id={id} className="input mono" type={type} value={password} onChange={(event) => setPassword(event.target.value)} minLength={15} maxLength={128} autoComplete="new-password" spellCheck={false} />
+              <IconButton label={visible ? "Ocultar senha" : "Mostrar senha"} icon={visible ? EyeOff : Eye} onClick={() => setVisible((value) => !value)} />
+              <IconButton label="Gerar senha forte" icon={Sparkles} onClick={generate} />
+            </div>
+          )}
+        </Field>
+        <Field label="Confirmação de senha" error={mismatch ? "A confirmação não confere." : undefined}>
+          <input className="input mono" type={type} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} maxLength={128} autoComplete="new-password" required={Boolean(password)} spellCheck={false} />
+        </Field>
+        <StrengthMeter value={password} />
+        <div className="callout info"><Lightbulb size={18} aria-hidden="true" /><div>Use pelo menos 15 caracteres. Evite sequências (123…), datas e palavras óbvias como “senha”. Misture letras maiúsculas e minúsculas, números e símbolos, ou use uma frase longa.</div></div>
+        <label className="check-card">
+          <input type="checkbox" checked={changeOnLogin} onChange={(event) => setChangeOnLogin(event.target.checked)} />
+          <span><strong>Alterar senha ao logar</strong><small>No próximo acesso, a pessoa precisa criar a própria senha antes de usar o sistema.</small></span>
+        </label>
+      </form>
+    </Dialog>
+  );
+}
+
 export default function People() {
   const toast = useToast();
   const { groups } = useGroups();
@@ -92,6 +153,7 @@ export default function People() {
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [assigning, setAssigning] = useState(null);
+  const [access, setAccess] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const data = directory.data;
 
@@ -159,6 +221,7 @@ export default function People() {
                     <div className="row" style={{ gap: 8, marginTop: 4 }}>
                       <span className="subtle mono">{person.username}</span>
                       {person.enabled ? <Badge tone={lead ? "lider" : "contador"}>{lead ? "Líder" : "Contador"}</Badge> : <Badge tone="neutral">Desativada</Badge>}
+                      {person.enabled && person.change_on_login && <Badge tone="warning">Troca no próximo acesso</Badge>}
                     </div>
                   </div>
                 </header>
@@ -179,6 +242,7 @@ export default function People() {
                   <div className="row" style={{ marginTop: "auto" }}>
                     <Button size="sm" variant="secondary" icon={Link2} onClick={() => setAssigning(person)}>Atribuir cliente</Button>
                     <Button size="sm" variant="ghost" icon={Crown} onClick={() => run({ operation: "set-role", group_id: group.id, username: person.username, role: lead ? "accountant" : "team-lead" }, lead ? "Liderança removida." : `${displayName(person.name)} agora lidera o grupo.`)}>{lead ? "Remover liderança" : "Tornar líder"}</Button>
+                    <IconButton label={`Senha e acesso de ${displayName(person.name)}`} icon={KeyRound} onClick={() => setAccess(person)} />
                     <IconButton label={`Desativar ${displayName(person.name)}`} icon={Ban} onClick={() => setConfirm(person)} />
                   </div>
                 )}
@@ -190,6 +254,7 @@ export default function People() {
 
       {creating && group && <NewPerson group={group} onClose={() => setCreating(false)} onDone={() => { setCreating(false); directory.reload(); }} />}
       {assigning && <Assign group={group} directory={data} person={assigning} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); directory.reload(); }} />}
+      {access && <Access group={group} person={access} onClose={() => setAccess(null)} onDone={() => { setAccess(null); directory.reload(); }} />}
       {confirm && (
         <Dialog title="Desativar conta?" onClose={() => setConfirm(null)}
           footer={<><Button onClick={() => setConfirm(null)}>Cancelar</Button><Button variant="danger" icon={Ban} onClick={() => run({ operation: "disable-account", group_id: group.id, username: confirm.username }, "Conta desativada e sessões encerradas.")}>Desativar</Button></>}>

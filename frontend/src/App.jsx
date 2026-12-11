@@ -16,6 +16,7 @@ import Structure from "./pages/admin/Structure.jsx";
 import GroupMap from "./pages/admin/GroupMap.jsx";
 import Administrators from "./pages/admin/Administrators.jsx";
 import Profile from "./pages/Profile.jsx";
+import FirstAccess from "./pages/FirstAccess.jsx";
 import { Empty, Button } from "./components/ui.jsx";
 
 const ProfileContext = createContext(null);
@@ -86,6 +87,9 @@ export default function App() {
   }
 
   const { profile } = state;
+  if (profile.must_change_password) {
+    return <FirstAccess profile={profile} onDone={loadProfile} />;
+  }
   const route = matchRoute(path);
   const allowed = route && route.roles.includes(profile.role);
   const Page = allowed ? route.element : null;

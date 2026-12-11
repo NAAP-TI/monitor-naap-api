@@ -250,4 +250,26 @@ SELECT EXISTS (
     INSERT INTO naap_portfolio.schema_migration (version) VALUES (12);
 \endif
 
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 13
+) AS auth_v13_applied \gset
+
+\if :auth_v13_applied
+    \echo Migration 0013 already applied.
+\else
+    \ir password_change.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (13);
+\endif
+
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 14
+) AS auth_v14_applied \gset
+
+\if :auth_v14_applied
+    \echo Migration 0014 already applied.
+\else
+    \ir admin_password.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (14);
+\endif
+
 COMMIT;

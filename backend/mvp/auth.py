@@ -97,7 +97,8 @@ class Session:
 def ordinary_scope(db, digest):
     return db.execute(
         """
-        SELECT c.tenant_id, c.account_id, c.temporary_admin_until IS NOT NULL, c.team_lead
+        SELECT c.tenant_id, c.account_id, c.temporary_admin_until IS NOT NULL, c.team_lead,
+               c.must_change_password
         FROM naap_auth.session AS s JOIN naap_auth.credential AS c USING (username)
         WHERE s.token_digest = %s AND s.expires_at > CURRENT_TIMESTAMP AND c.enabled
           AND (c.temporary_admin_until IS NULL OR c.temporary_admin_until > clock_timestamp())
@@ -250,7 +251,7 @@ def portfolios(request: Request):
         if not scope:
             raise HTTPException(401, "Sua sessão encerrou. Entre novamente.")
         require_browser_session(request, Session(digest))
-        tenant, account, temporary_admin, team_lead = scope
+        tenant, account, temporary_admin, team_lead, must_change_password = scope
         db.execute("SET LOCAL ROLE naap_portfolio_runtime")
         db.execute("SELECT set_config('naap.tenant_id', %s, true)", (str(tenant),))
         profile = db.execute(
@@ -300,7 +301,57 @@ def portfolios(request: Request):
         result["temporary_admin"] = True
     if team_lead:
         result["team_lead"] = True
+    if must_change_password:
+        result["must_change_password"] = True
     return result
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=15, max_length=128)
+
+
+@router.post("/api/perfil/senha", status_code=204)
+def change_password(change: PasswordChange, request: Request):
+    require_origin(request, required=True)
+    session = require_session(request)
+    require_browser_session(request, session, required=True)
+    if session.general:
+        raise HTTPException(403, "A senha do administrador geral é trocada por outro administrador.")
+    if change.new_password == change.current_password:
+        raise HTTPException(422, "A nova senha precisa ser diferente da atual.")
+    if not login_lock.acquire(blocking=False):
+        raise HTTPException(429, "Aguarde um momento e tente novamente.")
+    try:
+        with accounts.connect_api() as db:
+            row = db.execute(
+                """
+                SELECT c.username, c.password_hash
+                FROM naap_auth.session AS s JOIN naap_auth.credential AS c USING (username)
+                WHERE s.token_digest = %s AND s.expires_at > CURRENT_TIMESTAMP AND c.enabled
+                  AND c.temporary_admin_until IS NULL
+                """,
+                (session.digest,),
+            ).fetchone()
+            if not row:
+                raise HTTPException(403, "Esta conta não pode trocar a senha por aqui.")
+            username, stored = row
+            now = monotonic()
+            first_failure, failures = failed_attempts.get(username, (now, 0))
+            if failures >= 5 and first_failure > now - 60:
+                raise HTTPException(429, "Muitas tentativas. Aguarde um minuto.")
+            if not accounts.verify_password(change.current_password, stored):
+                failed_attempts[username] = (first_failure if failures else now, failures + 1)
+                raise HTTPException(403, "A senha atual não confere.")
+            failed_attempts.pop(username, None)
+            db.execute("SELECT naap_auth.change_own_password(%s, %s, %s)",
+                       (session.digest, stored, accounts.hash_password(change.new_password)))
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, "Esta conta não pode trocar a senha por aqui.") from exc
+    except psycopg.errors.SerializationFailure as exc:
+        raise HTTPException(409, "A senha mudou em outra sessão. Entre novamente.") from exc
+    finally:
+        login_lock.release()
 
 
 @router.get("/api/perfil/equipe")

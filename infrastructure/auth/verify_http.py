@@ -189,7 +189,8 @@ def verify_general_admin(settings, foreign_group, stored, password):
         change("assign", **access)
         assigned = expect(admin.get(path, params={"group_id": group}), 200).json()
         assignment = assigned["assignments"][0]["id"]
-        assert assigned["users"] == [{"username": user["username"], "name": "Conta", "enabled": True}]
+        assert assigned["users"] == [{"username": user["username"], "name": "Conta", "enabled": True,
+                                     "change_on_login": True}]
         assert len(assigned["entities"]) == 2
         expect(member.post("/api/sessao", json={"username": user["username"], "password": password}), 204)
         expect(member.get("/api/gestao/visao-geral"), 403)
@@ -263,6 +264,64 @@ NOTE_A = "/api/perfil/carteiras/0000001/anotacao?cnpj=00000000000101"
 def browser_headers(client):
     session = expect(client.get("/api/sessao"), 200).json()
     return {**ORIGIN, "X-NAAP-Session": session["id"]}
+
+
+def verify_password_change(settings, group, password):
+    username = "fixture-first-access"
+    new_password = secrets.token_urlsafe(24)
+    with httpx.Client(**settings) as admin, httpx.Client(**settings) as person, httpx.Client(**settings) as other:
+        expect(admin.post("/api/sessao", json={"username": "fixture-general", "password": password}), 204)
+        expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
+            "operation": "create-account", "group_id": str(group), "username": username,
+            "name": "Primeiro acesso", "password": password}), 204)
+        expect(admin.post("/api/perfil/senha", headers=browser_headers(admin),
+                          json={"current_password": password, "new_password": new_password}), 403)
+        for client in (person, other):
+            expect(client.post("/api/sessao", json={"username": username, "password": password}), 204)
+        assert expect(person.get("/api/minhas-carteiras"), 200).json()["must_change_password"] is True
+        path = "/api/perfil/senha"
+        expect(person.post(path, json={"current_password": password, "new_password": new_password}, headers=ORIGIN), 409)
+        headers = browser_headers(person)
+        expect(person.post(path, headers={**headers, "Origin": "https://example.invalid"},
+                           json={"current_password": password, "new_password": new_password}), 403)
+        expect(person.post(path, headers=headers, json={"current_password": "errada", "new_password": new_password}), 403)
+        expect(person.post(path, headers=headers, json={"current_password": password, "new_password": "curta"}), 422)
+        expect(person.post(path, headers=headers, json={"current_password": password, "new_password": password}), 422)
+        expect(person.post(path, headers=headers, json={"current_password": password, "new_password": new_password}), 204)
+        assert "must_change_password" not in expect(person.get("/api/minhas-carteiras"), 200).json()
+        expect(other.get("/api/sessao"), 401)
+        expect(person.delete("/api/sessao", headers=ORIGIN), 204)
+        expect(person.post("/api/sessao", json={"username": username, "password": password}), 401)
+        expect(person.post("/api/sessao", json={"username": username, "password": new_password}), 204)
+
+        # Painel de acesso do administrador: redefine a senha e decide sobre a troca no próximo login.
+        def directory_flag():
+            users = expect(admin.get("/api/gestao", params={"group_id": str(group)}), 200).json()["users"]
+            return next(row for row in users if row["username"] == username)["change_on_login"]
+
+        assert directory_flag() is False
+        reset = {"operation": "set-password", "group_id": str(group), "username": username}
+        expect(person.post("/api/gestao", headers=browser_headers(person), json={**reset, "password": password}), 403)
+        expect(admin.post("/api/gestao", headers=ORIGIN, json={**reset, "password": password}), 409)
+        expect(admin.post("/api/gestao", headers=browser_headers(admin), json={**reset, "password": "curta"}), 422)
+        expect(admin.post("/api/gestao", headers=browser_headers(admin),
+                          json={**reset, "username": "fixture-general", "password": password}), 409)
+        expect(admin.post("/api/gestao", headers=browser_headers(admin), json={**reset, "change_on_login": True}), 204)
+        assert directory_flag() is True
+        expect(person.get("/api/sessao"), 200)
+        expect(admin.post("/api/gestao", headers=browser_headers(admin),
+                          json={**reset, "password": password, "change_on_login": False}), 204)
+        assert directory_flag() is False
+        expect(person.get("/api/sessao"), 401)
+        expect(person.post("/api/sessao", json={"username": username, "password": new_password}), 401)
+        expect(person.post("/api/sessao", json={"username": username, "password": password}), 204)
+        assert "must_change_password" not in expect(person.get("/api/minhas-carteiras"), 200).json()
+    with operator() as db:
+        assert db.execute("SELECT count(*) FROM naap_portfolio.audit_event WHERE action = 'account.password_changed'"
+                          ).fetchone() == (1,)
+        assert db.execute("SELECT count(*) FROM naap_portfolio.audit_event WHERE action IN "
+                          "('account.password_set_by_admin', 'account.password_policy_changed')").fetchone() == (2,)
+    print("PASS: troca da própria senha, senha provisória obrigatória, painel de acesso do administrador e sessões.")
 
 
 def verify_staff_roles(settings, group, foreign_group, password):
@@ -605,6 +664,7 @@ def main():
     verify_general_admin(settings, b, stored, password)
     verify_tunnel(settings, users[0], password)
     verify_staff_roles(settings, a, b, password)
+    verify_password_change(settings, a, password)
     verify_password_reset(settings, a, stored, password)
 
 

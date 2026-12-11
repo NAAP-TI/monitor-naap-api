@@ -525,3 +525,17 @@ button.metric:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
   .import-group li { grid-template-columns: auto minmax(0, 1fr); }
   .import-group li > :nth-child(n+3) { grid-column: 2; justify-self: start; }
 }
+
+/* ---------- Senhas ---------- */
+.strength { display: grid; gap: 6px; font-size: 12.5px; color: var(--text-3); }
+.strength-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.strength-bar i { height: 6px; border-radius: var(--r-pill); background: var(--sunken); transition: background var(--t-fast); }
+.strength.danger .on { background: var(--danger); } .strength.danger strong { color: var(--danger-fg); }
+.strength.warning .on { background: var(--warning); } .strength.warning strong { color: var(--warning-fg); }
+.strength.info .on { background: var(--info); } .strength.info strong { color: var(--info-fg); }
+.strength.success .on { background: var(--success); } .strength.success strong { color: var(--success-fg); }
+.password-field { display: flex; gap: var(--s2); align-items: center; }
+.password-field .input { flex: 1; }
+.check-card { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3); border-radius: var(--r-md); background: var(--sunken); cursor: pointer; font-size: 14px; }
+.check-card input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--wine-600); flex: none; }
+.check-card small { display: block; color: var(--text-3); font-size: 12.5px; margin-top: 2px; }

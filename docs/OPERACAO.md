@@ -79,6 +79,10 @@ Os demais usuários, grupos, lideranças e administradores são criados pela int
 
 **Estrutura das equipes em lote:** em Gestão > Mapa de grupos > Importar estrutura, cole uma linha por grupo (`Grupo A: Laura, Matheus e Fabio Henrique (líder)`). A prévia mostra o que será criado; nada é apagado, e grupos ou pessoas que já existem (mesmo nome no mesmo grupo) são mantidos, só ganhando a liderança se marcada. As contas novas recebem senha inicial aleatória, exibida uma única vez para ser copiada e entregue por canal seguro.
 
+**Senhas:** toda senha definida pela Gestão (cadastro individual ou importação) e toda redefinição pela CLI (`reset-password`) é provisória: no próximo login, o contador ou líder só entra no sistema depois de criar a própria senha. A qualquer momento, cada um troca a senha em Meu perfil > Trocar senha; as outras sessões abertas da conta são encerradas. O administrador geral continua trocando senha por outro administrador.
+
+**Esqueceu a senha / reenviar acessos:** em Pessoas e acessos, o ícone de chave da pessoa abre o painel de acesso: nova senha (ou gerar uma forte), confirmação, medidor de força e a opção "Alterar senha ao logar". A redefinição encerra as sessões abertas da pessoa. Para refazer os acessos de uma equipe inteira sem apagar nada, use Importar estrutura com a opção "Gerar nova senha provisória para quem já está cadastrado".
+
 ## 4. Produção (piloto)
 
 1. Use um checkout fixo da revisão aprovada. Rode `python3 infrastructure/mvp/prepare-production.py --stack naap-monitor-piloto --port 8010 --public-origin https://SEU-DOMINIO`. O script gera `.env.production` e os três segredos fora do repositório.

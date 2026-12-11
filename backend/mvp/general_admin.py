@@ -55,6 +55,12 @@ class SetRole(UserChange):
     role: Literal["accountant", "team-lead"]
 
 
+class SetPassword(UserChange):
+    operation: Literal["set-password"]
+    password: str | None = Field(default=None, min_length=15, max_length=128)
+    change_on_login: bool = True
+
+
 class CreateAdministrator(NamedUser):
     operation: Literal["create-administrator"]
     name: Name
@@ -94,7 +100,8 @@ class DisableAccount(UserChange):
 
 
 ManagementChange = Annotated[
-    Union[CreateGroup, CreateAccount, SetRole, CreateMunicipality, CreateEntity, Assign, Revoke, DisableAccount],
+    Union[CreateGroup, CreateAccount, SetRole, SetPassword, CreateMunicipality, CreateEntity, Assign, Revoke,
+          DisableAccount],
     Field(discriminator="operation"),
 ]
 AdministratorChange = Annotated[Union[CreateAdministrator, RevokeAdministrator], Field(discriminator="operation")]
@@ -150,16 +157,25 @@ def group_map(request: Request):
 @router.post("", status_code=204)
 def change(command: ManagementChange, request: Request):
     validate_write_origin(request)
-    digest = session_digest(request, required=isinstance(command, SetRole) or
+    digest = session_digest(request, required=isinstance(command, (SetRole, SetPassword)) or
                             isinstance(command, CreateAccount) and command.role == "team-lead")
     data = command.model_dump(mode="json", exclude={"operation", "password", "role"})
     try:
         with accounts.connect_general_admin() as db:
+            if isinstance(command, SetPassword):
+                stored = hash_initial_password(db, digest, command.password) if command.password else None
+                db.execute("SELECT naap_auth.general_admin_set_password(%s, %s, %s, %s, %s)",
+                           (digest, command.group_id, command.username, stored, command.change_on_login))
+                return Response(status_code=204)
             if isinstance(command, CreateAccount):
                 data["password_hash"] = hash_initial_password(db, digest, command.password)
             if not isinstance(command, SetRole):
                 db.execute("SELECT naap_auth.general_admin_change(%s, %s, %s)",
                            (digest, command.operation, Jsonb(data)))
+            if isinstance(command, CreateAccount):
+                # Senha definida pela administração é provisória: a pessoa troca no primeiro acesso.
+                db.execute("SELECT naap_auth.general_admin_require_password_change(%s, %s, %s)",
+                           (digest, command.group_id, command.username))
             if isinstance(command, SetRole) or isinstance(command, CreateAccount) and command.role == "team-lead":
                 db.execute("SELECT naap_auth.general_admin_set_leadership(%s, %s, %s, %s)",
                            (digest, command.group_id, command.username, command.role == "team-lead"))

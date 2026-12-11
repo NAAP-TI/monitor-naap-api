@@ -40,7 +40,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `frontend/src/` | `api.js` (sessão e erros), `router.jsx`, `App.jsx` (rotas por papel), `components/` (UI e Shell), `pages/`, `tools/` (calculadoras) e `styles/` |
 | `infrastructure/compose*.yaml` | Base (Postgres e Redis), MVP e ajustes de produção |
 | `infrastructure/database/` | Migração 0001 (carteiras), fixtures e verificação SQL |
-| `infrastructure/auth/` | Migrações 0002 a 0012 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
+| `infrastructure/auth/` | Migrações 0002 a 0014 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
 | `infrastructure/homolog/` | Pacote do CI, reconciliador e atualizador do servidor de homologação |
 | `infrastructure/production/`, `mvp/` | Exemplo de Nginx, preparação de produção e init do schema de cache |
 
@@ -56,7 +56,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | Rota | Quem usa |
 | --- | --- |
 | `GET/POST/DELETE /api/sessao` | Todos |
-| `GET /api/minhas-carteiras`, `PUT /api/perfil/carteiras/{ibge}/anotacao` | Membros |
+| `GET /api/minhas-carteiras`, `PUT /api/perfil/carteiras/{ibge}/anotacao`, `POST /api/perfil/senha` | Membros |
 | `POST /api/minhas-carteiras/clientes`, `.../clientes/remover` | Membros |
 | `GET /api/licitacoes`, `POST /api/licitacoes/atualizar`, `GET /api/licitacoes/documentos` | Membros |
 | `GET/POST /api/avisos`, `DELETE /api/avisos/{id}` | Todos (o escopo depende do papel) |

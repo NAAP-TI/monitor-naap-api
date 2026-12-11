@@ -1,11 +1,13 @@
-import { BellRing, LogOut } from "lucide-react";
+import { BellRing, KeyRound, LogOut } from "lucide-react";
 import { signOut } from "../api.js";
 import { useProfile } from "../App.jsx";
 import NotificationSettings from "../components/NotificationSettings.jsx";
-import { Button, Callout, Card, ROLE, RoleBadge, displayName, initials } from "../components/ui.jsx";
+import PasswordForm from "../components/PasswordForm.jsx";
+import { Button, Callout, Card, ROLE, RoleBadge, displayName, initials, useToast } from "../components/ui.jsx";
 
 export default function Profile() {
   const profile = useProfile();
+  const toast = useToast();
   const cities = profile.municipalities.length;
 
   return (
@@ -27,16 +29,23 @@ export default function Profile() {
             <Callout tone="info">Os alertas do PNCP acompanham a carteira de cada contador e líder. Cada pessoa escolhe em Meu perfil o que receber e por quais canais.</Callout>
           </Card>
         ) : <NotificationSettings />}
-        <Card title="Conta">
-          <dl className="kv">
-            <dt>Nome</dt><dd>{displayName(profile.account)}</dd>
-            <dt>Papel</dt><dd><RoleBadge role={profile.role} /></dd>
-            <dt>{profile.role === "admin" ? "Escopo" : "Grupo"}</dt><dd>{profile.role === "admin" ? "Todos os grupos" : profile.group}</dd>
-            <dt>Sessão</dt><dd>Expira após 8 horas</dd>
-          </dl>
-          <p className="subtle" style={{ fontSize: 13, margin: "16px 0" }}>{profile.role === "admin" ? "Para trocar a senha, peça a outro administrador." : "Para trocar a senha, fale com a administração geral."}</p>
-          <Button icon={LogOut} block onClick={async () => { await signOut().catch(() => {}); location.replace("/"); }}>Sair da conta</Button>
-        </Card>
+        <div className="grid">
+          <Card title="Conta">
+            <dl className="kv">
+              <dt>Nome</dt><dd>{displayName(profile.account)}</dd>
+              <dt>Papel</dt><dd><RoleBadge role={profile.role} /></dd>
+              <dt>{profile.role === "admin" ? "Escopo" : "Grupo"}</dt><dd>{profile.role === "admin" ? "Todos os grupos" : profile.group}</dd>
+              <dt>Sessão</dt><dd>Expira após 8 horas</dd>
+            </dl>
+            {profile.role === "admin" && <p className="subtle" style={{ fontSize: 13, margin: "16px 0" }}>Para trocar a senha, peça a outro administrador.</p>}
+            <Button icon={LogOut} block style={profile.role === "admin" ? undefined : { marginTop: 16 }} onClick={async () => { await signOut().catch(() => {}); location.replace("/"); }}>Sair da conta</Button>
+          </Card>
+          {profile.role !== "admin" && (
+            <Card title="Trocar senha" description="As outras sessões abertas com a sua conta são encerradas." action={<KeyRound size={20} className="subtle" aria-hidden="true" />}>
+              <PasswordForm onDone={() => toast("Senha alterada.")} />
+            </Card>
+          )}
+        </div>
       </div>
     </div>
   );

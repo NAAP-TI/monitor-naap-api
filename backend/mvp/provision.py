@@ -148,8 +148,8 @@ def manage(db, args, stored_password):
     if args.command == "reset-password":
         if not enabled or temporary:
             raise ValueError("Redefina apenas a senha de uma conta operacional ativa.")
-        db.execute("UPDATE naap_auth.credential SET password_hash = %s WHERE username = %s",
-                   (stored_password, args.username))
+        db.execute("UPDATE naap_auth.credential SET password_hash = %s, must_change_password = true "
+                   "WHERE username = %s", (stored_password, args.username))
         db.execute("DELETE FROM naap_auth.session WHERE username = %s", (args.username,))
         audit(db, tenant, "account.password_reset", "account", account_id)
         return args.username

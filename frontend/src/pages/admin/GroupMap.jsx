@@ -6,6 +6,7 @@ import {
   Badge, Button, Callout, Card, Dialog, Empty, Field, LoadingCard, Metric, displayName, initials, number, useLoad, useToast,
 } from "../../components/ui.jsx";
 import { change } from "./shared.jsx";
+import { generatePassword } from "../../components/PasswordForm.jsx";
 
 // ---------- Texto livre -> estrutura ----------
 
@@ -34,12 +35,6 @@ export function parseStructure(text) {
     if (people.length) groups.push({ name: match[1].replace(/\s+/g, " ").trim(), people });
   }
   return groups;
-}
-
-function strongPassword() {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-  const bytes = crypto.getRandomValues(new Uint32Array(20));
-  return Array.from(bytes, (value) => alphabet[value % alphabet.length]).join("");
 }
 
 // Cruza o texto com o cadastro atual: o que já existe é mantido, só o que falta é criado.
@@ -81,10 +76,13 @@ function ImportDialog({ map, onClose, onDone }) {
   const toast = useToast();
   const [text, setText] = useState("");
   const [overrides, setOverrides] = useState({});
+  const [renew, setRenew] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const steps = useMemo(() => plan(parseStructure(text), map, overrides), [text, map, overrides]);
-  const pending = steps.reduce((total, entry) => total + entry.people.filter((person) => ["create", "promote"].includes(person.action)).length, 0)
+  const counted = renew ? ["create", "promote", "keep"] : ["create", "promote"];
+  const existing = steps.reduce((total, entry) => total + entry.people.filter((person) => ["keep", "promote"].includes(person.action)).length, 0);
+  const pending = steps.reduce((total, entry) => total + entry.people.filter((person) => counted.includes(person.action)).length, 0)
     + steps.filter((entry) => !entry.group).length;
   const invalid = steps.some((entry) => entry.people.some((person) => person.action === "create" && !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(person.username)));
 
@@ -110,14 +108,21 @@ function ImportDialog({ map, onClose, onDone }) {
       for (const person of entry.people) {
         try {
           if (person.action === "create") {
-            const password = strongPassword();
+            const password = generatePassword();
             await change({
               operation: "create-account", group_id: groupId, username: person.username, name: person.name,
               password, role: person.lead ? "team-lead" : "accountant",
             });
             created.push({ group: entry.name, name: person.name, username: person.username, password, lead: person.lead });
-          } else if (person.action === "promote") {
-            await change({ operation: "set-role", group_id: groupId, username: person.username, role: "team-lead" });
+          } else if (person.action === "promote" || person.action === "keep") {
+            if (person.action === "promote") {
+              await change({ operation: "set-role", group_id: groupId, username: person.username, role: "team-lead" });
+            }
+            if (renew) {
+              const password = generatePassword();
+              await change({ operation: "set-password", group_id: groupId, username: person.username, password, change_on_login: true });
+              created.push({ group: entry.name, name: person.name, username: person.username, password, lead: person.lead, renewed: true });
+            }
           }
         } catch (failure) {
           failures.push(`${person.name} (${entry.name}): ${failure.message}`);
@@ -149,12 +154,12 @@ function ImportDialog({ map, onClose, onDone }) {
           )}
           {result.created.length ? (
             <>
-              <Callout tone="warning">As senhas iniciais aparecem <strong>só agora</strong>. Copie a lista e entregue cada acesso por um canal seguro.</Callout>
+              <Callout tone="warning">As senhas iniciais aparecem <strong>só agora</strong>. Copie a lista e entregue cada acesso por um canal seguro. São provisórias: no primeiro acesso, cada pessoa cria a própria senha.</Callout>
               <div className="table-wrap">
                 <table className="table">
                   <thead><tr><th>Grupo</th><th>Nome</th><th>Usuário</th><th>Senha inicial</th></tr></thead>
                   <tbody>{result.created.map((item) => (
-                    <tr key={item.username}><td>{item.group}</td><td>{item.name}{item.lead && <> <Badge tone="lider">Líder</Badge></>}</td><td className="mono">{item.username}</td><td className="mono">{item.password}</td></tr>
+                    <tr key={item.username}><td>{item.group}</td><td>{item.name}{item.lead && <> <Badge tone="lider">Líder</Badge></>}{item.renewed && <> <Badge tone="info">Senha renovada</Badge></>}</td><td className="mono">{item.username}</td><td className="mono">{item.password}</td></tr>
                   ))}</tbody>
                 </table>
               </div>
@@ -203,6 +208,12 @@ function ImportDialog({ map, onClose, onDone }) {
               </section>
             ))}
           </div>
+        )}
+        {existing > 0 && (
+          <label className="check-card">
+            <input type="checkbox" checked={renew} onChange={(event) => setRenew(event.target.checked)} />
+            <span><strong>Gerar nova senha provisória para quem já está cadastrado ({number.format(existing)})</strong><small>As senhas atuais dessas pessoas deixam de valer, as sessões abertas são encerradas e cada uma cria a própria senha no próximo acesso.</small></span>
+          </label>
         )}
         {invalid && <Callout tone="danger">Usuários precisam ter de 3 a 64 caracteres: letras minúsculas sem acento, números, ponto, hífen ou sublinhado.</Callout>}
       </div>
