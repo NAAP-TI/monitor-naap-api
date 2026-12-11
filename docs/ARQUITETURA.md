@@ -19,7 +19,7 @@ Um só contêiner (`mvp`) serve a API e a interface. O Dockerfile compila a SPA 
 
 | Papel | Como é definido | O que vê |
 | --- | --- | --- |
-| Administrador geral | `credential.general_admin` (criado com `bootstrap-admin` ou pela tela Administradores) | Início com visão de todos os grupos, Pessoas, Estrutura, Administradores, Avisos globais e liga/desliga de ferramentas. Só funciona quando `NAAP_PUBLIC_ORIGIN` está vazio, ou seja, em rede privada ou por túnel. |
+| Administrador geral | `credential.general_admin` (criado com `bootstrap-admin` ou pela tela Administradores) | Início com visão de todos os grupos, Pessoas, Estrutura, Administradores, Avisos globais e liga/desliga de ferramentas. Só funciona quando `NAAP_PUBLIC_ORIGIN` está vazio, ou seja, em rede privada ou por túnel SSH. Pelo endereço de `NAAP_TUNNEL_ORIGIN` (Cloudflare Tunnel) o login do administrador geral e a Gestão ficam indisponíveis. |
 | Contador-líder | `credential.team_lead` dentro de um grupo | Tudo do contador, mais Equipe (carteiras dos colegas) e Relatórios (exportação em CSV e impressão). |
 | Contador | conta comum de um grupo | Início, Carteira (adiciona e remove clientes e faz anotações), Licitações, Avisos, Solicitações, Ferramentas e Perfil. |
 

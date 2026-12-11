@@ -20,6 +20,7 @@ services:
       NAAP_MVP_DB_PASSWORD_FILE: /run/secrets/mvp_db_password
       NAAP_AUTH_DB_PASSWORD_FILE: /run/secrets/auth_db_password
       NAAP_PUBLIC_ORIGIN: ${NAAP_PUBLIC_ORIGIN:-}
+      NAAP_TUNNEL_ORIGIN: ${NAAP_TUNNEL_ORIGIN:-}
       NAAP_LOCAL_ADMIN_DEMO: ${NAAP_LOCAL_ADMIN_DEMO:-0}
       NAAP_NOTIFIER: ${NAAP_NOTIFIER:-1}
       NAAP_NOTIFICATIONS_DIR: /run/naap-notifications

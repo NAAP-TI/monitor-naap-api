@@ -31,7 +31,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from . import accounts, pncp
-from .auth import PUBLIC_ORIGIN
+from .auth import LINK_ORIGIN
 
 log = logging.getLogger("naap.notifier")
 BRT = timezone(timedelta(hours=-3), "BRT")  # Sem horário de verão desde 2019.
@@ -105,7 +105,7 @@ def absolute(link: str | None) -> str | None:
         return None
     if link.startswith("https://"):
         return link
-    return PUBLIC_ORIGIN + link if PUBLIC_ORIGIN else None
+    return LINK_ORIGIN + link if LINK_ORIGIN else None
 
 
 def subject_of(items: list[dict]) -> str:

@@ -219,6 +219,39 @@ def verify_general_admin(settings, foreign_group, stored, password):
     print("PASS: primeiro administrador sem carteira, gestão, limites de acesso, revogação e auditoria.")
 
 
+TUNNEL = "https://monitor.example.invalid"  # NAAP_TUNNEL_ORIGIN definido em verify.ps1
+
+
+def verify_tunnel(settings, username, password):
+    tunnel_settings = {**settings, "headers": {"Host": "monitor.example.invalid"}}
+    with httpx.Client(**tunnel_settings) as tunnel, httpx.Client(**settings) as local:
+        expect(tunnel.get("/api/saude"), 200)
+        expect(tunnel.get("/api/saude", headers={"Host": "outro.example.invalid"}), 400)
+        spa(tunnel, "/carteira")
+        credentials = {"username": username, "password": password}
+        expect(tunnel.post("/api/sessao", headers={"Origin": "http://monitor.example.invalid"}, json=credentials), 403)
+        expect(tunnel.post("/api/sessao", headers={"Origin": "http://127.0.0.1:8010"}, json=credentials), 403)
+        expect(tunnel.post("/api/sessao", headers={"Origin": TUNNEL}, json={"username": "fixture-general", "password": password}), 401)
+        signed = expect(tunnel.post("/api/sessao", headers={"Origin": TUNNEL}, json=credentials), 204)
+        cookie = signed.headers["set-cookie"].lower()
+        assert cookie.startswith("naap_session=") and "; secure" in cookie and "httponly" in cookie
+        session = {"Cookie": "naap_session=" + signed.cookies["naap_session"]}
+        assert "general_admin" not in expect(tunnel.get("/api/minhas-carteiras", headers=session), 200).json()
+        for path in ("/api/gestao", "/api/gestao/administradores", "/api/administracao"):
+            expect(tunnel.get(path, headers=session), 404)
+        expect(tunnel.get("/api/gestao/visao-geral", headers=session), 403)
+        expect(tunnel.delete("/api/sessao", headers={**session, "Origin": TUNNEL}), 204)
+        expect(tunnel.get("/api/minhas-carteiras", headers=session), 401)
+
+        expect(local.post("/api/sessao", json={"username": "fixture-general", "password": password}), 204)
+        general = {"Cookie": "naap_general_session=" + local.cookies["naap_general_session"]}
+        assert expect(local.get("/api/minhas-carteiras"), 200).json()["general_admin"]
+        expect(tunnel.get("/api/minhas-carteiras", headers=general), 401)
+        expect(tunnel.get("/api/sessao", headers=general), 401)
+        expect(local.delete("/api/sessao"), 204)
+    print("PASS: endereço do túnel aceita contadores com cookie Secure e não expõe administrador geral nem Gestão.")
+
+
 PREFERENCES = "/api/perfil/notificacoes"
 ORIGIN = {"Origin": "http://127.0.0.1:8010"}
 SEARCH = {"start": "2026-12-01", "end": "2026-12-01", "modality": 6, "uf": "MA"}
@@ -561,6 +594,7 @@ def main():
 
     verify_demo_admin(settings, b, stored, password)
     verify_general_admin(settings, b, stored, password)
+    verify_tunnel(settings, users[0], password)
     verify_staff_roles(settings, a, b, password)
     verify_password_reset(settings, a, stored, password)
 

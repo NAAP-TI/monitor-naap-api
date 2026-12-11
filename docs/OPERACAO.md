@@ -40,6 +40,21 @@ Se o próprio SSH falha, confira nesta ordem:
 
 O menu de Gestão (administrador geral) só existe quando `NAAP_PUBLIC_ORIGIN` está vazio, que é o caso da homologação acessada por túnel.
 
+### 2.1 Endereço público pelo Cloudflare Tunnel (monitor.dcnaap.com.br)
+
+O `cloudflared` roda como serviço no próprio servidor e encaminha `https://monitor.dcnaap.com.br` para `http://127.0.0.1:8011`. A aplicação só aceita esse nome quando ele está em `NAAP_TUNNEL_ORIGIN`. Sem isso, a resposta é "Invalid host header".
+
+```bash
+# no servidor, uma vez; vale a partir do próximo deploy
+echo 'NAAP_TUNNEL_ORIGIN=https://monitor.dcnaap.com.br' >> ~/naap-monitor-homolog/stack/homolog.env
+```
+
+Pelo endereço do túnel entram só contadores e líderes, com cookie `Secure`. O administrador geral e a Gestão continuam só pelo túnel SSH (`http://127.0.0.1:8011`): pelo Cloudflare, o login do administrador geral é recusado e `/api/gestao` responde 404. Os e-mails de notificação passam a ter link para esse endereço.
+
+Não use `NAAP_PUBLIC_ORIGIN` na homologação. Ele é o modo de produção: desliga a Gestão de vez, exige HTTPS em todas as origens (o acesso pelo túnel SSH deixa de logar) e o deploy (`update-admin.sh`) recusa o arquivo.
+
+**Enquanto o Cloudflare Access não estiver ativo, o endereço fica aberto na internet, protegido só pelo login.** Não divulgue o link. Para ativar: Cloudflare Zero Trust > Access > Applications > Add an application > Self-hosted, domínio `monitor.dcnaap.com.br`, política Allow com os e-mails da equipe (ou "Emails ending in @naap.com.br") e login por código de e-mail (One-time PIN). No `cloudflared`, não defina `httpHostHeader`, porque a aplicação precisa receber o nome original.
+
 ## 3. Atualizar a homologação
 
 **Manual**, a partir do seu PC (PowerShell 7), na raiz do projeto:
@@ -94,21 +109,145 @@ Para retomar uma coleta, repita os mesmos filtros. `--replay` reprocessa uma jan
 
 ## 7. Notificações (e-mail, Telegram, Slack, WhatsApp)
 
-O monitor roda dentro da API e não precisa de comando. Cada pessoa escolhe em **Meu perfil** o que acompanhar e por quais canais receber; o sino do topo sempre mostra os alertas. Um canal só aparece como disponível quando o arquivo de credencial dele existe na pasta `notifications/` ao lado dos outros segredos (`infrastructure/secrets/mvp/notifications/` no local; na homologação, a pasta indicada por `NAAP_SECRET_DIR` em `homolog.env`). Os arquivos são lidos a cada envio, então trocar uma credencial não exige reiniciar.
+O monitor roda dentro da API e não precisa de comando: a cada 20 minutos consulta o PNCP para as carteiras e gera os alertas. Cada contador escolhe em **Meu perfil** o que acompanhar e por quais canais receber, informando **o próprio endereço** (pode ser pessoal). O sino do topo sempre mostra os alertas. O servidor só guarda a credencial do **remetente** de cada canal, um JSON por canal na pasta `notifications/` dos segredos:
 
-Crie a pasta antes do primeiro deploy (se o Docker criar, ela fica como root):
+- homologação: `/home/tinaap/naap-monitor-homolog/stack/secrets/notifications/` (vem de `NAAP_SECRET_DIR` em `homolog.env`);
+- local: `infrastructure/secrets/mvp/notifications/` (criada pelo `dev.ps1`, fora do Git).
+
+Sem o arquivo, o canal aparece como "Indisponível". Os arquivos são lidos a cada envio: trocar uma credencial não exige reiniciar. Nunca commite esses arquivos.
+
+### 7.1 Primeira instalação (feita em 2026-12-11)
+
+1. No PC, antes do push que muda `infrastructure/compose*.yaml`: `pwsh -File .\infrastructure\homolog\setup-runner.ps1` (o CD recusa o pacote se o Compose diferir do instalado).
+2. No servidor, crie a pasta **antes** do deploy (se o Docker criar, ela fica como root):
 
 ```bash
-dir="$(grep -h '^NAAP_SECRET_DIR=' ~/naap-monitor-homolog/stack/homolog.env | cut -d= -f2)/notifications"
-install -d -m 0755 "$dir"   # o contêiner roda como uid 10001: arquivos 0644 dentro de uma pasta privada (0700) do operador
+SEC="$(grep -h '^NAAP_SECRET_DIR=' ~/naap-monitor-homolog/stack/homolog.env | cut -d= -f2)"
+echo "$SEC"                       # precisa mostrar um caminho
+install -d -m 0755 "$SEC/notifications"
 ```
 
-| Arquivo | Conteúdo |
-| --- | --- |
-| `email.json` | `{"host": "smtp.office365.com", "port": 587, "security": "starttls", "username": "alertas@naap.com.br", "password": "...", "sender": "NAAP Monitor <alertas@naap.com.br>"}` (`security`: `starttls`, `ssl` ou `none`) |
-| `telegram.json` | `{"token": "123456:ABC..."}` do @BotFather. As pessoas clicam em **Conectar Telegram** e tocam em Iniciar no bot. |
-| `slack.json` | `{"token": "xoxb-..."}` de um app Slack com o escopo `chat:write`, instalado no workspace. As pessoas informam o ID de membro (ou de um canal onde o app foi adicionado). |
-| `whatsapp.json` | `{"token": "...", "phone_number_id": "...", "template": "naap_alerta", "language": "pt_BR", "api_version": "v23.0"}` da WhatsApp Cloud API (Meta). O modelo precisa estar aprovado, na categoria Utilidade, com um único parâmetro no corpo, por exemplo: `NAAP Monitor: {{1}}`. |
+Se o deploy já tiver criado a pasta como root: `sudo chown tinaap: "$SEC/notifications" && chmod 0755 "$SEC/notifications"` e `~/naap-monitor-homolog/stack/compose.sh restart mvp`.
 
-Depois de criar um arquivo: `chmod 0644 "$dir"/*.json`. Teste pelo botão **Enviar teste** do perfil. Falhas aparecem no próprio canal (selo "Falhou" com o motivo) e no log da API (`docker compose logs mvp | grep naap.notifier`).
+### 7.2 E-mail pelo Brevo (canal em uso)
 
+Escolhido por não exigir aprovação de empresa. Plano grátis: 300 e-mails por dia. O Gmail com senha de app foi descartado porque o Google bloqueou a criação da senha ("confirmar identidade").
+
+1. Crie a conta em brevo.com com o e-mail remetente e confirme o link recebido. O remetente precisa estar confirmado no Brevo. Com remetente @gmail.com a Brevo troca o endereço exibido por `...@NNNN.brevosend.com`; para usar `@naap.com.br`, siga a §7.2.1.
+2. No Brevo: menu do usuário > **SMTP e API** > aba **SMTP**. Anote o **Login** (`...@smtp-brevo.com`) e clique em **Gerar nova chave SMTP** (começa com `xsmtpsib-`; a `xkeysib-` da aba Chaves de API **não** serve).
+3. No servidor (não há `nano`; o `cat` abaixo cria ou sobrescreve o arquivo):
+
+```bash
+cat > "$SEC/notifications/email.json" <<'EOF'
+{
+  "host": "smtp-relay.brevo.com",
+  "port": 587,
+  "security": "starttls",
+  "username": "LOGIN@smtp-brevo.com",
+  "password": "xsmtpsib-CHAVE",
+  "sender": "NAAP Monitor <remetente@confirmado.no.brevo>"
+}
+EOF
+chmod 0644 "$SEC/notifications/email.json"   # o contêiner roda como uid 10001; a pasta de cima é privada
+python3 -m json.tool "$SEC/notifications/email.json" >/dev/null && echo OK
+```
+
+O `sender` precisa do e-mail entre `< >`. Outros provedores: Gmail `smtp.gmail.com` com senha de app; Microsoft 365 `smtp.office365.com` com SMTP autenticado habilitado na caixa; porta 465 usa `"security": "ssl"`.
+
+#### 7.2.1 Remetente com domínio próprio (naap.com.br no Cloudflare)
+
+Com um remetente `@gmail.com`, a Brevo não pode assinar o e-mail em nome do Gmail (DMARC). Por isso ela troca o endereço por `...@NNNN.brevosend.com` e põe o Gmail como "responder para". Para aparecer `NAAP Monitor <alertas@naap.com.br>`, autentique o domínio na Brevo. O login da conta Brevo (Gmail), o `username` e a chave SMTP do `email.json` **não mudam**. Só o campo `sender` muda.
+
+Pré-requisito: acesso ao Cloudflare com permissão de editar o DNS da zona `naap.com.br`. **Não altere os registros MX nem o SPF já existentes**, porque eles atendem às caixas de e-mail atuais do domínio. A Brevo não pede SPF para envio em IP compartilhado.
+
+**1. Conferir o DMARC atual (Cloudflare)**
+
+Em dash.cloudflare.com, abra a conta, depois a zona **naap.com.br** e depois **DNS > Registros**. Na busca, digite `_dmarc`.
+- Se não houver registro, crie o da Brevo no passo 3.
+- Se já houver um registro, **não crie outro**, porque o domínio só pode ter um DMARC. Edite o existente e acrescente `; rua=mailto:rua@dmarc.brevo.com` no fim, se ainda não houver um `rua=`.
+
+**2. Adicionar o domínio (Brevo)**
+
+Abra o menu da conta (canto superior direito) e vá em **Remetentes, domínios e IPs > Domínios > Adicionar um domínio**. Informe `naap.com.br`. A Brevo lista 3 ou 4 registros, cada um com botões **Copiar nome** e **Copiar valor**. Se ela oferecer configuração automática com login no Cloudflare, pode usar, e depois confira os registros como no passo 3. Para fazer à mão, escolha a opção manual.
+
+**3. Criar os registros (Cloudflare > DNS > Registros > Adicionar registro)**
+
+Copie nome e valor **exatamente** da tela da Brevo. A tabela abaixo mostra o formato; os valores reais são da sua conta.
+
+| Registro Brevo | Tipo | Nome (campo do Cloudflare) | Conteúdo / Destino | Proxy |
+|---|---|---|---|---|
+| Código Brevo | TXT | `@` (ou `naap.com.br`) | `brevo-code:xxxxxxxx...` | (não se aplica) |
+| DKIM 1 | CNAME | `brevo1._domainkey` | `b1.naap-com-br.dkim.brevo.com` | **Somente DNS** (nuvem cinza) |
+| DKIM 2 | CNAME | `brevo2._domainkey` | `b2.naap-com-br.dkim.brevo.com` | **Somente DNS** (nuvem cinza) |
+| DMARC | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | (não se aplica) |
+
+Cuidados específicos do Cloudflare:
+- **Proxy desligado** nos CNAME. Com a nuvem laranja (Proxied), o Cloudflare responde com IPs próprios e a Brevo não encontra o DKIM.
+- **Nome curto.** O Cloudflare completa com `.naap.com.br` sozinho. Se colar o nome completo copiado da Brevo (`brevo1._domainkey.naap.com.br`), ele também aceita e mostra a forma curta. Nunca deixe `naap.com.br.naap.com.br`.
+- **CNAME flattening.** Em **DNS > Configurações**, se estiver "Achatar todos os CNAMEs" (Flatten all CNAMEs), mude para achatar só o apex. Senão os CNAME do DKIM viram respostas A/TXT e a autenticação falha.
+- **TTL** pode ficar em Automático.
+- Se a Brevo mostrar o DKIM como **um TXT** (`mail._domainkey`, valor `k=rsa;p=...`) em vez de dois CNAME, cole o valor inteiro num registro TXT. O Cloudflare aceita valores longos sem precisar dividir.
+- Já existe TXT no `@` (SPF, Google etc.)? Tudo bem: o código Brevo é **mais um** TXT no `@`, não substitui nenhum.
+
+**4. Conferir a propagação (PowerShell no PC)**
+
+```powershell
+Resolve-DnsName naap.com.br -Type TXT -Server 1.1.1.1 | Select-Object -ExpandProperty Strings   # deve listar brevo-code:...
+Resolve-DnsName brevo1._domainkey.naap.com.br -Type CNAME -Server 1.1.1.1                         # NameHost = b1....dkim.brevo.com
+Resolve-DnsName brevo2._domainkey.naap.com.br -Type CNAME -Server 1.1.1.1
+Resolve-DnsName _dmarc.naap.com.br -Type TXT -Server 1.1.1.1 | Select-Object -ExpandProperty Strings  # um único v=DMARC1
+```
+
+No Cloudflare costuma levar poucos minutos. Se o CNAME aparecer como registro A, o proxy ou o flattening ainda está ativo.
+
+**5. Autenticar (Brevo)**
+
+Em **Domínios**, clique em **Autenticar este domínio de e-mail**. Os itens ficam verdes. A Brevo aceita até 48 h de propagação; enquanto isso, repita o clique.
+
+**6. Cadastrar o remetente (Brevo)**
+
+Vá em **Remetentes, domínios e IPs > Remetentes > Adicionar remetente**, com nome `NAAP Monitor` e e-mail `alertas@naap.com.br`. Se a Brevo pedir confirmação, ela manda um código para esse endereço, que então precisa receber e-mail. Nesse caso, use uma caixa existente do domínio ou crie um encaminhamento para ela (por exemplo, **Cloudflare > Email > Email Routing**, que só funciona se o domínio não tiver outro MX; se tiver, crie o alias no provedor de e-mail atual).
+
+**7. Trocar o remetente no servidor e testar**
+
+```bash
+SEC=~/naap-monitor-homolog/stack/secrets
+cp "$SEC/notifications/email.json" "$SEC/notifications/email.json.bak"
+sed -i 's#"sender": *"[^"]*"#"sender": "NAAP Monitor <alertas@naap.com.br>"#' "$SEC/notifications/email.json"
+grep sender "$SEC/notifications/email.json"
+python3 -m json.tool "$SEC/notifications/email.json" >/dev/null && echo OK
+```
+
+A API relê o arquivo a cada envio, então não precisa reiniciar nada. Teste com o `smtp-check.py` (§7.3). No Gmail, abra a mensagem e clique na seta ao lado de "para mim". O esperado é **de:** `alertas@naap.com.br`, **enviado por:** `naap.com.br` e **assinado por:** `naap.com.br`. Para voltar atrás: `mv "$SEC/notifications/email.json.bak" "$SEC/notifications/email.json"`.
+
+| Sintoma | Causa provável |
+|---|---|
+| Brevo não reconhece o DKIM | Proxy laranja, flattening ligado ou nome duplicado (`.naap.com.br.naap.com.br`) |
+| Brevo não reconhece o DMARC | Existem dois registros `_dmarc`; deixe só um |
+| E-mail ainda sai como `brevosend.com` | `sender` antigo no `email.json` ou domínio ainda não autenticado (passo 5) |
+| SMTP responde "sender not valid" | Remetente não cadastrado ou não confirmado no passo 6 |
+| E-mail cai no spam | Aguarde a propagação; depois de algumas semanas sem problema, o DMARC pode subir para `p=quarantine` |
+
+### 7.3 Testar o envio
+
+- **Credencial, sem a API** (`infrastructure/homolog/smtp-check.py`). Do PC, em PowerShell:
+
+  ```powershell
+  Get-Content -Raw .\infrastructure\homolog\smtp-check.py |
+    ssh tinaap@192.168.15.5 'python3 - ~/naap-monitor-homolog/stack/secrets/notifications/email.json voce@exemplo.com'
+  ```
+
+  `ENVIADO` indica que o provedor aceitou; `FALHOU: login ou chave` indica username ou password errados; `remetente recusado` indica sender não confirmado no Brevo.
+- **Pela aplicação:** entre como contador ou líder (o admin não tem carteira), **Meu perfil > Onde receber > E-mail**: informe o endereço, ligue, **Salvar notificações** e **Enviar teste** (chega em até 1 minuto; olhe o spam). O canal mostra "Último envio há X" ou o selo **Falhou** com o motivo.
+- **No Brevo:** **Transacional > Logs** (ou Real-time) lista cada mensagem com o status (entregue, aberto, bounce, bloqueado) e o uso do limite diário.
+- **Na API:** `~/naap-monitor-homolog/stack/compose.sh logs --tail 100 mvp | grep naap.notifier`. Para conferir a montagem da pasta: `~/naap-monitor-homolog/stack/compose.sh exec mvp ls -l /run/naap-notifications`.
+
+### 7.4 Outros canais (opcionais)
+
+| Arquivo | Conteúdo | Como obter |
+| --- | --- | --- |
+| `telegram.json` | `{"token": "123456:ABC..."}` | @BotFather > `/newbot`. Sem aprovação. Cada contador clica em **Conectar Telegram** no perfil e toca em Iniciar no bot. |
+| `slack.json` | `{"token": "xoxb-..."}` | api.slack.com/apps > Create New App > OAuth & Permissions > escopo `chat:write` > Install to Workspace. Cada contador informa o ID de membro (perfil > ⋮ > Copiar ID de membro). |
+| `whatsapp.json` | `{"token": "...", "phone_number_id": "...", "template": "naap_alerta", "language": "pt_BR", "api_version": "v23.0"}` | WhatsApp Cloud API da Meta: app do tipo Empresa em developers.facebook.com, token permanente de usuário do sistema e modelo aprovado (Utilidade, corpo `NAAP Monitor: {{1}}`). Exige verificação da empresa pela Meta; adiado. |
+
+Mesmo procedimento dos outros canais: criar com `cat > ... <<'EOF'`, `chmod 0644` e conferir com `json.tool`.

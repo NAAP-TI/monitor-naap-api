@@ -21,11 +21,11 @@ failed_attempts: dict[str, tuple[float, int]] = {}
 login_lock = Lock()
 
 
-def normalize_origin(value: str) -> str:
+def normalize_origin(value: str, name: str = "NAAP_PUBLIC_ORIGIN") -> str:
     if not value:
         return ""
     if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?", value):
-        raise ValueError("NAAP_PUBLIC_ORIGIN deve ser uma origem HTTPS sem caminho.")
+        raise ValueError(f"{name} deve ser uma origem HTTPS sem caminho.")
     url = urlsplit(value)
     port = url.port
     return f"https://{url.hostname}" + (f":{port}" if port is not None and port != 443 else "")
@@ -36,14 +36,37 @@ LOCAL_ADMIN_DEMO = os.environ.get("NAAP_LOCAL_ADMIN_DEMO") == "1" and not PUBLIC
 SECURE_COOKIE = bool(PUBLIC_ORIGIN)
 COOKIE = "__Host-naap_session" if SECURE_COOKIE else "naap_session"
 GENERAL_COOKIE = "naap_general_session"
+# Endereço HTTPS extra de uma instalação privada (ex.: Cloudflare Tunnel na homologação).
+# Por ele entram só contadores; administrador geral e Gestão continuam restritos ao acesso local/SSH.
+TUNNEL_ORIGIN = "" if PUBLIC_ORIGIN else normalize_origin(os.environ.get("NAAP_TUNNEL_ORIGIN", ""), "NAAP_TUNNEL_ORIGIN")
+TUNNEL_HOST = urlsplit(TUNNEL_ORIGIN).hostname if TUNNEL_ORIGIN else None
+LINK_ORIGIN = PUBLIC_ORIGIN or TUNNEL_ORIGIN
 
 
 def allowed_hosts() -> list[str]:
-    return LOCAL_HOSTS + ([urlsplit(PUBLIC_ORIGIN).hostname] if PUBLIC_ORIGIN else [])
+    public = PUBLIC_ORIGIN or TUNNEL_ORIGIN
+    return LOCAL_HOSTS + ([urlsplit(public).hostname] if public else [])
+
+
+def via_tunnel(request: Request) -> bool:
+    return TUNNEL_HOST is not None and request.url.hostname == TUNNEL_HOST
+
+
+def general_allowed(request: Request) -> bool:
+    return not PUBLIC_ORIGIN and not via_tunnel(request)
+
+
+def require_local_access(request: Request):
+    if not general_allowed(request):
+        raise HTTPException(404, "Not Found")
+
+
+def secure_cookie(request: Request) -> bool:
+    return SECURE_COOKIE or via_tunnel(request)
 
 
 def require_origin(request: Request, *, required: bool = False):
-    expected = PUBLIC_ORIGIN or f"http://{request.headers['host']}"
+    expected = PUBLIC_ORIGIN or (TUNNEL_ORIGIN if via_tunnel(request) else f"http://{request.headers['host']}")
     origin = request.headers.get("origin")
     if origin != expected and (required or origin is not None):
         raise HTTPException(403, "Origem da solicitação inválida.")
@@ -89,7 +112,7 @@ def general_profile(digest):
 
 
 def active_session(request: Request) -> Session | None:
-    general_digest = None if PUBLIC_ORIGIN else read_token(request, GENERAL_COOKIE)
+    general_digest = read_token(request, GENERAL_COOKIE) if general_allowed(request) else None
     if general_digest and general_profile(general_digest):
         return Session(general_digest, general=True)
     digest = read_token(request)
@@ -148,8 +171,8 @@ def sign_in(credentials: Credentials, request: Request, response: Response):
             ).fetchone()
             admin_db = None
             general_hash = None
-            previous_general = None if PUBLIC_ORIGIN else read_token(request, GENERAL_COOKIE)
-            if not PUBLIC_ORIGIN and (not ordinary or previous_general):
+            previous_general = read_token(request, GENERAL_COOKIE) if general_allowed(request) else None
+            if general_allowed(request) and (not ordinary or previous_general):
                 admin_db = queries.enter_context(accounts.connect_general_admin())
                 if not ordinary:
                     general_hash = admin_db.execute(
@@ -186,9 +209,9 @@ def sign_in(credentials: Credentials, request: Request, response: Response):
         active_cookie = GENERAL_COOKIE if general_hash else COOKIE
         inactive_cookie = COOKIE if general_hash else GENERAL_COOKIE
         if inactive_cookie in request.cookies:
-            response.delete_cookie(inactive_cookie, path="/", secure=SECURE_COOKIE, httponly=True, samesite="lax")
+            response.delete_cookie(inactive_cookie, path="/", secure=secure_cookie(request), httponly=True, samesite="lax")
         response.set_cookie(active_cookie, token, max_age=SESSION_SECONDS, httponly=True,
-                            samesite="lax", secure=SECURE_COOKIE, path="/")
+                            samesite="lax", secure=secure_cookie(request), path="/")
     finally:
         login_lock.release()
 
@@ -202,8 +225,8 @@ def sign_out(request: Request, response: Response):
     if digest:
         with accounts.connect_api() as db:
             db.execute("DELETE FROM naap_auth.session WHERE token_digest = %s", (digest,))
-    response.delete_cookie(COOKIE, path="/", secure=SECURE_COOKIE, httponly=True, samesite="lax")
-    general_digest = None if PUBLIC_ORIGIN else read_token(request, GENERAL_COOKIE)
+    response.delete_cookie(COOKIE, path="/", secure=secure_cookie(request), httponly=True, samesite="lax")
+    general_digest = read_token(request, GENERAL_COOKIE) if general_allowed(request) else None
     if general_digest:
         with accounts.connect_general_admin() as db:
             db.execute("DELETE FROM naap_auth.general_session WHERE token_digest = %s", (general_digest,))
@@ -213,7 +236,7 @@ def sign_out(request: Request, response: Response):
 
 @router.get("/api/minhas-carteiras")
 def portfolios(request: Request):
-    general_digest = None if PUBLIC_ORIGIN else read_token(request, GENERAL_COOKIE)
+    general_digest = read_token(request, GENERAL_COOKIE) if general_allowed(request) else None
     if general_digest:
         profile = general_profile(general_digest)
         if profile:

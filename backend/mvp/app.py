@@ -54,9 +54,9 @@ app.include_router(notification_preferences.router)
 app.include_router(portfolio_notes.router)
 app.include_router(workspace.router)
 if not auth.PUBLIC_ORIGIN:
-    app.include_router(general_admin.router)
+    app.include_router(general_admin.router, dependencies=[Depends(auth.require_local_access)])
 if auth.LOCAL_ADMIN_DEMO:
-    app.include_router(demo_admin.router)
+    app.include_router(demo_admin.router, dependencies=[Depends(auth.require_local_access)])
 if (FRONTEND / "index.html").is_file():
     app.mount("/static", Assets(directory=FRONTEND), name="static")
 fetch_lock = Lock()

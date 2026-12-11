@@ -12,6 +12,7 @@ $environment = @{
     NAAP_SECRET_DIR = $env:NAAP_SECRET_DIR
     NAAP_HTTP_PORT = $env:NAAP_HTTP_PORT
     NAAP_PUBLIC_ORIGIN = $env:NAAP_PUBLIC_ORIGIN
+    NAAP_TUNNEL_ORIGIN = $env:NAAP_TUNNEL_ORIGIN
     NAAP_LOCAL_ADMIN_DEMO = $env:NAAP_LOCAL_ADMIN_DEMO
     NAAP_APP_IMAGE = $env:NAAP_APP_IMAGE
     NAAP_NOTIFIER = $env:NAAP_NOTIFIER
@@ -38,6 +39,7 @@ try {
     $env:NAAP_SECRET_DIR = $testDir
     $env:NAAP_HTTP_PORT = "$port"
     $env:NAAP_PUBLIC_ORIGIN = ''
+    $env:NAAP_TUNNEL_ORIGIN = 'https://monitor.example.invalid'
     $env:NAAP_LOCAL_ADMIN_DEMO = '1'
     $env:NAAP_APP_IMAGE = $testImage
     $env:NAAP_NOTIFIER = '0'
