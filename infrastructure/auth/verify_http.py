@@ -251,9 +251,26 @@ def verify_general_admin(settings, foreign_group, stored, password):
         change("revoke", 409, group_id=str(foreign_group), assignment_id=assignment)
         change("revoke", group_id=group, assignment_id=assignment)
         assert expect(member.get("/api/minhas-carteiras"), 200).json()["municipalities"] == []
+        remove = {"operation": "delete-account", **user, "admin_password": password}
+        expect(admin.post(path, headers=browser_headers(admin), json=remove), 409)  # ainda ativa
         change("disable-account", **user)
         expect(member.get("/api/minhas-carteiras"), 401)
         expect(member.post("/api/sessao", json={"username": user["username"], "password": password}), 401)
+        # Exclusão definitiva: some a conta e os dados dela; o mesmo usuário pode ser recriado.
+        expect(member.post(path, headers=origin, json=remove), 403)
+        expect(admin.post(path, headers=browser_headers(admin), json={**remove, "group_id": str(foreign_group)}), 409)
+        expect(admin.post(path, headers=browser_headers(admin), json={k: v for k, v in remove.items() if k != "admin_password"}), 422)
+        expect(admin.post(path, headers=browser_headers(admin), json={**remove, "admin_password": password + "x"}), 403)
+        assert user["username"] in [row["username"] for row in expect(admin.get(path, params={"group_id": group}), 200).json()["users"]]
+        expect(admin.post(path, headers=browser_headers(admin), json=remove), 204)
+        assert user["username"] not in [row["username"] for row in expect(admin.get(path, params={"group_id": group}), 200).json()["users"]]
+        with operator() as db:
+            assert db.execute("SELECT count(*) FROM naap_auth.notice WHERE author_username = %s",
+                              (user["username"],)).fetchone() == (0,)
+            assert db.execute("SELECT count(*) FROM naap_auth.alert WHERE username = %s",
+                              (user["username"],)).fetchone() == (0,)
+        expect(admin.post(path, headers=browser_headers(admin), json=remove), 409)
+        change("create-account", **user, name="Conta recriada", password=password)
         with operator() as db:
             events = db.execute(
                 "SELECT action FROM naap_portfolio.audit_event WHERE tenant_id = %s "
@@ -263,7 +280,7 @@ def verify_general_admin(settings, foreign_group, stored, password):
             assert sorted(action for action, in events) == sorted([
                 "group.created", "account.created", "municipality.created", "municipality.created",
                 "entity.created", "entity.created",
-                "assignment.created", "assignment.revoked", "account.disabled",
+                "assignment.created", "assignment.revoked", "account.disabled", "account.deleted", "account.created",
             ])
         expect(admin.delete("/api/sessao"), 204)
         expect(admin.get(path), 401)
@@ -324,8 +341,18 @@ def verify_password_change(settings, group, password):
         expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
             "operation": "create-account", "group_id": str(group), "username": username,
             "name": "Primeiro acesso", "password": password}), 204)
-        expect(admin.post("/api/perfil/senha", headers=browser_headers(admin),
-                          json={"current_password": password, "new_password": new_password}), 403)
+        # Administrador geral troca a própria senha; as outras sessões dele são encerradas.
+        with httpx.Client(**settings) as admin_other:
+            expect(admin_other.post("/api/sessao", json={"username": "fixture-general", "password": password}), 204)
+            own = "/api/perfil/senha"
+            expect(admin.post(own, headers=browser_headers(admin),
+                              json={"current_password": "errada", "new_password": new_password}), 403)
+            expect(admin.post(own, headers=browser_headers(admin),
+                              json={"current_password": password, "new_password": new_password}), 204)
+            expect(admin_other.get("/api/sessao"), 401)
+            expect(admin.get("/api/gestao"), 200)
+            expect(admin.post(own, headers=browser_headers(admin),
+                              json={"current_password": new_password, "new_password": password}), 204)
         for client in (person, other):
             expect(client.post("/api/sessao", json={"username": username, "password": password}), 204)
         assert expect(person.get("/api/minhas-carteiras"), 200).json()["must_change_password"] is True
@@ -368,7 +395,7 @@ def verify_password_change(settings, group, password):
         assert "must_change_password" not in expect(person.get("/api/minhas-carteiras"), 200).json()
     with operator() as db:
         assert db.execute("SELECT count(*) FROM naap_portfolio.audit_event WHERE action = 'account.password_changed'"
-                          ).fetchone() == (1,)
+                          ).fetchone() == (3,)
         assert db.execute("SELECT count(*) FROM naap_portfolio.audit_event WHERE action IN "
                           "('account.password_set_by_admin', 'account.password_policy_changed')").fetchone() == (2,)
     print("PASS: troca da própria senha, senha provisória obrigatória, painel de acesso do administrador e sessões.")
@@ -595,6 +622,101 @@ def verify_preferences(client, other):
     return selected
 
 
+def verify_backup(settings, password):
+    import gzip
+    import json
+
+    path = "/api/gestao/backups"
+    compare = ("SELECT (naap_auth.backup_snapshot() -> 'tables') - 'naap_portfolio.audit_event'::text")
+    with httpx.Client(**settings) as admin, httpx.Client(**settings) as member:
+        expect(admin.get(path), 401)
+        expect(member.post("/api/sessao", json={"username": "fixture-a", "password": password}), 204)
+        expect(member.get(path), 403)
+        expect(admin.post("/api/sessao", json={"username": "fixture-general", "password": password}), 204)
+        headers = browser_headers(admin)
+        listing = expect(admin.get(path), 200).json()
+        assert listing["schema_version"] >= 17
+        assert listing["settings"] == {"enabled": True, "hour": 2, "keep": 14, "updated_at": None}
+        spa(admin, "/gestao/backup")
+        expect(admin.post(path, json={}), 403)
+        expect(admin.post(path, headers=ORIGIN, json={}), 409)
+        expect(admin.post(path, headers=headers, json={"note": "x" * 201}), 422)
+        with operator() as db:
+            before = db.execute(compare).fetchone()[0]
+            alerts = db.execute("SELECT count(*) FROM naap_auth.alert").fetchone()[0]
+        created = expect(admin.post(path, headers=headers, json={"note": "Antes da migração"}), 201).json()
+        assert created["kind"] == "manual" and created["note"] == "Antes da migração" and created["compatible"]
+        assert created["summary"]["people"] >= 3 and created["summary"]["groups"] >= 2
+        assert created["author"] == "Administração nominal"
+
+        file = expect(admin.get(f"{path}/{created['id']}/arquivo", headers=headers), 200)
+        assert file.headers["content-type"] == "application/gzip"
+        assert "attachment" in file.headers["content-disposition"]
+        payload = json.loads(gzip.decompress(file.content))
+        assert payload["format"] == "naap-monitor-backup" and "naap_auth.credential" in payload["tables"]
+        assert "naap_auth.session" not in payload["tables"] and "naap_auth.backup" not in payload["tables"]
+
+        # Mudanças depois da cópia: grupo novo e conta desativada.
+        expect(admin.post("/api/gestao", headers=ORIGIN, json={"operation": "create-group", "name": "Grupo pós-cópia"}), 204)
+        with operator() as db:
+            as_operator(db, "disable", username="fixture-b")
+            assert db.execute(compare).fetchone()[0] != before
+
+        upload = {**headers, "Content-Type": "application/gzip"}
+        expect(admin.post(f"{path}/enviar", headers=upload, content=b"nada"), 422)
+        expect(admin.post(f"{path}/enviar", headers=upload, content=gzip.compress(b"[1]")), 422)
+        expect(admin.post(f"{path}/enviar", headers=upload, content=json.dumps({"format": "outro"}).encode()), 422)
+        future = gzip.compress(json.dumps({**payload, "schema_version": 999}).encode())
+        future = expect(admin.post(f"{path}/enviar", headers=upload, content=future), 201).json()
+        assert not future["compatible"]
+        expect(admin.post(f"{path}/{future['id']}/restaurar", headers=headers, json={"confirm": "RESTAURAR"}), 409)
+        sent = expect(admin.post(f"{path}/enviar", params={"note": "Arquivo baixado"}, headers=upload,
+                                 content=file.content), 201).json()
+        assert sent["kind"] == "uploaded" and sent["summary"] == created["summary"]
+        assert sent["source_created_at"] and sent["restored_at"] is None
+
+        expect(admin.post(f"{path}/{sent['id']}/restaurar", headers=headers, json={}), 422)
+        expect(admin.post(f"{path}/{sent['id']}/restaurar", headers=headers, json={"confirm": "sim"}), 422)
+        expect(member.post(f"{path}/{sent['id']}/restaurar", headers=ORIGIN, json={"confirm": "RESTAURAR"}), 403)
+        restored = expect(admin.post(f"{path}/{sent['id']}/restaurar", headers=headers,
+                                     json={"confirm": "RESTAURAR"}), 200).json()
+        assert restored["session_kept"] and restored["summary"] == created["summary"]
+        with operator() as db:
+            assert db.execute(compare).fetchone()[0] == before
+            assert db.execute("SELECT count(*) FROM naap_auth.alert").fetchone()[0] == alerts
+            assert db.execute("SELECT count(*) FROM naap_auth.session").fetchone()[0] == 0
+        assert "Grupo pós-cópia" not in {group["name"] for group in expect(admin.get("/api/gestao"), 200).json()}
+        expect(member.get("/api/minhas-carteiras"), 401)
+
+        listing = expect(admin.get(path), 200).json()
+        safety = next(item for item in listing["backups"] if item["kind"] == "safety")
+        assert next(item for item in listing["backups"] if item["id"] == sent["id"])["restored_by"] == "fixture-general"
+        expect(admin.post(f"{path}/{safety['id']}/restaurar", headers=headers, json={"confirm": "RESTAURAR"}), 200)
+        assert "Grupo pós-cópia" in {group["name"] for group in expect(admin.get("/api/gestao"), 200).json()}
+
+        expect(admin.put(f"{path}/agenda", headers=headers, json={"enabled": True, "hour": 24, "keep": 7}), 422)
+        expect(admin.put(f"{path}/agenda", headers=headers, json={"enabled": True, "hour": 0, "keep": 1}), 204)
+        with operator() as db:
+            db.execute("DELETE FROM naap_auth.backup WHERE kind = 'scheduled'")
+        from backend.mvp.backup import run_scheduled
+        assert run_scheduled() is not None and run_scheduled() is None
+        expect(admin.put(f"{path}/agenda", headers=headers, json={"enabled": False, "hour": 2, "keep": 14}), 204)
+        assert expect(admin.get(path), 200).json()["settings"]["enabled"] is False
+
+        expect(admin.delete(f"{path}/{future['id']}", headers=headers), 204)
+        expect(admin.delete(f"{path}/{future['id']}", headers=headers), 404)
+        expect(admin.get(f"{path}/{future['id']}/arquivo", headers=headers), 404)
+        for sql in ("SELECT naap_auth.general_admin_backups(NULL)", "SELECT naap_auth.backup_scheduled_run()"):
+            try:
+                with connect_api() as db:
+                    db.execute(sql)
+            except psycopg.errors.InsufficientPrivilege:
+                pass
+            else:
+                raise AssertionError("O papel comum acessou as cópias de segurança")
+    print("PASS: cópia de segurança, download, envio, restauração com cópia prévia, agenda e permissões.")
+
+
 def main():
     assert normalize_origin("https://Portal.example.invalid:443") == "https://portal.example.invalid"
     for origin in ("http://example.invalid", "https://example.invalid:99999", "https://example.invalid/path"):
@@ -716,6 +838,7 @@ def main():
     verify_staff_roles(settings, a, b, password)
     verify_password_change(settings, a, password)
     verify_password_reset(settings, a, stored, password)
+    verify_backup(settings, password)
 
 
 if __name__ == "__main__":

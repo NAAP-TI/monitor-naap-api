@@ -99,9 +99,14 @@ class DisableAccount(UserChange):
     operation: Literal["disable-account"]
 
 
+class DeleteAccount(UserChange):
+    operation: Literal["delete-account"]
+    admin_password: str = Field(min_length=1, max_length=128)
+
+
 ManagementChange = Annotated[
     Union[CreateGroup, CreateAccount, SetRole, SetPassword, CreateMunicipality, CreateEntity, Assign, Revoke,
-          DisableAccount],
+          DisableAccount, DeleteAccount],
     Field(discriminator="operation"),
 ]
 AdministratorChange = Annotated[Union[CreateAdministrator, RevokeAdministrator], Field(discriminator="operation")]
@@ -118,8 +123,8 @@ def session_digest(request: Request, *, required: bool = False) -> str:
 
 
 def validate_write_origin(request):
-    if request.headers.get("origin") != f"http://{request.headers['host']}":
-        raise HTTPException(403, "Origem da solicitação inválida.")
+    # Origem local/SSH ou, com Cloudflare Access validado, o endereço do túnel.
+    auth.require_origin(request, required=True)
 
 
 def hash_initial_password(db, digest, password):
@@ -130,6 +135,27 @@ def hash_initial_password(db, digest, password):
         raise HTTPException(429, "Aguarde um momento antes de cadastrar novamente.")
     try:
         return accounts.hash_password(password)
+    finally:
+        auth.login_lock.release()
+
+
+def confirm_admin_password(db, digest, password):
+    # Exclusão é irreversível: a senha do próprio administrador confirma a intenção.
+    row = db.execute("SELECT * FROM naap_auth.general_admin_own_credential(%s)", (digest,)).fetchone()
+    if not row:
+        raise HTTPException(403, "A sessão não permite esta operação.")
+    username, stored = row
+    if not auth.login_lock.acquire(blocking=False):
+        raise HTTPException(429, "Aguarde um momento e tente novamente.")
+    try:
+        now = auth.monotonic()
+        first_failure, failures = auth.failed_attempts.get(username, (now, 0))
+        if failures >= 5 and first_failure > now - 60:
+            raise HTTPException(429, "Muitas tentativas. Aguarde um minuto.")
+        if not accounts.verify_password(password, stored):
+            auth.failed_attempts[username] = (first_failure if failures else now, failures + 1)
+            raise HTTPException(403, "Senha de administrador incorreta.")
+        auth.failed_attempts.pop(username, None)
     finally:
         auth.login_lock.release()
 
@@ -157,15 +183,20 @@ def group_map(request: Request):
 @router.post("", status_code=204)
 def change(command: ManagementChange, request: Request):
     validate_write_origin(request)
-    digest = session_digest(request, required=isinstance(command, (SetRole, SetPassword)) or
+    digest = session_digest(request, required=isinstance(command, (SetRole, SetPassword, DeleteAccount)) or
                             isinstance(command, CreateAccount) and command.role == "team-lead")
-    data = command.model_dump(mode="json", exclude={"operation", "password", "role"})
+    data = command.model_dump(mode="json", exclude={"operation", "password", "role", "admin_password"})
     if isinstance(command, CreateMunicipality):
         data["name"] = validation.municipality(command.ibge)[0]
     elif isinstance(command, CreateEntity):
         validation.verify_entity(command.cnpj, command.ibge)
     try:
         with accounts.connect_general_admin() as db:
+            if isinstance(command, DeleteAccount):
+                confirm_admin_password(db, digest, command.admin_password)
+                db.execute("SELECT naap_auth.general_admin_delete_account(%s, %s, %s)",
+                           (digest, command.group_id, command.username))
+                return Response(status_code=204)
             if isinstance(command, SetPassword):
                 stored = hash_initial_password(db, digest, command.password) if command.password else None
                 db.execute("SELECT naap_auth.general_admin_set_password(%s, %s, %s, %s, %s)",
@@ -185,6 +216,8 @@ def change(command: ManagementChange, request: Request):
                            (digest, command.group_id, command.username, command.role == "team-lead"))
     except psycopg.errors.InsufficientPrivilege as exc:
         raise HTTPException(403, "A sessão ou o grupo não permite esta operação.") from exc
+    except psycopg.errors.ObjectNotInPrerequisiteState as exc:
+        raise HTTPException(409, "Desative a conta antes de excluí-la.") from exc
     except psycopg.errors.UniqueViolation as exc:
         raise HTTPException(409, "Já existe um registro com esses dados.") from exc
     except (psycopg.errors.ForeignKeyViolation, psycopg.errors.NoDataFound) as exc:

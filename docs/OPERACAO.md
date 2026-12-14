@@ -103,9 +103,11 @@ Os demais usuários, grupos, lideranças e administradores são criados pela int
 
 **Contratação individual:** em Gestão > Mapa de grupos, use **Novo grupo** ou **Nova pessoa** (nome, grupo, papel de contador ou contador-líder; usuário e senha provisória são sugeridos e mostrados uma vez ao final). Pessoas e acessos também cadastra pessoas no grupo selecionado. Prefeituras e entidades ficam em Gestão > Clientes.
 
+**Excluir uma pessoa:** em Pessoas e acessos, desative a conta (ícone de bloqueio) e depois use a lixeira no cartão dela, digitando o usuário e a sua senha de administrador para confirmar (a senha é conferida no servidor; 5 erros seguidos bloqueiam por um minuto). Some a conta e os dados dela (carteira, anotações, avisos publicados, solicitações, alertas, canais e o histórico de ações dela); fica só o registro `account.deleted` da administração. O mesmo usuário pode ser cadastrado de novo. Cópias de segurança feitas antes da exclusão ainda contêm a conta.
+
 **Comunicados do sistema:** em Avisos > Publicar aviso, escolha Manutenção programada, Novidade ou Atualização do sistema. Vai para todos os contadores e líderes (sino, mural e painel inicial) e para os canais externos de quem recebe avisos. Publique a manutenção antes de rodar um deploy que derrube o sistema.
 
-**Senhas:** toda senha definida pela Gestão (cadastro individual ou importação) e toda redefinição pela CLI (`reset-password`) é provisória: no próximo login, o contador ou líder só entra no sistema depois de criar a própria senha. A qualquer momento, cada um troca a senha em Meu perfil > Trocar senha; as outras sessões abertas da conta são encerradas. O administrador geral continua trocando senha por outro administrador.
+**Senhas:** toda senha definida pela Gestão (cadastro individual ou importação) e toda redefinição pela CLI (`reset-password`) é provisória: no próximo login, o contador ou líder só entra no sistema depois de criar a própria senha. A qualquer momento, cada um troca a senha em Meu perfil > Trocar senha; as outras sessões abertas da conta são encerradas. O administrador geral também troca a própria senha em Meu perfil (senha atual obrigatória; as outras sessões dele são encerradas). Novos administradores são criados em Gestão > Administradores. Mínimo de 8 caracteres para todos.
 
 **Esqueceu a senha / reenviar acessos:** em Pessoas e acessos, o ícone de chave da pessoa abre o painel de acesso: nova senha (ou gerar uma forte), confirmação, medidor de força e a opção "Alterar senha ao logar". A redefinição encerra as sessões abertas da pessoa. Para refazer os acessos de uma equipe inteira sem apagar nada, use Importar estrutura com a opção "Gerar nova senha provisória para quem já está cadastrado".
 
@@ -119,6 +121,18 @@ Os demais usuários, grupos, lideranças e administradores são criados pela int
 Para usar o Portainer, gere a stack com `docker compose ... config --format json | python3 infrastructure/auth/render-portainer.py` e cole no editor de stacks.
 
 ## 5. Backup e restauração
+
+### 5.1 Pelo sistema (Gestão > Cópias de segurança)
+
+Tela do administrador geral em `/gestao/backup` (migração 0018, `backend/mvp/backup.py` e `infrastructure/auth/backup.sql`).
+
+- **O que entra.** Todas as tabelas de `naap_portfolio` e `naap_auth`: grupos, pessoas e senhas (hash), carteiras, municípios, entidades, atribuições, anotações, avisos, solicitações, alertas, preferências, canais, ferramentas, registros do monitor PNCP e auditoria. Ficam de fora sessões, a fila de entrega de notificações, o cache `naap_mvp` e os arquivos de credenciais dos canais (`notifications/*.json`, que vivem no `NAAP_SECRET_DIR`).
+- **Automática.** Uma por dia, depois do horário escolhido na tela (padrão 02:00, horário de Brasília), guardando as últimas 14. O agendador roda dentro da API a cada 10 minutos (`NAAP_BACKUP_SCHEDULER=0` desliga). Manuais e arquivos enviados ficam até alguém excluir. Cópias "Antes de restaurar" guardam as 5 últimas.
+- **Onde ficam.** Na tabela `naap_auth.backup`, no próprio banco. Isso cobre erro humano e dados estragados, mas não a perda do servidor: baixe o `.json.gz` com frequência e guarde fora (drive da empresa, criptografado). O arquivo tem dados pessoais e hashes de senha.
+- **Restaurar.** Botão Restaurar, digitar `RESTAURAR`. Tudo roda numa transação: o sistema guarda uma cópia do estado atual, apaga e recarrega as tabelas na ordem das chaves, sem disparar gatilhos de alerta. Se algum dado violar uma restrição, nada muda. Todas as sessões caem, menos a do administrador que restaurou (se a conta dele existir na cópia).
+- **Migrar de servidor.** No servidor antigo, Fazer cópia agora e Baixar. No novo, suba a mesma versão do código (as migrações criam o banco vazio), crie o primeiro administrador com `bootstrap-admin`, entre em Cópias de segurança, Enviar arquivo e confirme a restauração; depois entre com a conta de administrador do servidor antigo. A cópia só restaura em banco com a mesma versão de migração (mostrada na tela); se a versão for diferente, atualize o destino antes. Copie também a pasta `notifications/` do `NAAP_SECRET_DIR`.
+
+### 5.2 Dump completo pelo servidor
 
 ```bash
 naap_compose exec -T postgres sh -ec 'export PGPASSWORD="$(cat /run/secrets/postgres_password)"

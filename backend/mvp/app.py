@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import (accounts, auth, demo_admin, general_admin, notification_preferences, notifier, pncp, portfolio_notes,
+from . import (accounts, auth, backup, demo_admin, general_admin, notification_preferences, notifier, pncp, portfolio_notes,
                storage, validation, workspace)
 
 
@@ -32,7 +32,7 @@ class Assets(StaticFiles):
 FRONTEND = Path(os.environ.get("NAAP_FRONTEND_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 SPA_ROUTES = {
     "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil",
-    "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores",
+    "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores", "/gestao/backup",
 }
 LEGACY_ROUTES = {"/minhas-carteiras": "/carteira", "/perfil/licitacoes": "/licitacoes", "/perfil/equipe": "/equipe"}
 
@@ -40,7 +40,8 @@ LEGACY_ROUTES = {"/minhas-carteiras": "/carteira", "/perfil/licitacoes": "/licit
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Monitor das carteiras e fila de notificações (NAAP_NOTIFIER=0 desliga).
-    tasks = notifier.start()
+    # Cópia de segurança automática diária (NAAP_BACKUP_SCHEDULER=0 desliga).
+    tasks = notifier.start() + backup.start()
     yield
     for task in tasks:
         task.cancel()
@@ -56,6 +57,7 @@ app.include_router(workspace.router)
 app.include_router(validation.router)
 if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router, dependencies=[Depends(auth.require_local_access)])
+    app.include_router(backup.router, dependencies=[Depends(auth.require_local_access)])
 if auth.LOCAL_ADMIN_DEMO:
     app.include_router(demo_admin.router, dependencies=[Depends(auth.require_local_access)])
 if (FRONTEND / "index.html").is_file():

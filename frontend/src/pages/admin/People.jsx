@@ -106,6 +106,43 @@ function Access({ group, person, onClose, onDone }) {
   );
 }
 
+function RemoveAccount({ group, person, onClose, onDone }) {
+  const toast = useToast();
+  const [typed, setTyped] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await change({ operation: "delete-account", group_id: group.id, username: person.username, admin_password: password });
+      toast(`${displayName(person.name)} excluído(a). O usuário ${person.username} pode ser cadastrado de novo.`);
+      onDone();
+    } catch (failure) {
+      setError(failure.message);
+      setPassword("");
+      setBusy(false);
+    }
+  };
+  const ready = typed.trim().toLowerCase() === person.username && password.length > 0;
+  return (
+    <Dialog title="Excluir conta definitivamente?" onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="danger" icon={Trash2} loading={busy} disabled={!ready} onClick={submit}>Excluir para sempre</Button></>}>
+      <div className="stack">
+        {error && <div className="callout danger" role="alert">{error}</div>}
+        <p>A conta de <strong>{displayName(person.name)}</strong> e os dados dela são apagados: carteira atribuída, anotações, avisos publicados, solicitações, alertas, canais de notificação e o histórico de ações dela. Não dá para desfazer, a não ser restaurando uma cópia de segurança anterior.</p>
+        <Field label={`Digite ${person.username} para confirmar`}>
+          <input className="input mono" value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus autoComplete="off" spellCheck={false} />
+        </Field>
+        <Field label="Sua senha de administrador">
+          <input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" onKeyDown={(event) => { if (event.key === "Enter" && ready && !busy) submit(); }} />
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
 export default function People() {
   const toast = useToast();
   const { groups } = useGroups();
@@ -114,6 +151,7 @@ export default function People() {
   const directory = useLoad(() => (selected ? api(`/api/gestao?group_id=${selected}`) : new Promise(() => {})), [selected]);
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState(null);
   const [assigning, setAssigning] = useState(null);
   const [access, setAccess] = useState(null);
   const [confirm, setConfirm] = useState(null);
@@ -186,9 +224,19 @@ export default function People() {
                       {person.enabled && person.change_on_login && <Badge tone="warning">Troca no próximo acesso</Badge>}
                     </div>
                   </div>
+                  <div className="card-tools">
+                    {person.enabled ? (
+                      <>
+                        <IconButton label={`Senha e acesso de ${displayName(person.name)}`} icon={KeyRound} onClick={() => setAccess(person)} />
+                        <IconButton label={`Desativar ${displayName(person.name)}`} icon={Ban} onClick={() => setConfirm(person)} />
+                      </>
+                    ) : (
+                      <IconButton label={`Excluir ${displayName(person.name)} definitivamente`} icon={Trash2} className="danger" onClick={() => setRemoving(person)} />
+                    )}
+                  </div>
                 </header>
                 {assignments.length === 0 ? (
-                  <p className="subtle" style={{ fontSize: 14 }}>{person.enabled ? "Sem carteira atribuída." : "Conta sem acesso."}</p>
+                  <p className="subtle" style={{ fontSize: 14 }}>{person.enabled ? "Sem carteira atribuída." : "Conta sem acesso. Use a lixeira para excluir a conta e os dados dela."}</p>
                 ) : (
                   <ul className="entity-list">
                     {assignments.map((item) => (
@@ -204,8 +252,6 @@ export default function People() {
                   <div className="row" style={{ marginTop: "auto" }}>
                     <Button size="sm" variant="secondary" icon={Link2} onClick={() => setAssigning(person)}>Atribuir cliente</Button>
                     <Button size="sm" variant="ghost" icon={Crown} onClick={() => run({ operation: "set-role", group_id: group.id, username: person.username, role: lead ? "accountant" : "team-lead" }, lead ? "Liderança removida." : `${displayName(person.name)} agora lidera o grupo.`)}>{lead ? "Remover liderança" : "Tornar líder"}</Button>
-                    <IconButton label={`Senha e acesso de ${displayName(person.name)}`} icon={KeyRound} onClick={() => setAccess(person)} />
-                    <IconButton label={`Desativar ${displayName(person.name)}`} icon={Ban} onClick={() => setConfirm(person)} />
                   </div>
                 )}
               </article>
@@ -217,6 +263,7 @@ export default function People() {
       {creating && group && <NewPerson group={group} onClose={() => setCreating(false)} onDone={() => { setCreating(false); directory.reload(); }} />}
       {assigning && <Assign group={group} directory={data} person={assigning} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); directory.reload(); }} />}
       {access && <Access group={group} person={access} onClose={() => setAccess(null)} onDone={() => { setAccess(null); directory.reload(); }} />}
+      {removing && <RemoveAccount group={group} person={removing} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); directory.reload(); }} />}
       {confirm && (
         <Dialog title="Desativar conta?" onClose={() => setConfirm(null)}
           footer={<><Button onClick={() => setConfirm(null)}>Cancelar</Button><Button variant="danger" icon={Ban} onClick={() => run({ operation: "disable-account", group_id: group.id, username: confirm.username }, "Conta desativada e sessões encerradas.")}>Desativar</Button></>}>

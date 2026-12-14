@@ -19,7 +19,7 @@ Um só contêiner (`mvp`) serve a API e a interface. O Dockerfile compila a SPA 
 
 | Papel | Como é definido | O que vê |
 | --- | --- | --- |
-| Administrador geral | `credential.general_admin` (criado com `bootstrap-admin` ou pela tela Administradores) | Início com visão de todos os grupos e atividade das equipes, Mapa de grupos (cria grupos e pessoas), Pessoas e acessos, Clientes (prefeituras e entidades de cada grupo), Log de atividade, Administradores, Avisos globais e comunicados do sistema, e liga/desliga de ferramentas. Só funciona quando `NAAP_PUBLIC_ORIGIN` está vazio, ou seja, em rede privada ou por túnel SSH. Pelo endereço de `NAAP_TUNNEL_ORIGIN` (Cloudflare Tunnel) o login do administrador geral e a Gestão só funcionam com token válido do Cloudflare Access e e-mail em `NAAP_ACCESS_ADMIN_EMAILS` (`backend/mvp/access.py`); sem essa configuração ficam indisponíveis. |
+| Administrador geral | `credential.general_admin` (criado com `bootstrap-admin` ou pela tela Administradores) | Início com visão de todos os grupos e atividade das equipes, Mapa de grupos (cria grupos e pessoas), Pessoas e acessos, Clientes (prefeituras e entidades de cada grupo), Log de atividade, Administradores, Cópias de segurança, Avisos globais e comunicados do sistema, e liga/desliga de ferramentas. Só funciona quando `NAAP_PUBLIC_ORIGIN` está vazio, ou seja, em rede privada ou por túnel SSH. Pelo endereço de `NAAP_TUNNEL_ORIGIN` (Cloudflare Tunnel) o login do administrador geral e a Gestão só funcionam com token válido do Cloudflare Access e e-mail em `NAAP_ACCESS_ADMIN_EMAILS` (`backend/mvp/access.py`); sem essa configuração ficam indisponíveis. |
 | Contador-líder | `credential.team_lead` dentro de um grupo | Tudo do contador, mais Equipe (carteiras dos colegas) e Relatórios (exportação em CSV e impressão). |
 | Contador | conta comum de um grupo | Início, Carteira (adiciona e remove clientes e faz anotações), Licitações, Avisos, Solicitações, Ferramentas e Perfil. |
 
@@ -34,6 +34,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `backend/mvp/workspace.py` | Avisos, pessoas, solicitações, adição e remoção de clientes, relatório da equipe, ferramentas e visão geral do admin |
 | `backend/mvp/general_admin.py` | Gestão de grupos, contas, liderança e administradores |
 | `backend/mvp/validation.py`, `municipios.py` | Conferência de clientes: tabela oficial dos 5.571 municípios do IBGE e consulta do CNPJ (Receita via BrasilAPI, com PNCP de reserva e cache de 30 dias em `naap_auth.cnpj_directory`) |
+| `backend/mvp/backup.py` | Cópias de segurança da Gestão: criar, baixar (.json.gz), enviar, restaurar e agendador diário. O conteúdo é montado e restaurado no banco (`infrastructure/auth/backup.sql`) |
 | `backend/mvp/notification_preferences.py`, `portfolio_notes.py` | Preferências de aviso e anotações particulares |
 | `backend/mvp/pncp.py`, `storage.py`, `collector.py` | Cliente PNCP validado, snapshots em cache e coleta por CNPJ |
 | `backend/mvp/provision.py`, `demo.py` | CLI administrativa e contas de demonstração do `dev.ps1` |
@@ -41,7 +42,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `frontend/src/` | `api.js` (sessão e erros), `router.jsx`, `App.jsx` (rotas por papel), `components/` (UI e Shell), `pages/`, `tools/` (calculadoras) e `styles/` |
 | `infrastructure/compose*.yaml` | Base (Postgres e Redis), MVP e ajustes de produção |
 | `infrastructure/database/` | Migração 0001 (carteiras), fixtures e verificação SQL |
-| `infrastructure/auth/` | Migrações 0002 a 0016 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
+| `infrastructure/auth/` | Migrações 0002 a 0019 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
 | `infrastructure/homolog/` | Pacote do CI, reconciliador e atualizador do servidor de homologação |
 | `infrastructure/production/`, `mvp/` | Exemplo de Nginx, preparação de produção e init do schema de cache |
 
@@ -71,6 +72,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET /api/alertas`, `POST /api/alertas/lidos` | Membros (sino do topo) |
 | `GET /api/ferramentas`, `PUT /api/ferramentas/{chave}` | Todos lêem, só o admin altera |
 | `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral`, `GET /api/gestao/mapa`, `GET /api/gestao/atividade?antes=&grupo=&limite=` | Administrador geral |
+| `GET/POST /api/gestao/backups`, `GET .../{id}/arquivo`, `POST .../enviar`, `POST .../{id}/restaurar`, `DELETE .../{id}`, `PUT .../agenda` | Administrador geral (cópias de segurança) |
 | `GET /api/municipios`, `GET /api/cnpj?numero=` | Todos (tabela do IBGE e consulta de CNPJ para os formulários) |
 | `GET /api/saude` | Healthcheck |
 

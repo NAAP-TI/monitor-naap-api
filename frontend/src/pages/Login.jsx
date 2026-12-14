@@ -1,11 +1,29 @@
-import { useState } from "react";
-import { BellRing, Briefcase, FileSearch, LogIn } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Eye, EyeOff, KeyRound, LogIn, ShieldCheck, User } from "lucide-react";
 import { signIn } from "../api.js";
-import { Button, Callout, Field } from "../components/ui.jsx";
+import { Button, Callout } from "../components/ui.jsx";
+const logo = `${import.meta.env.BASE_URL}naap-logo.png`;
+
+const STATUS = {
+  checking: ["Verificando serviço", "neutral"],
+  ok: ["Serviço operacional", "ok"],
+  down: ["Serviço indisponível", "down"],
+};
 
 export default function Login({ onSignedIn }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const [caps, setCaps] = useState(false);
+  const [status, setStatus] = useState("checking");
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/saude", { cache: "no-store" })
+      .then((response) => alive && setStatus(response.ok ? "ok" : "down"))
+      .catch(() => alive && setStatus("down"));
+    return () => { alive = false; };
+  }, []);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -14,7 +32,7 @@ export default function Login({ onSignedIn }) {
     setError("");
     try {
       await signIn(String(form.get("username")).trim(), String(form.get("password")));
-      if (location.pathname !== "/" && ["/entrar"].includes(location.pathname)) history.replaceState(null, "", "/");
+      if (location.pathname === "/entrar") history.replaceState(null, "", "/");
       await onSignedIn();
     } catch (failure) {
       setError(failure.message);
@@ -22,42 +40,62 @@ export default function Login({ onSignedIn }) {
     }
   };
 
-  return (
-    <div className="login">
-      <section className="login-art" aria-label="Sobre o NAAP Monitor">
-        <div className="brand" style={{ padding: 0 }}>
-          <span className="emblem" aria-hidden="true"><i /><i /><i /></span>
-          <span className="brand-name">NAAP <b>Monitor</b></span>
-        </div>
-        <div>
-          <h1>A carteira pública sob <em>controle</em>, todos os dias.</h1>
-          <p>Licitações dos seus clientes, avisos da equipe e ferramentas feitas para a rotina da contabilidade pública, em um só lugar.</p>
-        </div>
-        <div className="ledger" aria-hidden="true">
-          <div><Briefcase size={18} /> Carteira de prefeituras e entidades</div>
-          <div><FileSearch size={18} /> Consulta oficial ao PNCP</div>
-          <div><BellRing size={18} /> Avisos de prazos e serviços críticos</div>
-        </div>
-      </section>
+  const capsCheck = (event) => setCaps(Boolean(event.getModifierState?.("CapsLock")));
+  const [statusLabel, statusTone] = STATUS[status];
 
-      <section className="login-form">
-        <form onSubmit={submit} noValidate={false}>
-          <div>
-            <p className="overline" style={{ marginBottom: 8 }}>Acesso interno</p>
-            <h2>Entrar no NAAP Monitor</h2>
-            <p className="muted" style={{ marginTop: 8 }}>Use o usuário e a senha fornecidos pela administração.</p>
+  return (
+    <div className="access">
+      <header className="access-bar">
+        <div className="access-brand">
+          <img src={logo} alt="NAAP · Núcleo de Assessoria à Administração Pública" width="120" height="44" />
+          <span className="access-system"><strong>NAAP Monitor</strong><small>Sistema interno</small></span>
+        </div>
+        <span className={`access-status ${statusTone}`} role="status"><i aria-hidden="true" />{statusLabel}</span>
+      </header>
+
+      <main className="access-main">
+        <form className="access-panel" onSubmit={submit}>
+          <div className="access-panel-head">
+            <ShieldCheck size={22} aria-hidden="true" />
+            <div>
+              <h1>Acesso ao sistema</h1>
+              <p>Área restrita a colaboradores autorizados.</p>
+            </div>
           </div>
-          {error && <Callout tone="danger">{error}</Callout>}
-          <Field label="Usuário">
-            <input className="input" name="username" autoComplete="username" required minLength={3} maxLength={64} autoCapitalize="none" spellCheck={false} autoFocus />
-          </Field>
-          <Field label="Senha">
-            <input className="input" name="password" type="password" autoComplete="current-password" required maxLength={128} />
-          </Field>
-          <Button variant="primary" size="lg" type="submit" loading={busy} icon={LogIn} block>Entrar</Button>
-          <p className="subtle" style={{ fontSize: 13, textAlign: "center" }}>Esqueceu a senha? Fale com o administrador geral do seu grupo.</p>
+
+          <div className="access-panel-body">
+            {error && <Callout tone="danger">{error}</Callout>}
+            <label className="field">
+              <span>Usuário</span>
+              <span className="access-input">
+                <User size={17} aria-hidden="true" />
+                <input className="input" name="username" autoComplete="username" required minLength={3} maxLength={64}
+                  autoCapitalize="none" spellCheck={false} autoFocus placeholder="nome.sobrenome" />
+              </span>
+            </label>
+            <label className="field">
+              <span>Senha</span>
+              <span className="access-input">
+                <KeyRound size={17} aria-hidden="true" />
+                <input className="input" name="password" type={reveal ? "text" : "password"} autoComplete="current-password"
+                  required maxLength={128} onKeyUp={capsCheck} onKeyDown={capsCheck} />
+                <button type="button" className="access-reveal" onClick={() => setReveal((value) => !value)}
+                  aria-label={reveal ? "Ocultar senha" : "Mostrar senha"} aria-pressed={reveal}>
+                  {reveal ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </span>
+              {caps && <small className="access-caps" role="alert">Caps Lock está ativado.</small>}
+            </label>
+            <Button variant="primary" size="lg" type="submit" loading={busy} icon={LogIn} block>Entrar</Button>
+          </div>
+
         </form>
-      </section>
+      </main>
+
+      <footer className="access-footer">
+        <span>© {new Date().getFullYear()} NAAP · Núcleo de Assessoria à Administração Pública · Uso exclusivo interno</span>
+        <span>Problemas de acesso: equipe de TI</span>
+      </footer>
     </div>
   );
 }

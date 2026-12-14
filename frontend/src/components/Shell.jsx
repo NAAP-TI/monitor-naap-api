@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, FileSearch, Home, Inbox, LayoutGrid,
+  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, DatabaseBackup, FileSearch, Home, Inbox, LayoutGrid,
   LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
@@ -17,6 +17,7 @@ const NAV = {
       ["/gestao/pessoas", "Pessoas e acessos", Users],
       ["/gestao/estrutura", "Clientes", Building2],
       ["/gestao/administradores", "Administradores", ShieldCheck],
+      ["/gestao/backup", "Backup e restauração", DatabaseBackup],
     ]],
     ["Operação", [
       ["/avisos", "Avisos", Megaphone, "notices"],

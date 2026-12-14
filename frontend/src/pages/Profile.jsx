@@ -37,14 +37,11 @@ export default function Profile() {
               <dt>{profile.role === "admin" ? "Escopo" : "Grupo"}</dt><dd>{profile.role === "admin" ? "Todos os grupos" : profile.group}</dd>
               <dt>Sessão</dt><dd>Expira após 8 horas</dd>
             </dl>
-            {profile.role === "admin" && <p className="subtle" style={{ fontSize: 13, margin: "16px 0" }}>Para trocar a senha, peça a outro administrador.</p>}
-            <Button icon={LogOut} block style={profile.role === "admin" ? undefined : { marginTop: 16 }} onClick={async () => { await signOut().catch(() => {}); location.replace("/"); }}>Sair da conta</Button>
+            <Button icon={LogOut} block style={{ marginTop: 16 }} onClick={async () => { await signOut().catch(() => {}); location.replace("/"); }}>Sair da conta</Button>
           </Card>
-          {profile.role !== "admin" && (
-            <Card title="Trocar senha" description="As outras sessões abertas com a sua conta são encerradas." action={<KeyRound size={20} className="subtle" aria-hidden="true" />}>
-              <PasswordForm onDone={() => toast("Senha alterada.")} />
-            </Card>
-          )}
+          <Card title="Trocar senha" description="As outras sessões abertas com a sua conta são encerradas." action={<KeyRound size={20} className="subtle" aria-hidden="true" />}>
+            <PasswordForm onDone={() => toast("Senha alterada.")} />
+          </Card>
         </div>
       </div>
     </div>

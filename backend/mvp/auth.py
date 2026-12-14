@@ -319,23 +319,27 @@ def change_password(change: PasswordChange, request: Request):
     require_origin(request, required=True)
     session = require_session(request)
     require_browser_session(request, session, required=True)
-    if session.general:
-        raise HTTPException(403, "A senha do administrador geral é trocada por outro administrador.")
+    if session.general and not general_allowed(request):
+        raise HTTPException(403, "Esta conta não pode trocar a senha por aqui.")
     if change.new_password == change.current_password:
         raise HTTPException(422, "A nova senha precisa ser diferente da atual.")
     if not login_lock.acquire(blocking=False):
         raise HTTPException(429, "Aguarde um momento e tente novamente.")
     try:
-        with accounts.connect_api() as db:
-            row = db.execute(
-                """
-                SELECT c.username, c.password_hash
-                FROM naap_auth.session AS s JOIN naap_auth.credential AS c USING (username)
-                WHERE s.token_digest = %s AND s.expires_at > CURRENT_TIMESTAMP AND c.enabled
-                  AND c.temporary_admin_until IS NULL
-                """,
-                (session.digest,),
-            ).fetchone()
+        connect = accounts.connect_general_admin if session.general else accounts.connect_api
+        with connect() as db:
+            if session.general:
+                row = db.execute("SELECT * FROM naap_auth.general_admin_own_credential(%s)", (session.digest,)).fetchone()
+            else:
+                row = db.execute(
+                    """
+                    SELECT c.username, c.password_hash
+                    FROM naap_auth.session AS s JOIN naap_auth.credential AS c USING (username)
+                    WHERE s.token_digest = %s AND s.expires_at > CURRENT_TIMESTAMP AND c.enabled
+                      AND c.temporary_admin_until IS NULL
+                    """,
+                    (session.digest,),
+                ).fetchone()
             if not row:
                 raise HTTPException(403, "Esta conta não pode trocar a senha por aqui.")
             username, stored = row
@@ -347,7 +351,8 @@ def change_password(change: PasswordChange, request: Request):
                 failed_attempts[username] = (first_failure if failures else now, failures + 1)
                 raise HTTPException(403, "A senha atual não confere.")
             failed_attempts.pop(username, None)
-            db.execute("SELECT naap_auth.change_own_password(%s, %s, %s)",
+            function = "general_admin_change_own_password" if session.general else "change_own_password"
+            db.execute(f"SELECT naap_auth.{function}(%s, %s, %s)",
                        (session.digest, stored, accounts.hash_password(change.new_password)))
     except psycopg.errors.InsufficientPrivilege as exc:
         raise HTTPException(403, "Esta conta não pode trocar a senha por aqui.") from exc

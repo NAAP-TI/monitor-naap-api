@@ -294,4 +294,37 @@ SELECT EXISTS (
     INSERT INTO naap_portfolio.schema_migration (version) VALUES (16);
 \endif
 
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 17
+) AS auth_v17_applied \gset
+
+\if :auth_v17_applied
+    \echo Migration 0017 already applied.
+\else
+    \ir admin_own_password.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (17);
+\endif
+
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 18
+) AS auth_v18_applied \gset
+
+\if :auth_v18_applied
+    \echo Migration 0018 already applied.
+\else
+    \ir backup.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (18);
+\endif
+
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 19
+) AS auth_v19_applied \gset
+
+\if :auth_v19_applied
+    \echo Migration 0019 already applied.
+\else
+    \ir delete_account.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (19);
+\endif
+
 COMMIT;

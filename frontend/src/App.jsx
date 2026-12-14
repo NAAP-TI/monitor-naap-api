@@ -16,6 +16,7 @@ import Structure from "./pages/admin/Structure.jsx";
 import GroupMap from "./pages/admin/GroupMap.jsx";
 import Activity from "./pages/admin/Activity.jsx";
 import Administrators from "./pages/admin/Administrators.jsx";
+import Backups from "./pages/admin/Backups.jsx";
 import Profile from "./pages/Profile.jsx";
 import FirstAccess from "./pages/FirstAccess.jsx";
 import { Empty, Button } from "./components/ui.jsx";
@@ -43,6 +44,7 @@ const ROUTES = {
   "/gestao/estrutura": { title: "Clientes", element: Structure, roles: ["admin"] },
   "/gestao/atividade": { title: "Log de atividade", element: Activity, roles: ["admin"] },
   "/gestao/administradores": { title: "Administradores", element: Administrators, roles: ["admin"] },
+  "/gestao/backup": { title: "Backup e restauração", element: Backups, roles: ["admin"] },
   "/perfil": { title: "Meu perfil", element: Profile, roles: ["admin", "lider", "contador"] },
 };
 

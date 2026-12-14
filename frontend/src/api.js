@@ -34,6 +34,7 @@ async function raw(path, options = {}) {
     lost();
     throw new ApiError("Sua sessão mudou em outra aba. Entre novamente.", 409);
   }
+  if (response.ok && options.asResponse) return response;
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
   if (!response.ok) {
@@ -74,14 +75,28 @@ export async function signOut() {
   }
 }
 
-export async function api(path, { method = "GET", body, signal } = {}) {
+// file: envia um arquivo como corpo. asResponse: devolve a Response (downloads) em vez do JSON.
+export async function api(path, { method = "GET", body, signal, file, asResponse } = {}) {
   if (!sessionId && !(await checkSession())) {
     lost();
     throw new ApiError("Entre na sua conta para continuar.", 401);
   }
   const headers = { "X-NAAP-Session": sessionId };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  return raw(path, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (file) headers["Content-Type"] = file.type || "application/octet-stream";
+  else if (body !== undefined) headers["Content-Type"] = "application/json";
+  const payload = file ?? (body === undefined ? undefined : JSON.stringify(body));
+  return raw(path, { method, headers, signal, body: payload, asResponse });
+}
+
+export async function download(path) {
+  const response = await api(path, { asResponse: true });
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "download";
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  return name;
 }
 
 // Outra aba entrou ou saiu: esta aba volta para o login.
