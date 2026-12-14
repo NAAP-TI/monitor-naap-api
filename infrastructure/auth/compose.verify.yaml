@@ -2,5 +2,7 @@ services:
   accounts-admin:
     environment:
       NAAP_AUTH_DB_PASSWORD_FILE: /run/secrets/auth_db_password
+      NAAP_MVP_DB_PASSWORD_FILE: /run/secrets/mvp_db_password
     secrets:
       - auth_db_password
+      - mvp_db_password
