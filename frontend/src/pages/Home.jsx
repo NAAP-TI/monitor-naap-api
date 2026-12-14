@@ -8,7 +8,7 @@ import { Link, useRouter } from "../router.jsx";
 import {
   Badge, Bars, Button, Card, Empty, LoadingCard, Metric, ROLE, displayName, formatDate, number, useLoad,
 } from "../components/ui.jsx";
-import { NoticeItem, activeSystem } from "./Notices.jsx";
+import { NoticeItem, activeSystem, isSystem } from "./Notices.jsx";
 import { TOOL_LIST } from "./Tools.jsx";
 import { ActivityItem } from "./admin/Activity.jsx";
 
@@ -30,15 +30,16 @@ function Hero({ overline, title, children, actions }) {
   );
 }
 
+// Só prazos de trabalho (licitações, entregas, serviços). Comunicados do sistema têm data própria e ficam fora.
 function Deadlines({ notices }) {
   const upcoming = notices
-    .filter((item) => item.due_on && item.due_on >= today())
+    .filter((item) => item.due_on && item.due_on >= today() && !isSystem(item))
     .sort((a, b) => a.due_on.localeCompare(b.due_on))
     .slice(0, 5);
   return (
-    <Card title="Próximos prazos" description="Datas informadas nos avisos da equipe." flush>
+    <Card title="Próximos prazos" description="Datas limite dos avisos de trabalho da equipe." flush>
       {upcoming.length === 0 ? (
-        <Empty title="Nenhum prazo à vista">Quando um aviso tiver data limite, ele aparece aqui em ordem de urgência.</Empty>
+        <Empty title="Nenhum prazo à vista">Quando um aviso de licitação, prazo ou serviço tiver data limite, ele aparece aqui em ordem de urgência.</Empty>
       ) : (
         <ul className="list">
           {upcoming.map((item) => {

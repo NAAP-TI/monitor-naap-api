@@ -108,6 +108,15 @@ def absolute(link: str | None) -> str | None:
     return LINK_ORIGIN + link if LINK_ORIGIN else None
 
 
+PNCP_PURCHASE = re.compile(r"https://pncp\.gov\.br/app/editais/([A-Z0-9]{12}[0-9]{2})/([0-9]{4})/([0-9]{1,10})")
+
+
+def review_link(link: str | None) -> str | None:
+    """Ficha de pontos de atenção da licitação (página da SPA) a partir do link do PNCP gravado no alerta."""
+    match = PNCP_PURCHASE.fullmatch(link or "")
+    return absolute(f"/licitacoes/ficha/{match[1]}/{match[2]}/{int(match[3])}") if match else None
+
+
 def subject_of(items: list[dict]) -> str:
     if len(items) == 1:
         return items[0]["title"]
@@ -126,6 +135,9 @@ def plain_text(items: list[dict], *, links: bool = True, limit: int = MAX_LISTED
         link = absolute(item["link"])
         if links and link:
             lines.append(link)
+        review = review_link(item["link"])
+        if links and review:
+            lines.append(f"Pontos de atenção: {review}")
         lines.append("")
     if len(items) > limit:
         lines.append(f"E mais {len(items) - limit} alerta(s) no NAAP Monitor.")
@@ -148,7 +160,9 @@ def email_html(items: list[dict], limit: int = 25) -> str:
             '<tr><td style="padding:14px 0;border-top:1px solid #ece4e9">'
             f'<div style="font-weight:700;font-size:15px">{title}</div>'
             f'<div style="color:#5e4d5a;font-size:14px;margin-top:4px">{html.escape(shorten(item["body"], 600))}</div>'
-            "</td></tr>"
+            + (f'<div style="margin-top:8px;font-size:13px"><a href="{html.escape(review)}" style="color:#91476d;'
+               'font-weight:700">Ver pontos de atenção &rarr;</a></div>' if (review := review_link(item["link"])) else "")
+            + "</td></tr>"
         )
     more = f'<p style="color:#7a6976">E mais {len(items) - limit} alerta(s) no NAAP Monitor.</p>' if len(items) > limit else ""
     return (
@@ -215,8 +229,10 @@ def telegram_html(items: list[dict]) -> str:
     for item in items[:MAX_LISTED]:
         link = absolute(item["link"])
         title = html.escape(item["title"])
+        review = review_link(item["link"])
         parts.append(f'<b>{title}</b>\n{html.escape(shorten(item["body"], 350))}'
-                     + (f'\n<a href="{html.escape(link)}">Abrir</a>' if link else ""))
+                     + (f'\n<a href="{html.escape(link)}">Abrir</a>' if link else "")
+                     + (f' · <a href="{html.escape(review)}">Pontos de atenção</a>' if review else ""))
     if len(items) > MAX_LISTED:
         parts.append(f"E mais {len(items) - MAX_LISTED} alerta(s) no NAAP Monitor.")
     return "\n\n".join(parts)[:4000]

@@ -49,13 +49,17 @@ ssh -N -L 8011:127.0.0.1:8011 tinaap@192.168.15.5
 
 Com o túnel aberto, acesse `http://127.0.0.1:8011/`. A homologação usa a porta 8011. Uma stack de produção normalmente usa a 8010. Os detalhes, inclusive o que fazer quando o SSH falha, estão em [docs/OPERACAO.md](docs/OPERACAO.md).
 
+## Auditoria de segurança
+
+Sob demanda, peça ao Claude Code: "use o agente seguranca" (definido em `.claude/agents/seguranca.md`). Ele sobe uma cópia descartável (`tests/security/stack.sh`, Linux), ataca a aplicação com `tests/security/audit.py` (sessão, força bruta, CSRF, IDOR entre grupos, SQL injection, XSS, backup malicioso, segredos, dependências, riscos de IA) e entrega os achados com a correção. Contra a homologação, só pelo túnel e com `--somente-leitura`.
+
 ## Estrutura
 
 ```
 backend/mvp/        API FastAPI (sessão, carteiras, PNCP, avisos, solicitações, gestão)
 frontend/           SPA React + Vite; design.json é o design system
 infrastructure/     Docker Compose, migrações SQL, deploy de homologação e produção
-tests/              Testes automatizados
+tests/              Testes automatizados; tests/security/ = auditoria de segurança
 docs/               ARQUITETURA.md e OPERACAO.md
 dev.ps1             Ambiente local em um comando
 ```

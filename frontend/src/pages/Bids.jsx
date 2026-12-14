@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Database, ExternalLink, FileText, Filter, Landmark, ListChecks, RefreshCw, Search, Wallet } from "lucide-react";
 import { api } from "../api.js";
+import { useRouter } from "../router.jsx";
+import { reviewPath } from "./BidReview.jsx";
 import { useProfile } from "../App.jsx";
 import {
   Badge, Bars, Button, Callout, Card, Dialog, Empty, Field, Metric, formatCnpj, formatDateTime, money, number,
@@ -26,6 +28,8 @@ const estimated = (value) => (value === null || value === undefined || value ===
 
 function Detail({ item, onClose }) {
   const control = documentControl(item);
+  const { navigate } = useRouter();
+  const review = control && reviewPath(control);
   const [documents, setDocuments] = useState({ state: "idle", list: [], error: "" });
   const abort = useRef(null);
   useEffect(() => () => abort.current?.abort(), []);
@@ -46,7 +50,10 @@ function Detail({ item, onClose }) {
       drawer
       title="Detalhes da contratação"
       onClose={onClose}
-      footer={<a className="btn primary" href={item.source_url} target="_blank" rel="noopener noreferrer">Abrir no PNCP <ExternalLink size={16} aria-hidden="true" /></a>}
+      footer={<>
+        {review && <Button icon={ListChecks} onClick={() => navigate(review)}>Pontos de atenção</Button>}
+        <a className="btn primary" href={item.source_url} target="_blank" rel="noopener noreferrer">Abrir no PNCP <ExternalLink size={16} aria-hidden="true" /></a>
+      </>}
     >
       <div className="stack">
         <p style={{ fontSize: 16, fontWeight: 650, lineHeight: 1.5 }}>{item.title}</p>

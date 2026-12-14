@@ -264,3 +264,88 @@ async def fetch_monitor_page(url: str, params: dict, contracts: bool = False) ->
     if page.numeroPagina != params.get("pagina", 1):
         raise PncpError("O PNCP retornou uma página diferente da solicitada.")
     return [item.project() for item in page.data or []], page.totalPaginas
+
+
+# ---------- Ficha de pontos de atenção (backend/mvp/bid_review.py) ----------
+
+class LegalBasis(BaseModel):
+    nome: str | None = Field(default=None, max_length=512)
+    descricao: str | None = Field(default=None, max_length=2048)
+
+
+class PurchaseDetail(BaseModel):
+    """Contratação completa (API do PNCP). Campos ausentes ficam None: a ficha avisa o que não pôde conferir."""
+    numeroControlePNCP: str = Field(min_length=1, max_length=120)
+    objetoCompra: str | None = Field(default=None, max_length=24000)
+    informacaoComplementar: str | None = Field(default=None, max_length=24000)
+    processo: str | None = Field(default=None, max_length=200)
+    numeroCompra: str | None = Field(default=None, max_length=200)
+    modalidadeId: int | None = None
+    modalidadeNome: str | None = None
+    modoDisputaNome: str | None = None
+    situacaoCompraNome: str | None = None
+    tipoInstrumentoConvocatorioNome: str | None = None
+    srp: bool | None = None
+    amparoLegal: LegalBasis | None = None
+    orcamentoSigilosoCodigo: int | None = None
+    orcamentoSigilosoDescricao: str | None = None
+    valorTotalEstimado: Decimal | None = Field(default=None, allow_inf_nan=False)
+    valorTotalHomologado: Decimal | None = Field(default=None, allow_inf_nan=False)
+    dataPublicacaoPncp: str | None = None
+    dataAberturaProposta: str | None = None
+    dataEncerramentoProposta: str | None = None
+    dataAtualizacao: str | None = None
+    dataAtualizacaoGlobal: str | None = None
+    justificativaPresencial: str | None = Field(default=None, max_length=24000)
+    linkSistemaOrigem: str | None = Field(default=None, max_length=2000)
+    orgaoEntidade: Organization
+    unidadeOrgao: Unit | None = None
+
+
+class PurchaseItem(BaseModel):
+    numeroItem: int | None = None
+    descricao: str | None = Field(default=None, max_length=24000)
+    materialOuServico: str | None = None
+    materialOuServicoNome: str | None = None
+    criterioJulgamentoNome: str | None = None
+    valorTotal: Decimal | None = Field(default=None, allow_inf_nan=False)
+
+
+item_list = TypeAdapter(Annotated[list[PurchaseItem], Field(max_length=2000)])
+
+
+def purchase_resource(cnpj: str, year: int, sequence: int) -> str:
+    if not re.fullmatch(r"[A-Z0-9]{12}[0-9]{2}", cnpj) or not 2000 <= year <= 2200 or not 1 <= sequence <= 9_999_999_999:
+        raise PncpError("Informe um identificador válido de contratação do PNCP.", 422)
+    return f"{DOCUMENTS_API}/{cnpj}/compras/{year}/{sequence}"
+
+
+async def fetch_purchase(cnpj: str, year: int, sequence: int) -> dict | None:
+    status, data = await fetch_json(purchase_resource(cnpj, year, sequence), limit=1024 * 1024, deadline=25)
+    if status == 204:
+        return None
+    try:
+        detail = PurchaseDetail.model_validate(data)
+    except ValidationError as exc:
+        raise PncpError("O PNCP retornou a contratação em formato inesperado.") from exc
+    if detail.orgaoEntidade.cnpj != cnpj:
+        raise PncpError("O PNCP retornou uma contratação de outro órgão.")
+    return detail.model_dump(mode="json")
+
+
+async def fetch_items(cnpj: str, year: int, sequence: int) -> list[dict]:
+    url = purchase_resource(cnpj, year, sequence) + "/itens"
+    try:
+        status, data = await fetch_json(url, params={"pagina": 1, "tamanhoPagina": 1000}, limit=4 * 1024 * 1024, deadline=25)
+    except PncpError as exc:
+        if exc.status == 504:
+            raise
+        status, data = await fetch_json(url, limit=4 * 1024 * 1024, deadline=25)
+    if status == 204 or data is None:
+        return []
+    if isinstance(data, dict):  # Algumas versões devolvem a lista paginada.
+        data = data.get("data") or data.get("itens") or []
+    try:
+        return [item.model_dump(mode="json") for item in item_list.validate_python(data)]
+    except ValidationError as exc:
+        raise PncpError("O PNCP retornou os itens em formato inesperado.") from exc

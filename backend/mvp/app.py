@@ -14,8 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import (accounts, auth, backup, demo_admin, general_admin, notification_preferences, notifier, pncp, portfolio_notes,
-               storage, validation, workspace)
+from . import (accounts, auth, backup, balance, bid_review, demo_admin, general_admin, notification_preferences, notifier, pncp,
+               portfolio_notes, storage, validation, workspace)
 
 
 class Assets(StaticFiles):
@@ -31,9 +31,11 @@ class Assets(StaticFiles):
 
 FRONTEND = Path(os.environ.get("NAAP_FRONTEND_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 SPA_ROUTES = {
-    "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil",
+    "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil", "/balancos",
     "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores", "/gestao/backup",
 }
+# Rotas com parâmetros no caminho (ex.: ficha de pontos de atenção /licitacoes/ficha/CNPJ/ANO/SEQUENCIAL).
+SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/")
 LEGACY_ROUTES = {"/minhas-carteiras": "/carteira", "/perfil/licitacoes": "/licitacoes", "/perfil/equipe": "/equipe"}
 
 
@@ -41,7 +43,8 @@ LEGACY_ROUTES = {"/minhas-carteiras": "/carteira", "/perfil/licitacoes": "/licit
 async def lifespan(_app: FastAPI):
     # Monitor das carteiras e fila de notificações (NAAP_NOTIFIER=0 desliga).
     # Cópia de segurança automática diária (NAAP_BACKUP_SCHEDULER=0 desliga).
-    tasks = notifier.start() + backup.start()
+    # Fila da análise de balanços com IA (NAAP_BALANCE_WORKER=0 desliga).
+    tasks = notifier.start() + backup.start() + balance.start()
     yield
     for task in tasks:
         task.cancel()
@@ -55,6 +58,8 @@ app.include_router(notification_preferences.router)
 app.include_router(portfolio_notes.router)
 app.include_router(workspace.router)
 app.include_router(validation.router)
+app.include_router(balance.router)
+app.include_router(bid_review.router)
 if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(backup.router, dependencies=[Depends(auth.require_local_access)])
@@ -159,7 +164,7 @@ async def refresh(search: pncp.Search, request: Request):
 @app.get("/{page:path}", include_in_schema=False)
 def single_page_app(page: str):
     path = "/" + page.rstrip("/")
-    if path in SPA_ROUTES or path.startswith("/ferramentas/"):
+    if path in SPA_ROUTES or path.startswith(SPA_PREFIXES):
         index = FRONTEND / "index.html"
         if not index.is_file():
             raise HTTPException(503, "Interface não compilada. Rode o build do frontend (dev.ps1 faz isso).")

@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BadgeCheck, CalendarRange, FileSearch, Percent, Scale, TrendingUp } from "lucide-react";
+import { ArrowLeft, ArrowRight, BadgeCheck, CalendarRange, FileSearch, FileSpreadsheet, Percent, Scale, TrendingUp } from "lucide-react";
 import { api } from "../api.js";
 import { useProfile } from "../App.jsx";
 import { Link, useRouter } from "../router.jsx";
@@ -6,6 +6,7 @@ import { Badge, Card, Empty, LoadingCard, useLoad, useToast } from "../component
 import { IndicesConstitucionais, LimitesDispensa, PrazosLicitacao, ReajusteContratual, ValidadorCnpj } from "../tools/calculators.jsx";
 
 export const TOOL_LIST = [
+  { key: "analise-balancos", name: "Análise de balanços com IA", icon: FileSpreadsheet, summary: "Lê BO, BF, BP e DVP, confere os quadros entre si e redige o rascunho das notas explicativas.", href: "/balancos", members: true },
   { key: "consulta-pncp", name: "Consulta ao PNCP", icon: FileSearch, summary: "Licitações publicadas por período, modalidade, UF ou CNPJ.", href: "/licitacoes" },
   { key: "prazos-licitacao", name: "Prazos de propostas", icon: CalendarRange, summary: "Data mínima de abertura pela Lei 14.133, art. 55, em dias úteis.", component: PrazosLicitacao },
   { key: "limites-dispensa", name: "Limites de dispensa", icon: Scale, summary: "Saldo do exercício frente aos limites do art. 75 atualizados.", component: LimitesDispensa },
@@ -84,7 +85,9 @@ export default function Tools() {
                 </div>
                 <h3>{tool.name}</h3>
                 <p>{tool.summary}</p>
-                <Link to={href} className="btn secondary" style={{ justifySelf: "start", marginTop: 4 }}>Abrir <ArrowRight size={16} aria-hidden="true" /></Link>
+                {admin && tool.members
+                  ? <p className="subtle" style={{ fontSize: 13 }}>Usada nas contas de contador e liderança, com a carteira de cada um.</p>
+                  : <Link to={href} className="btn secondary" style={{ justifySelf: "start", marginTop: 4 }}>Abrir <ArrowRight size={16} aria-hidden="true" /></Link>}
               </article>
             );
           })}

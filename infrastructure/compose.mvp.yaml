@@ -28,6 +28,8 @@ services:
       NAAP_LOCAL_ADMIN_DEMO: ${NAAP_LOCAL_ADMIN_DEMO:-0}
       NAAP_NOTIFIER: ${NAAP_NOTIFIER:-1}
       NAAP_NOTIFICATIONS_DIR: /run/naap-notifications
+      NAAP_AI_KEY_FILE: /run/naap-ia/anthropic_api_key
+      NAAP_AI_MODEL: ${NAAP_AI_MODEL:-claude-opus-5-5}
     secrets:
       - mvp_db_password
       - auth_db_password
@@ -35,6 +37,9 @@ services:
       # Credenciais dos canais de notificação (email.json, telegram.json, slack.json, whatsapp.json).
       # Pasta vazia ou ausente: os canais aparecem como indisponíveis e só o sino recebe alertas.
       - ${NAAP_SECRET_DIR:-./secrets/mvp}/notifications:/run/naap-notifications:ro
+      # Chave da API da Claude (arquivo anthropic_api_key) para a análise de balanços. Sem o arquivo, a ferramenta
+      # aparece como "IA não configurada" e nada é enviado para fora.
+      - ${NAAP_SECRET_DIR:-./secrets/mvp}/ia:/run/naap-ia:ro
     networks: [private, egress]
     ports:
       - "127.0.0.1:${NAAP_HTTP_PORT:-8010}:8010"

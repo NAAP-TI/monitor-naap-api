@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, DatabaseBackup, FileSearch, Home, Inbox, LayoutGrid,
+  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, DatabaseBackup, FileSearch, FileSpreadsheet, Home, Inbox, LayoutGrid,
   LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
@@ -33,6 +33,7 @@ const NAV = {
     ]],
     ["Trabalho", [
       ["/carteira", "Minha carteira", Briefcase],
+      ["/balancos", "Análise de balanços", FileSpreadsheet],
       ["/licitacoes", "Licitações", FileSearch],
       ["/avisos", "Avisos", Megaphone, "notices"],
       ["/solicitacoes", "Solicitações", Inbox, "requests"],
@@ -43,6 +44,7 @@ const NAV = {
     ["Trabalho", [
       ["/", "Meu dia", Home],
       ["/carteira", "Minha carteira", Briefcase],
+      ["/balancos", "Análise de balanços", FileSpreadsheet],
       ["/licitacoes", "Licitações", FileSearch],
       ["/avisos", "Avisos", Megaphone, "notices"],
       ["/solicitacoes", "Solicitações", Inbox, "requests"],

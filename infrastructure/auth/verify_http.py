@@ -622,6 +622,23 @@ def verify_preferences(client, other):
     return selected
 
 
+def verify_bid_review(client, colleague, outsider):
+    """Ficha de pontos de atenção da licitação gravada pelo monitor em verify_preferences."""
+    path = "/api/licitacoes/ficha/00000000000101/2026/1"
+    spa(client, "/licitacoes/ficha/00000000000101/2026/1")
+    expect(client.get("/api/licitacoes/ficha/0000000000010/2026/1"), 422)
+    expect(client.get("/api/licitacoes/ficha/00000000000101/1999/1"), 422)
+    data = expect(client.get(path), 200).json()
+    assert data["purchase"]["control"] == "00000000000101-1-000001/2026" and data["sources"]["monitor"] is True
+    assert data["clients"] == ["Entidade A"] and set(data["counts"]) == {"alerta", "atencao", "indisponivel", "ok"}
+    assert any(item["title"] == "Valor estimado não informado" for item in data["points"])
+    assert data["purchase"]["portal_url"] == "https://pncp.gov.br/app/editais/00000000000101/2026/1"
+    # Os dados do PNCP são públicos: quem não atende o órgão vê a ficha, sem clientes da carteira.
+    assert expect(colleague.get(path), 200).json()["clients"] == ["Entidade A"]
+    assert expect(outsider.get(path), 200).json()["clients"] == []
+    print("PASS: ficha de pontos de atenção da licitação (rota, validação e carteira).")
+
+
 def verify_backup(settings, password):
     import gzip
     import json
@@ -758,6 +775,7 @@ def main():
         expect(client_a.get(PREFERENCES), 401)
         expect(client_a.put(PREFERENCES, headers=ORIGIN, json={"preferences": DEFAULT_PREFERENCES}), 401)
         expect(client_a.get("/api/licitacoes", params=SEARCH), 401)
+        expect(client_a.get("/api/licitacoes/ficha/00000000000101/2026/1"), 401)
         expect(client_a.post("/api/licitacoes/atualizar", headers=ORIGIN, json=SEARCH), 401)
         expect(client_a.get("/api/minhas-carteiras"), 401)
         expect(client_a.get(NOTE_A), 401)
@@ -800,6 +818,7 @@ def main():
             as_operator(db, "assign", username=users[1], ibge="0000001", cnpj=None)
         verify_portfolio_notes(client_a, colleague, client_b)
         selected = verify_preferences(client_a, colleague)
+        verify_bid_review(client_a, colleague, client_b)
         assert preferences_of(client_b) == DEFAULT_PREFERENCES
         assert not any(item["title"].startswith("Nova licitação")
                        for item in expect(client_b.get("/api/alertas"), 200).json()["items"])

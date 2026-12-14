@@ -1,9 +1,10 @@
 // Sino do topo: alertas da carteira (PNCP, avisos e solicitações) gerados pelo monitor.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CalendarClock, CheckCheck, FileSignature, Gavel, Inbox, Megaphone, RefreshCw, Settings } from "lucide-react";
+import { Bell, CalendarClock, CheckCheck, FileSignature, Gavel, Inbox, ListChecks, Megaphone, RefreshCw, Settings } from "lucide-react";
 import { api } from "../api.js";
 import { useRouter } from "../router.jsx";
 import { timeAgo } from "./ui.jsx";
+import { reviewPath } from "../pages/BidReview.jsx";
 
 const ICONS = { publications: Gavel, changes: RefreshCw, deadlines: CalendarClock, contracts: FileSignature, notices: Megaphone, requests: Inbox };
 
@@ -44,7 +45,10 @@ export default function AlertsMenu({ notices = 0 }) {
   const go = (link) => {
     setOpen(false);
     if (!link) return;
-    if (link.startsWith("https://")) window.open(link, "_blank", "noopener,noreferrer");
+    // Licitação do PNCP abre a ficha de pontos de atenção; a ficha tem o link para o portal.
+    const review = reviewPath(link);
+    if (review) navigate(review);
+    else if (link.startsWith("https://")) window.open(link, "_blank", "noopener,noreferrer");
     else navigate(link);
   };
 
@@ -78,6 +82,7 @@ export default function AlertsMenu({ notices = 0 }) {
                       <span className="grow">
                         <strong>{item.title}</strong>
                         {item.body && <span className="meta clamp">{item.body}</span>}
+                        {reviewPath(item.link) && <span className="alerts-review"><ListChecks size={13} aria-hidden="true" />Ver pontos de atenção</span>}
                         <span className="meta">{timeAgo(item.created_at)}</span>
                       </span>
                     </button>

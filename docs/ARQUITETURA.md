@@ -42,7 +42,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `frontend/src/` | `api.js` (sessão e erros), `router.jsx`, `App.jsx` (rotas por papel), `components/` (UI e Shell), `pages/`, `tools/` (calculadoras) e `styles/` |
 | `infrastructure/compose*.yaml` | Base (Postgres e Redis), MVP e ajustes de produção |
 | `infrastructure/database/` | Migração 0001 (carteiras), fixtures e verificação SQL |
-| `infrastructure/auth/` | Migrações 0002 a 0019 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
+| `infrastructure/auth/` | Migrações 0002 a 0020 (`migrate.sql` aplica as versões em ordem), suíte HTTP (`verify.ps1` e `verify_http.py`) e gerador de stack para o Portainer |
 | `infrastructure/homolog/` | Pacote do CI, reconciliador e atualizador do servidor de homologação |
 | `infrastructure/production/`, `mvp/` | Exemplo de Nginx, preparação de produção e init do schema de cache |
 
@@ -65,12 +65,14 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET /api/minhas-carteiras`, `PUT /api/perfil/carteiras/{ibge}/anotacao`, `POST /api/perfil/senha` | Membros |
 | `POST /api/minhas-carteiras/clientes`, `.../clientes/remover` | Membros |
 | `GET /api/licitacoes`, `POST /api/licitacoes/atualizar`, `GET /api/licitacoes/documentos` | Membros |
+| `GET /api/licitacoes/ficha/{cnpj}/{ano}/{sequencial}` | Todos (ficha de pontos de atenção; carteira só define os clientes exibidos) |
 | `GET/POST /api/avisos`, `DELETE /api/avisos/{id}` | Todos (o escopo depende do papel) |
 | `GET /api/pessoas`, `GET/POST /api/solicitacoes`, `POST /api/solicitacoes/{id}/resposta` | Membros |
 | `GET /api/perfil/equipe`, `GET /api/perfil/equipe/relatorio` | Contador-líder |
 | `GET/PUT /api/perfil/notificacoes`, `POST .../telegram`, `POST .../{canal}/teste` | Membros |
 | `GET /api/alertas`, `POST /api/alertas/lidos` | Membros (sino do topo) |
 | `GET /api/ferramentas`, `PUT /api/ferramentas/{chave}` | Todos lêem, só o admin altera |
+| `GET/POST /api/balancos`, `GET/DELETE .../{id}`, `POST .../{id}/arquivos?nome=&tipo=`, `DELETE .../arquivos/{arquivo}`, `PUT .../contexto`, `POST .../analisar`, `PUT .../valores`, `PUT .../notas`, `PUT .../avaliacao` | Membros (análise de balanços, só as próprias) |
 | `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral`, `GET /api/gestao/mapa`, `GET /api/gestao/atividade?antes=&grupo=&limite=` | Administrador geral |
 | `GET/POST /api/gestao/backups`, `GET .../{id}/arquivo`, `POST .../enviar`, `POST .../{id}/restaurar`, `DELETE .../{id}`, `PUT .../agenda` | Administrador geral (cópias de segurança) |
 | `GET /api/municipios`, `GET /api/cnpj?numero=` | Todos (tabela do IBGE e consulta de CNPJ para os formulários) |
@@ -80,7 +82,7 @@ As rotas antigas `/minhas-carteiras`, `/perfil/licitacoes` e `/perfil/equipe` re
 
 ## Ferramentas do contador
 
-Todas rodam no navegador e não enviam dados ao servidor.
+As calculadoras rodam no navegador e não enviam dados ao servidor. A análise de balanços é a exceção (abaixo).
 
 - **Prazos de licitação.** Calcula os prazos mínimos do art. 55 da Lei 14.133/2021 em dias úteis, considerando os feriados nacionais (inclusive os móveis) e os feriados locais informados.
 - **Limites de dispensa.** Usa os valores de 2026 do Decreto 12.807/2025: art. 75 I R$ 130.984,20, art. 75 II R$ 65.492,11 e art. 95 §2º R$ 13.098,41.
@@ -88,7 +90,29 @@ Todas rodam no navegador e não enviam dados ao servidor.
 - **Validador de CNPJ**, que já aceita o formato alfanumérico.
 - **Reajuste contratual** por índice acumulado.
 
-Os valores legais ficam em `frontend/src/tools/calculators.jsx`. Atualize-os quando sair um novo decreto anual.
+Os valores legais ficam em `frontend/src/tools/calculators.jsx`. Atualize-os quando sair um novo decreto anual (os limites de dispensa também estão em `DISPENSA_LIMITS`, `backend/mvp/bid_review.py`).
+
+## Pontos de atenção por licitação
+
+Página `/licitacoes/ficha/{cnpj}/{ano}/{sequencial}`, aberta pelo sino (alertas de licitação), pelo link "Ver pontos de atenção" do e-mail e do Telegram e pelo botão no detalhe de Licitações. `backend/mvp/bid_review.py` junta o registro do monitor (`naap_auth.pncp_record`, migração 0020 `purchase_review.sql`), a consulta ao vivo do PNCP (contratação, itens e arquivos; cache de 10 minutos) e as compras do mesmo órgão nos últimos 12 meses. As regras são funções puras (`analyze`):
+
+- **Prazo de propostas (art. 55).** Dias úteis entre a publicação e o encerramento (art. 183, feriados nacionais descontados). O mínimo sai da modalidade, dos itens (bem ou serviço) e do critério de julgamento; sem itens, usa o menor mínimo possível. Órgão de saúde abaixo do mínimo, mas acima da metade, vira "conferir" (§2º). Atualização depois da publicação com pouco prazo restante pede conferência do §1º. Dispensa: aviso de 3 dias úteis (art. 75, §3º).
+- **Arquivos (art. 54).** Licitação sem arquivo ou sem edital é alerta. Termo de referência sem arquivo próprio fica como "não conferido" quando há edital.
+- **Valor (art. 23).** Comparação com as compras do órgão (mesma modalidade se houver 5 ou mais): 10% mais altos ou 10 vezes a mediana pedem conferência. Dispensas do órgão no ano acima do limite do art. 75 pedem conferência de fracionamento.
+- **Forma presencial (art. 17, §2º).** Pregão ou concorrência presencial sem `justificativaPresencial` no PNCP é alerta.
+
+Níveis: alerta, conferir, conferido e não conferido (faltou dado). A ficha aponta onde olhar; não é parecer.
+
+### Análise de balanços com IA (`/balancos`, migração 0021)
+
+Única ferramenta que envia dados para fora: os demonstrativos vão do servidor para a API da Claude (modelo `claude-opus-5-5`, ou `NAAP_AI_MODEL`). O navegador nunca fala com a API, e a CSP continua `'self'`.
+
+1. O contador ou líder cria a análise para um cliente da própria carteira e envia até 8 arquivos (PDF, XLSX ou CSV; 20 MB por arquivo, 24 MB por análise).
+2. Ao clicar em Analisar, a análise entra numa fila no banco. Dois workers dentro da API (`backend/mvp/balance.py`, `NAAP_BALANCE_WORKER=0` desliga) fazem duas chamadas com saída em JSON validado: a leitura devolve os valores do BO, BF, BP, DVP, DFC e do exercício anterior, mais os achados vistos nos documentos (`balance_ai.py`); a redação devolve o resumo, as notas explicativas e as pendências. A segunda chamada reaproveita o cache de prompt dos documentos.
+3. Entre as duas, `balance_rules.py` calcula no Python os indicadores (execução da receita e da despesa, resultado orçamentário, liquidez, endividamento, superávit financeiro, resultado patrimonial) e as conferências entre quadros (equação do BP, DVP × PL, BF × BO, restos a pagar, caixa do BF × BP, DFC). A IA lê, o código calcula e confere. Valor não encontrado fica nulo e a conferência aparece como não verificada.
+4. O contador corrige valores lidos (recalcula na hora, sem nova chamada), edita, reordena e copia as notas, e avalia o resultado (útil, útil com ajustes, não ajudou).
+
+Cada análise só é vista por quem a criou. Limites: 10 rascunhos abertos e 15 envios por conta em 24 h. O admin liga e desliga em Ferramentas (`analise-balancos`). Os arquivos enviados ficam fora das cópias de segurança; o resultado entra. Excluir a análise apaga os arquivos.
 
 ## Decisões
 

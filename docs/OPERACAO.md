@@ -162,6 +162,10 @@ Os formulários de cliente (Minha carteira e Gestão > Clientes) só aceitam mun
 - Se as duas fontes estiverem fora do ar, o cadastro da entidade responde "tente de novo em instantes" e nada é gravado.
 - Atualizar a tabela de municípios (novo município criado por lei) é trocar `municipios.py` e fazer deploy.
 
+### 6.2 Ficha de pontos de atenção
+
+A ficha (`/licitacoes/ficha/...`) consulta o PNCP na hora em que é aberta (`/api/pncp/v1/orgaos/{cnpj}/compras/{ano}/{seq}`, `/itens` e `/arquivos`). Se o PNCP não responder, a página mostra o que veio do monitor e marca os pontos dependentes como "não conferido", com botão para tentar de novo. O link da ficha no e-mail usa `NAAP_TUNNEL_ORIGIN` (ou `NAAP_PUBLIC_ORIGIN`); sem eles o e-mail sai só com o link do PNCP.
+
 ## 7. Notificações (e-mail, Telegram, Slack, WhatsApp)
 
 O monitor roda dentro da API e não precisa de comando: a cada 20 minutos consulta o PNCP para as carteiras e gera os alertas. Cada contador escolhe em **Meu perfil** o que acompanhar e por quais canais receber, informando **o próprio endereço** (pode ser pessoal). O sino do topo sempre mostra os alertas. O servidor só guarda a credencial do **remetente** de cada canal, um JSON por canal na pasta `notifications/` dos segredos:
@@ -306,3 +310,26 @@ A API relê o arquivo a cada envio, então não precisa reiniciar nada. Teste co
 | `whatsapp.json` | `{"token": "...", "phone_number_id": "...", "template": "naap_alerta", "language": "pt_BR", "api_version": "v23.0"}` | WhatsApp Cloud API da Meta: app do tipo Empresa em developers.facebook.com, token permanente de usuário do sistema e modelo aprovado (Utilidade, corpo `NAAP Monitor: {{1}}`). Exige verificação da empresa pela Meta; adiado. |
 
 Mesmo procedimento dos outros canais: criar com `cat > ... <<'EOF'`, `chmod 0644` e conferir com `json.tool`.
+
+## 8. Análise de balanços com IA (chave da API da Claude)
+
+A ferramenta só analisa com a chave instalada no servidor. Sem ela, a tela avisa "IA não configurada" e nada sai do servidor.
+
+1. Crie a chave em console.anthropic.com > API Keys (de preferência num workspace só do NAAP Monitor, com limite de gasto mensal).
+2. Grave em `ia/anthropic_api_key` dentro do `NAAP_SECRET_DIR` (local: `infrastructure/secrets/mvp/ia/`, criada pelo `dev.ps1`):
+
+```bash
+SEC=/home/tinaap/naap-monitor-homolog/stack/secrets
+install -d -m 0755 "$SEC/ia"
+read -rs CHAVE && printf %s "$CHAVE" > "$SEC/ia/anthropic_api_key" && unset CHAVE
+chmod 0644 "$SEC/ia/anthropic_api_key"   # o contêiner roda como uid 10001; a pasta de cima é privada
+```
+
+A API relê o arquivo a cada análise: trocar a chave não exige reinício. Esta versão mudou `infrastructure/compose.mvp.yaml` (pasta `ia` montada em `/run/naap-ia`): rode `pwsh -File .\infrastructure\homolog\setup-runner.ps1` antes do push, como no §3. Para conferir: `~/naap-monitor-homolog/stack/compose.sh logs --tail 100 mvp | grep naap.balance`.
+
+Custo: cada análise faz duas chamadas ao `claude-opus-5-5` (US$ 4 por milhão de tokens de entrada, US$ 20 de saída; a segunda lê os documentos do cache, a 10% do preço). Um PDF de demonstrações de 30 a 60 páginas costuma ficar entre US$ 0,50 e US$ 2,00 por análise. O uso de tokens de cada análise fica gravado em `naap_auth.balance_analysis.usage`, e as avaliações dos contadores em `feedback` e `feedback_comment`:
+
+```sql
+SELECT client_name, fiscal_year, status, feedback, feedback_comment, usage FROM naap_auth.balance_analysis ORDER BY created_at DESC;
+```
+

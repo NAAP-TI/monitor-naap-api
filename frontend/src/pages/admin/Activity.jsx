@@ -17,6 +17,10 @@ export const ACTIONS = {
   "account.password_changed": "trocou a própria senha",
   "notification_settings.updated": "ajustou os canais de notificação",
   "notification_preferences.updated": "ajustou as preferências de alerta",
+  "balance.created": "criou a análise de balanço de",
+  "balance.submitted": "enviou para análise com IA o balanço de",
+  "balance.notes_edited": "editou as notas explicativas de",
+  "balance.deleted": "excluiu a análise de balanço de",
 };
 
 const exact = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });

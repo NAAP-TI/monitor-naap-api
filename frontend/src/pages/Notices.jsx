@@ -46,7 +46,7 @@ export function NoticeItem({ notice, compact, onArchive }) {
           {notice.severity !== "info" && <Badge tone={severity.tone}>{severity.label}</Badge>}
           <Badge tone={isSystem(notice) ? "info" : "neutral"} plain={!isSystem(notice)}>{KINDS[notice.kind]?.label}</Badge>
           {notice.client && <span>{notice.client}</span>}
-          {notice.due_on && <span>Prazo: <strong>{formatDate(notice.due_on)}</strong></span>}
+          {notice.due_on && <span>{notice.kind === "manutencao" ? "Manutenção" : isSystem(notice) ? "Data" : "Prazo"}: <strong>{formatDate(notice.due_on)}</strong></span>}
           <span>{displayName(notice.author)} · {timeAgo(notice.created_at)}</span>
           {!compact && <span>{notice.scope}</span>}
           {notice.link && !compact && (
@@ -146,7 +146,7 @@ function NoticeForm({ onClose, onCreated }) {
               <input className="input" name="client" list="notice-clients" maxLength={140} placeholder="Prefeitura ou entidade" />
             </Field>
           )}
-          <Field label={kind === "manutencao" ? "Data da manutenção" : system ? "Data" : "Prazo"} hint={system ? "Opcional" : "Opcional, aparece em Próximos prazos"}>
+          <Field label={kind === "manutencao" ? "Data da manutenção" : system ? "Data" : "Prazo"} hint={system ? "Opcional. Comunicados do sistema não entram em Próximos prazos" : "Opcional, aparece em Próximos prazos"}>
             <input className="input" name="due_on" type="date" />
           </Field>
         </div>
