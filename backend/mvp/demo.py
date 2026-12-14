@@ -50,8 +50,8 @@ def seed(db, password):
 
 def main():
     password = sys.stdin.readline(130).rstrip("\r\n")
-    if not 15 <= len(password) <= 128:
-        raise SystemExit("A senha de demonstração precisa ter de 15 a 128 caracteres.")
+    if not 8 <= len(password) <= 128:
+        raise SystemExit("A senha de demonstração precisa ter de 8 a 128 caracteres.")
     with connection(os.environ.get("NAAP_DB_ADMIN_USER", "naap_monitor_local_admin"),
                     "NAAP_DB_ADMIN_PASSWORD_FILE") as db:
         seed(db, password)

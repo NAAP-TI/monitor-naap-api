@@ -46,7 +46,7 @@ class UserChange(GroupChange, NamedUser):
 class CreateAccount(UserChange):
     operation: Literal["create-account"]
     name: Name
-    password: str = Field(min_length=15, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
     role: Literal["accountant", "team-lead"] = "accountant"
 
 
@@ -57,14 +57,14 @@ class SetRole(UserChange):
 
 class SetPassword(UserChange):
     operation: Literal["set-password"]
-    password: str | None = Field(default=None, min_length=15, max_length=128)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
     change_on_login: bool = True
 
 
 class CreateAdministrator(NamedUser):
     operation: Literal["create-administrator"]
     name: Name
-    password: str = Field(min_length=15, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class RevokeAdministrator(NamedUser):

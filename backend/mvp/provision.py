@@ -206,8 +206,8 @@ def main():
                 cli.error("Use um terminal interativo para informar a senha sem exibi-la.")
             password = getpass.getpass("Nova senha: " if args.command == "reset-password" else "Senha inicial: ")
             confirmation = getpass.getpass("Confirme a senha: ")
-        if password != confirmation or not 15 <= len(password) <= 128:
-            cli.error("As senhas precisam coincidir e conter de 15 a 128 caracteres.")
+        if password != confirmation or not 8 <= len(password) <= 128:
+            cli.error("As senhas precisam coincidir e conter de 8 a 128 caracteres.")
         stored_password = hash_password(password)
     try:
         with connection(os.environ.get("NAAP_DB_ADMIN_USER", "naap_monitor_local_admin"),

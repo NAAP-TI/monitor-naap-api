@@ -120,7 +120,7 @@ export function NewPerson({ group, groups, onClose, onDone }) {
         <Field label="Senha inicial" hint="Gerada automaticamente; é provisória e a pessoa troca no primeiro acesso.">
           {(id) => (
             <div className="password-field">
-              <input id={id} className="input mono" type={visible ? "text" : "password"} required minLength={15} maxLength={128} autoComplete="new-password" spellCheck={false}
+              <input id={id} className="input mono" type={visible ? "text" : "password"} required minLength={8} maxLength={128} autoComplete="new-password" spellCheck={false}
                 value={password} onChange={(event) => setPassword(event.target.value)} />
               <IconButton label={visible ? "Ocultar senha" : "Mostrar senha"} icon={visible ? EyeOff : Eye} onClick={() => setVisible((value) => !value)} />
               <IconButton label="Gerar outra senha" icon={Sparkles} onClick={() => setPassword(generatePassword())} />

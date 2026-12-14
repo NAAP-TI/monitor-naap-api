@@ -7,12 +7,12 @@ export function passwordStrength(value = "") {
   if (!value) return { score: 0, label: "Não definida", tone: "none" };
   const classes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((pattern) => pattern.test(value)).length;
   const weak = /(.)\1{2,}|0123|1234|2345|3456|4567|5678|6789|abcd|qwer|senha|password|naap/i.test(value);
-  let score = value.length >= 15 ? 2 : value.length >= 10 ? 1 : 0;
+  let score = value.length >= 12 ? 2 : value.length >= 8 ? 1 : 0;
   score += classes >= 3 ? 2 : classes === 2 ? 1 : 0;
-  if (value.length >= 20) score += 1;
+  if (value.length >= 16) score += 1;
   if (weak) score -= 2;
   score = Math.max(1, Math.min(4, score));
-  if (value.length < 15) score = Math.min(score, 1);
+  if (value.length < 8) score = Math.min(score, 1);
   return [null, { score: 1, label: "Fraca", tone: "danger" }, { score: 2, label: "Razoável", tone: "warning" },
     { score: 3, label: "Boa", tone: "info" }, { score: 4, label: "Forte", tone: "success" }][score];
 }
@@ -29,7 +29,7 @@ export function StrengthMeter({ value }) {
 
 export function generatePassword() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-  const bytes = crypto.getRandomValues(new Uint32Array(20));
+  const bytes = crypto.getRandomValues(new Uint32Array(12));
   return Array.from(bytes, (value) => alphabet[value % alphabet.length]).join("");
 }
 
@@ -63,9 +63,9 @@ export default function PasswordForm({ onDone, submitLabel = "Trocar senha" }) {
     <form className="stack" onSubmit={submit}>
       {error && <div className="callout danger" role="alert">{error}</div>}
       <Field label="Senha atual"><input className="input" name="current_password" type="password" required maxLength={128} autoComplete="current-password" /></Field>
-      <Field label="Nova senha" hint="Mínimo de 15 caracteres. Uma frase fácil de lembrar funciona bem."><input className="input" name="new_password" type="password" required minLength={15} maxLength={128} autoComplete="new-password" onChange={(event) => setDraft(event.target.value)} /></Field>
+      <Field label="Nova senha" hint="Mínimo de 8 caracteres. Uma frase fácil de lembrar funciona bem."><input className="input" name="new_password" type="password" required minLength={8} maxLength={128} autoComplete="new-password" onChange={(event) => setDraft(event.target.value)} /></Field>
       <StrengthMeter value={draft} />
-      <Field label="Confirme a nova senha"><input className="input" name="confirmation" type="password" required minLength={15} maxLength={128} autoComplete="new-password" /></Field>
+      <Field label="Confirme a nova senha"><input className="input" name="confirmation" type="password" required minLength={8} maxLength={128} autoComplete="new-password" /></Field>
       <Button variant="primary" type="submit" icon={KeyRound} loading={busy} block>{submitLabel}</Button>
     </form>
   );

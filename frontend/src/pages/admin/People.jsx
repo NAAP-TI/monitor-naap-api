@@ -86,7 +86,7 @@ function Access({ group, person, onClose, onDone }) {
         <Field label="Nova senha" hint="Deixe em branco para manter a senha atual e só mudar a opção abaixo.">
           {(id) => (
             <div className="password-field">
-              <input id={id} className="input mono" type={type} value={password} onChange={(event) => setPassword(event.target.value)} minLength={15} maxLength={128} autoComplete="new-password" spellCheck={false} />
+              <input id={id} className="input mono" type={type} value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} maxLength={128} autoComplete="new-password" spellCheck={false} />
               <IconButton label={visible ? "Ocultar senha" : "Mostrar senha"} icon={visible ? EyeOff : Eye} onClick={() => setVisible((value) => !value)} />
               <IconButton label="Gerar senha forte" icon={Sparkles} onClick={generate} />
             </div>
@@ -96,7 +96,7 @@ function Access({ group, person, onClose, onDone }) {
           <input className="input mono" type={type} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} maxLength={128} autoComplete="new-password" required={Boolean(password)} spellCheck={false} />
         </Field>
         <StrengthMeter value={password} />
-        <div className="callout info"><Lightbulb size={18} aria-hidden="true" /><div>Use pelo menos 15 caracteres. Evite sequências (123…), datas e palavras óbvias como “senha”. Misture letras maiúsculas e minúsculas, números e símbolos, ou use uma frase longa.</div></div>
+        <div className="callout info"><Lightbulb size={18} aria-hidden="true" /><div>Use pelo menos 8 caracteres. Evite sequências (123…), datas e palavras óbvias como “senha”. Misture letras maiúsculas e minúsculas, números e símbolos, ou use uma frase longa.</div></div>
         <label className="check-card">
           <input type="checkbox" checked={changeOnLogin} onChange={(event) => setChangeOnLogin(event.target.checked)} />
           <span><strong>Alterar senha ao logar</strong><small>No próximo acesso, a pessoa precisa criar a própria senha antes de usar o sistema.</small></span>
