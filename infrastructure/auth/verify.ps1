@@ -29,9 +29,10 @@ try {
         [IO.File]::WriteAllText($path, [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant())
         $paths += $path
     }
-    # Pasta dos canais de notificação: criada vazia para o Docker não criá-la como root.
-    $notificationsDir = Join-Path $testDir 'notifications'
-    [IO.Directory]::CreateDirectory($notificationsDir) | Out-Null
+    # Pastas montadas pelo compose (canais de notificação e chave da IA): criadas vazias para o Docker
+    # não criá-las como root, o que impediria a limpeza no fim.
+    $mountDirs = @('notifications', 'ia') | ForEach-Object { Join-Path $testDir $_ }
+    foreach ($dir in $mountDirs) { [IO.Directory]::CreateDirectory($dir) | Out-Null }
 
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     $listener.Start()
@@ -77,7 +78,9 @@ try {
             }
         }
         foreach ($path in $paths) { Remove-Item -LiteralPath $path }
-        if ($notificationsDir -and (Test-Path -LiteralPath $notificationsDir)) { [IO.Directory]::Delete($notificationsDir, $false) }
+        foreach ($dir in @($mountDirs)) {
+            if ($dir -and (Test-Path -LiteralPath $dir)) { [IO.Directory]::Delete($dir, $false) }
+        }
         if (Test-Path -LiteralPath $testDir) { [IO.Directory]::Delete($testDir, $false) }
     } finally {
         foreach ($name in $environment.Keys) {

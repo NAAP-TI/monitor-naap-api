@@ -74,6 +74,8 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET /api/ferramentas`, `PUT /api/ferramentas/{chave}` | Todos lêem, só o admin altera |
 | `GET/POST /api/balancos`, `GET/DELETE .../{id}`, `POST .../{id}/arquivos?nome=&tipo=`, `DELETE .../arquivos/{arquivo}`, `PUT .../contexto`, `POST .../analisar`, `PUT .../valores`, `PUT .../notas`, `PUT .../avaliacao` | Membros (análise de balanços, só as próprias) |
 | `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral`, `GET /api/gestao/mapa`, `GET /api/gestao/atividade?antes=&grupo=&limite=` | Administrador geral |
+| `GET/POST /api/sugestoes`, `GET/DELETE .../{id}`, `POST .../{id}/comentarios`, `POST .../{id}/arquivos?nome=`, `GET/DELETE .../arquivos/{arquivo}` | Membros (sugestões, só as próprias) |
+| `GET /api/gestao/sugestoes`, `GET/PATCH .../{id}`, `POST .../{id}/comentarios`, `GET .../{id}/arquivos/{arquivo}` | Administrador geral (quadro de sugestões) |
 | `GET/POST /api/gestao/backups`, `GET .../{id}/arquivo`, `POST .../enviar`, `POST .../{id}/restaurar`, `DELETE .../{id}`, `PUT .../agenda` | Administrador geral (cópias de segurança) |
 | `GET /api/municipios`, `GET /api/cnpj?numero=` | Todos (tabela do IBGE e consulta de CNPJ para os formulários) |
 | `GET /api/saude` | Healthcheck |
@@ -113,6 +115,16 @@ Níveis: alerta, conferir, conferido e não conferido (faltou dado). A ficha apo
 4. O contador corrige valores lidos (recalcula na hora, sem nova chamada), edita, reordena e copia as notas, e avalia o resultado (útil, útil com ajustes, não ajudou).
 
 Cada análise só é vista por quem a criou. Limites: 10 rascunhos abertos e 15 envios por conta em 24 h. O admin liga e desliga em Ferramentas (`analise-balancos`). Os arquivos enviados ficam fora das cópias de segurança; o resultado entra. Excluir a análise apaga os arquivos.
+
+### Sugestões para o sistema (`/sugestoes` e `/gestao/sugestoes`, migração 0022)
+
+Canal para contadores e líderes pedirem ferramentas novas, melhorias ou avisarem de erros. Não confundir com Solicitações (pedido de informação entre contadores sobre um cliente). A entrada fica discreta: link "Sugerir melhoria" no rodapé do menu lateral e um cartão em Meu perfil.
+
+1. Formulário em três passos (tipo, parte do sistema e título; problema, como é feito hoje, resultado esperado, exemplos e regras/normas; frequência, quem usaria, impacto e anexos). O rascunho fica no `localStorage` do navegador até o envio. Anexos: PNG, JPG, WEBP, PDF, XLSX, DOCX ou CSV, 5 MB cada, até 6 e 15 MB por sugestão (dá para colar print com Ctrl+V). Limite de 10 sugestões por conta em 24 h.
+2. A Gestão vê um quadro com as colunas Novas, Em análise, Planejadas, Em desenvolvimento e Encerradas (Entregue ou Não será feita). Os cartões são ordenados por prioridade (urgente, alta, média, baixa), depois complexidade (pequena primeiro) e antiguidade. Arrastar muda o status; abrir o cartão permite definir prioridade e complexidade, conversar com o autor, mudar status com recado e guardar uma anotação interna que o autor não vê.
+3. Mudança de status e resposta da Gestão viram alerta no sino do autor (tópico `suggestions`, só no sino, sem e-mail/Telegram). O autor pode responder, anexar mais arquivos enquanto a sugestão está aberta e excluir enquanto ela está como Recebida.
+
+Cada sugestão só é vista pelo autor e pela Gestão (`backend/mvp/suggestions.py`, `infrastructure/auth/suggestions.sql`). Sugestões e anexos entram nas cópias de segurança; conta excluída leva as sugestões junto.
 
 ## Decisões
 

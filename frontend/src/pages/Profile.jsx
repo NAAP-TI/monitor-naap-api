@@ -1,6 +1,7 @@
-import { BellRing, KeyRound, LogOut } from "lucide-react";
+import { BellRing, KeyRound, Lightbulb, LogOut } from "lucide-react";
 import { signOut } from "../api.js";
 import { useProfile } from "../App.jsx";
+import { Link } from "../router.jsx";
 import NotificationSettings from "../components/NotificationSettings.jsx";
 import PasswordForm from "../components/PasswordForm.jsx";
 import { Button, Callout, Card, ROLE, RoleBadge, displayName, initials, useToast } from "../components/ui.jsx";
@@ -42,6 +43,11 @@ export default function Profile() {
           <Card title="Trocar senha" description="As outras sessões abertas com a sua conta são encerradas." action={<KeyRound size={20} className="subtle" aria-hidden="true" />}>
             <PasswordForm onDone={() => toast("Senha alterada.")} />
           </Card>
+          {profile.role !== "admin" && (
+            <Card title="Ideias para o sistema" description="Sentiu falta de alguma ferramenta ou algo poderia ser mais simples? Conte para a Gestão." action={<Lightbulb size={20} className="subtle" aria-hidden="true" />}>
+              <Link to="/sugestoes" className="btn secondary block">Enviar ou acompanhar sugestões</Link>
+            </Card>
+          )}
         </div>
       </div>
     </div>

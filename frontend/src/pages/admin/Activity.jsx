@@ -21,6 +21,8 @@ export const ACTIONS = {
   "balance.submitted": "enviou para análise com IA o balanço de",
   "balance.notes_edited": "editou as notas explicativas de",
   "balance.deleted": "excluiu a análise de balanço de",
+  "suggestion.created": "enviou uma sugestão para o sistema",
+  "suggestion.withdrawn": "excluiu uma sugestão ainda não analisada",
 };
 
 const exact = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });

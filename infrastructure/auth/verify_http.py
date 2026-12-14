@@ -734,6 +734,105 @@ def verify_backup(settings, password):
     print("PASS: cópia de segurança, download, envio, restauração com cópia prévia, agenda e permissões.")
 
 
+def verify_suggestions(settings, tenant, stored, password):
+    """Sugestões: autor envia com anexos, Gestão prioriza e muda status, autor recebe no sino; isolamento."""
+    path = "/api/sugestoes"
+    board = "/api/gestao/sugestoes"
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    data = {"kind": "nova_ferramenta", "area": "Análise de balanços", "title": "Limite de pessoal por quadrimestre",
+            "problem": "Confiro o limite da LRF de cada cliente manualmente todo quadrimestre.",
+            "current_process": "Baixo o RREO e calculo numa planilha.", "expected": "Mostrar o percentual e avisar.",
+            "examples": "", "rules": "LRF art. 20", "frequency": "mensal", "reach": "todos", "impact": "alto"}
+    with operator() as db:
+        as_operator(db, "account", stored, tenant=tenant, username="fixture-suggestion-peer", name="Colega da sugestão")
+    with httpx.Client(**settings) as author, httpx.Client(**settings) as other, httpx.Client(**settings) as admin:
+        expect(author.get(path), 401)
+        expect(author.post("/api/sessao", json={"username": "fixture-a", "password": password}), 204)
+        expect(other.post("/api/sessao", json={"username": "fixture-suggestion-peer", "password": password}), 204)
+        expect(admin.post("/api/sessao", json={"username": "fixture-general", "password": password}), 204)
+        spa(author, "/sugestoes")
+        spa(admin, "/gestao/sugestoes")
+        headers = browser_headers(author)
+        expect(author.post(path, json=data), 403)
+        expect(author.post(path, headers=headers, json={**data, "problem": "curto"}), 422)
+        expect(author.post(path, headers=headers, json={**data, "impact": "enorme"}), 422)
+        expect(author.post(path, headers=headers, json={**data, "extra": 1}), 422)
+        created = expect(author.post(path, headers=headers, json=data), 201).json()
+        assert created["status"] == "nova" and created["number"] >= 1 and created["events"][0]["kind"] == "criada"
+        item = f"{path}/{created['id']}"
+        upload = {**headers, "Content-Type": "application/octet-stream"}
+        expect(author.post(f"{item}/arquivos", params={"nome": "x.exe"}, headers=upload, content=b"MZ" + b"0" * 10), 415)
+        expect(author.post(f"{item}/arquivos", params={"nome": "grande.png"}, headers=upload,
+                           content=png + b"0" * (5 * 1024 * 1024)), 413)
+        file = expect(author.post(f"{item}/arquivos", params={"nome": "print.png"}, headers=upload, content=png), 201).json()
+        assert file["type"] == "png"
+        expect(author.post(f"{item}/arquivos", params={"nome": "de novo.png"}, headers=upload, content=png), 409)
+        image = expect(author.get(f"{item}/arquivos/{file['id']}"), 200)
+        assert image.headers["content-type"] == "image/png" and image.content == png
+        assert image.headers["content-disposition"].startswith("inline")
+
+        # Ninguém além do autor e da Gestão vê a sugestão.
+        assert expect(other.get(path), 200).json() == []
+        expect(other.get(item), 404)
+        expect(other.get(f"{item}/arquivos/{file['id']}"), 404)
+        expect(other.post(f"{item}/comentarios", headers=browser_headers(other), json={"message": "oi"}), 404)
+        expect(author.get(board), 403)
+        expect(admin.get(path), 403)
+
+        listing = expect(admin.get(board), 200).json()
+        card = next(entry for entry in listing if entry["id"] == created["id"])
+        assert card["unread"] and card["author"] == "Contador A" and card["files"] == 1 and card["priority"] is None
+        admin_headers = browser_headers(admin)
+        detail = expect(admin.get(f"{board}/{created['id']}"), 200).json()
+        assert detail["admin_note"] == "" and len(detail["attachments"]) == 1
+        assert not next(e for e in expect(admin.get(board), 200).json() if e["id"] == created["id"])["unread"]
+        assert expect(admin.get(f"{board}/{created['id']}/arquivos/{file['id']}"), 200).content == png
+        expect(admin.patch(f"{board}/{created['id']}", headers=admin_headers, json={"priority": "maxima"}), 422)
+        expect(admin.patch(f"{board}/{created['id']}", headers=admin_headers, json={"message": "sem status"}), 422)
+        triaged = expect(admin.patch(f"{board}/{created['id']}", headers=admin_headers,
+                                     json={"priority": "alta", "complexity": "media", "admin_note": "Usar Siconfi"}), 200).json()
+        assert triaged["priority"] == "alta" and triaged["complexity"] == "media" and triaged["status"] == "nova"
+        assert "admin_note" not in expect(author.get(item), 200).json()
+        assert not any(a["topic"] == "suggestions" for a in expect(author.get("/api/alertas"), 200).json()["items"])
+
+        moved = expect(admin.patch(f"{board}/{created['id']}", headers=admin_headers,
+                                   json={"status": "em_analise", "message": "Vou olhar esta semana."}), 200).json()
+        assert moved["status"] == "em_analise" and moved["events"][-1]["to"] == "em_analise"
+        expect(admin.post(f"{board}/{created['id']}/comentarios", headers=admin_headers,
+                          json={"message": "Qual relatório do Siconfi?"}), 200)
+        mine = expect(author.get(path), 200).json()[0]
+        assert mine["unread"] and mine["status"] == "em_analise" and "priority" not in mine
+        alerts = [a for a in expect(author.get("/api/alertas"), 200).json()["items"] if a["topic"] == "suggestions"]
+        assert len(alerts) == 2 and all(a["link"] == "/sugestoes" and not a["read"] for a in alerts)
+        seen = expect(author.get(item), 200).json()
+        assert [e["kind"] for e in seen["events"]] == ["criada", "status", "comentario"]
+        assert all(a["read"] for a in expect(author.get("/api/alertas"), 200).json()["items"] if a["topic"] == "suggestions")
+        assert not expect(author.get(path), 200).json()[0]["unread"]
+        expect(author.post(f"{item}/comentarios", headers=headers, json={"message": " "}), 422)
+        expect(author.post(f"{item}/comentarios", headers=headers, json={"message": "O RREO anexo 1."}), 200)
+        assert next(e for e in expect(admin.get(board), 200).json() if e["id"] == created["id"])["unread"]
+
+        # Em análise o autor não pode mais excluir; encerrada não aceita anexos.
+        expect(author.delete(item, headers=headers), 409)
+        expect(admin.patch(f"{board}/{created['id']}", headers=admin_headers, json={"status": "entregue"}), 200)
+        expect(author.post(f"{item}/arquivos", params={"nome": "outro.csv"}, headers=upload, content=b"a;b"), 409)
+        expect(author.delete(f"{item}/arquivos/{file['id']}", headers=headers), 409)
+
+        second = expect(author.post(path, headers=headers, json={**data, "title": "Desisti"}), 201).json()
+        assert second["number"] == created["number"] + 1
+        expect(author.delete(f"{path}/{second['id']}", headers=headers), 204)
+        expect(author.get(f"{path}/{second['id']}"), 404)
+        for sql in ("SELECT naap_auth.general_admin_suggestions(NULL)", "SELECT naap_auth.suggestion_json(NULL, true, true)"):
+            try:
+                with connect_api() as db:
+                    db.execute(sql)
+            except psycopg.errors.InsufficientPrivilege:
+                pass
+            else:
+                raise AssertionError("O papel comum acessou funções da Gestão nas sugestões")
+    print("PASS: sugestões (envio guiado, anexos, isolamento, quadro da Gestão, status e sino do autor).")
+
+
 def main():
     assert normalize_origin("https://Portal.example.invalid:443") == "https://portal.example.invalid"
     for origin in ("http://example.invalid", "https://example.invalid:99999", "https://example.invalid/path"):
@@ -857,6 +956,7 @@ def main():
     verify_staff_roles(settings, a, b, password)
     verify_password_change(settings, a, password)
     verify_password_reset(settings, a, stored, password)
+    verify_suggestions(settings, a, stored, password)
     verify_backup(settings, password)
 
 

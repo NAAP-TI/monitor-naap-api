@@ -1,12 +1,12 @@
 // Sino do topo: alertas da carteira (PNCP, avisos e solicitações) gerados pelo monitor.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CalendarClock, CheckCheck, FileSignature, Gavel, Inbox, ListChecks, Megaphone, RefreshCw, Settings } from "lucide-react";
+import { Bell, CalendarClock, CheckCheck, FileSignature, Gavel, Inbox, Lightbulb, ListChecks, Megaphone, RefreshCw, Settings } from "lucide-react";
 import { api } from "../api.js";
 import { useRouter } from "../router.jsx";
 import { timeAgo } from "./ui.jsx";
 import { reviewPath } from "../pages/BidReview.jsx";
 
-const ICONS = { publications: Gavel, changes: RefreshCw, deadlines: CalendarClock, contracts: FileSignature, notices: Megaphone, requests: Inbox };
+const ICONS = { publications: Gavel, changes: RefreshCw, deadlines: CalendarClock, contracts: FileSignature, notices: Megaphone, requests: Inbox, suggestions: Lightbulb };
 
 export default function AlertsMenu({ notices = 0 }) {
   const { navigate } = useRouter();

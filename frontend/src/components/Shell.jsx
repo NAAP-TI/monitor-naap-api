@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, DatabaseBackup, FileSearch, FileSpreadsheet, Home, Inbox, LayoutGrid,
-  LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
+  Lightbulb, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
 import { useProfile } from "../App.jsx";
@@ -17,6 +17,7 @@ const NAV = {
       ["/gestao/pessoas", "Pessoas e acessos", Users],
       ["/gestao/estrutura", "Clientes", Building2],
       ["/gestao/administradores", "Administradores", ShieldCheck],
+      ["/gestao/sugestoes", "Sugestões", Lightbulb, "suggestions"],
       ["/gestao/backup", "Backup e restauração", DatabaseBackup],
     ]],
     ["Operação", [
@@ -62,7 +63,7 @@ const TABS = {
 export const SEEN_KEY = "naap-avisos-vistos";
 
 function useCounts(role, path) {
-  const [counts, setCounts] = useState({ notices: 0, requests: 0 });
+  const [counts, setCounts] = useState({ notices: 0, requests: 0, suggestions: 0 });
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -75,12 +76,16 @@ function useCounts(role, path) {
           const data = await api("/api/solicitacoes");
           requests = data.received.filter((item) => item.status === "pending").length;
         }
-        if (active) setCounts({ notices: path === "/avisos" ? 0 : unseen, requests });
+        // Sugestões: para a Gestão, as que têm novidade do autor; para o autor, respostas e mudanças de status.
+        const suggestions = (await api(role === "admin" ? "/api/gestao/sugestoes" : "/api/sugestoes").catch(() => []))
+          .filter((item) => item.unread).length;
+        if (active) setCounts({ notices: path === "/avisos" ? 0 : unseen, requests, suggestions });
       } catch { /* contadores são opcionais */ }
     };
     load();
     const timer = setInterval(load, 60000);
-    return () => { active = false; clearInterval(timer); };
+    window.addEventListener("naap-sugestoes", load);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("naap-sugestoes", load); };
   }, [role, path]);
   return counts;
 }
@@ -158,6 +163,14 @@ export default function Shell({ title, children }) {
           ))}
         </nav>
         <div className="sidebar-foot">
+          {profile.role !== "admin" && (
+            // Entrada discreta, separada das ferramentas de trabalho.
+            <Link to="/sugestoes" className="nav-link nav-quiet" title={collapsed ? "Sugerir melhoria" : undefined} aria-current={isCurrent("/sugestoes") ? "page" : undefined}>
+              <Lightbulb size={18} strokeWidth={1.75} aria-hidden="true" />
+              <span>Sugerir melhoria</span>
+              {counts.suggestions > 0 && <b className="nav-count" aria-label={`${counts.suggestions} com novidade`}>{counts.suggestions}</b>}
+            </Link>
+          )}
           <Link to="/perfil" className="nav-link user-chip" title={collapsed ? "Meu perfil" : undefined}>
             <span className="avatar sm" aria-hidden="true">{initials(profile.account)}</span>
             <div>

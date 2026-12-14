@@ -13,12 +13,14 @@ import Team from "./pages/Team.jsx";
 import Reports from "./pages/Reports.jsx";
 import Tools from "./pages/Tools.jsx";
 import Balances from "./pages/Balances.jsx";
+import Suggestions from "./pages/Suggestions.jsx";
 import People from "./pages/admin/People.jsx";
 import Structure from "./pages/admin/Structure.jsx";
 import GroupMap from "./pages/admin/GroupMap.jsx";
 import Activity from "./pages/admin/Activity.jsx";
 import Administrators from "./pages/admin/Administrators.jsx";
 import Backups from "./pages/admin/Backups.jsx";
+import SuggestionBoard from "./pages/admin/SuggestionBoard.jsx";
 import Profile from "./pages/Profile.jsx";
 import FirstAccess from "./pages/FirstAccess.jsx";
 import { Empty, Button } from "./components/ui.jsx";
@@ -49,6 +51,8 @@ const ROUTES = {
   "/gestao/atividade": { title: "Log de atividade", element: Activity, roles: ["admin"] },
   "/gestao/administradores": { title: "Administradores", element: Administrators, roles: ["admin"] },
   "/gestao/backup": { title: "Backup e restauração", element: Backups, roles: ["admin"] },
+  "/gestao/sugestoes": { title: "Sugestões", element: SuggestionBoard, roles: ["admin"] },
+  "/sugestoes": { title: "Sugestões", element: Suggestions, roles: ["lider", "contador"] },
   "/perfil": { title: "Meu perfil", element: Profile, roles: ["admin", "lider", "contador"] },
 };
 
