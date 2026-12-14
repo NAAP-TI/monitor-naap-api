@@ -336,10 +336,13 @@ def change_password(change: PasswordChange, request: Request):
                     SELECT c.username, c.password_hash
                     FROM naap_auth.session AS s JOIN naap_auth.credential AS c USING (username)
                     WHERE s.token_digest = %s AND s.expires_at > CURRENT_TIMESTAMP AND c.enabled
-                      AND c.temporary_admin_until IS NULL
+                      AND c.temporary_admin_until IS NULL AND c.must_change_password
                     """,
                     (session.digest,),
                 ).fetchone()
+            if not row and not session.general:
+                # Contador e líder só trocam a senha provisória exigida pela administração.
+                raise HTTPException(403, "A senha é definida pela administração. Peça a troca ao administrador.")
             if not row:
                 raise HTTPException(403, "Esta conta não pode trocar a senha por aqui.")
             username, stored = row

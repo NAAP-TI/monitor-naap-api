@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (accounts, auth, backup, balance, bid_review, demo_admin, general_admin, notification_preferences, notifier, pncp,
-               portfolio_notes, storage, suggestions, validation, workspace)
+               portfolio_notes, routines, storage, suggestions, validation, workspace)
 
 
 class Assets(StaticFiles):
@@ -31,9 +31,9 @@ class Assets(StaticFiles):
 
 FRONTEND = Path(os.environ.get("NAAP_FRONTEND_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 SPA_ROUTES = {
-    "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil", "/balancos", "/sugestoes",
+    "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil", "/balancos", "/sugestoes", "/rotinas",
     "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores", "/gestao/backup",
-    "/gestao/sugestoes",
+    "/gestao/sugestoes", "/gestao/rotinas",
 }
 # Rotas com parâmetros no caminho (ex.: ficha de pontos de atenção /licitacoes/ficha/CNPJ/ANO/SEQUENCIAL).
 SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/")
@@ -62,10 +62,12 @@ app.include_router(validation.router)
 app.include_router(balance.router)
 app.include_router(bid_review.router)
 app.include_router(suggestions.router)
+app.include_router(routines.router)
 if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(backup.router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(suggestions.admin_router, dependencies=[Depends(auth.require_local_access)])
+    app.include_router(routines.admin_router, dependencies=[Depends(auth.require_local_access)])
 if auth.LOCAL_ADMIN_DEMO:
     app.include_router(demo_admin.router, dependencies=[Depends(auth.require_local_access)])
 if (FRONTEND / "index.html").is_file():

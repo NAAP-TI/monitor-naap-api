@@ -37,7 +37,7 @@ export function NewGroup({ onClose, onDone }) {
 
 /**
  * Nova pessoa (contador ou contador-líder). Com `group` o grupo é fixo; com `groups` aparece a escolha.
- * A senha inicial é gerada, mostrada uma única vez e é provisória: a pessoa cria a própria no primeiro acesso.
+ * A senha inicial é gerada e mostrada uma única vez; a administração escolhe se a pessoa a troca no primeiro acesso.
  */
 export function NewPerson({ group, groups, onClose, onDone }) {
   const toast = useToast();
@@ -48,6 +48,7 @@ export function NewPerson({ group, groups, onClose, onDone }) {
   const [role, setRole] = useState("accountant");
   const [password, setPassword] = useState(generatePassword);
   const [visible, setVisible] = useState(true);
+  const [changeOnLogin, setChangeOnLogin] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState(null);
@@ -59,8 +60,8 @@ export function NewPerson({ group, groups, onClose, onDone }) {
     setBusy(true);
     setError("");
     try {
-      await change({ operation: "create-account", group_id: target.id, username: login, name: name.trim(), password, role });
-      setCreated({ name: name.trim(), username: login, password, group: target.name, lead: role === "team-lead" });
+      await change({ operation: "create-account", group_id: target.id, username: login, name: name.trim(), password, role, change_on_login: changeOnLogin });
+      setCreated({ name: name.trim(), username: login, password, group: target.name, lead: role === "team-lead", provisional: changeOnLogin });
     } catch (failure) {
       setError(failure.message);
       setBusy(false);
@@ -68,7 +69,8 @@ export function NewPerson({ group, groups, onClose, onDone }) {
   };
 
   if (created) {
-    const text = `Monitor NAAP\nUsuário: ${created.username}\nSenha provisória: ${created.password}`;
+    const label = created.provisional ? "Senha provisória" : "Senha";
+    const text = `Monitor NAAP\nLogin: ${created.username}\n${label}: ${created.password}`;
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(text);
@@ -83,10 +85,10 @@ export function NewPerson({ group, groups, onClose, onDone }) {
         <div className="stack">
           <p>{created.name} entrou no {created.group} como <strong>{created.lead ? "contador-líder" : "contador"}</strong>.</p>
           <dl className="access-sheet">
-            <dt>Usuário</dt><dd className="mono">{created.username}</dd>
-            <dt>Senha provisória</dt><dd className="mono">{created.password}</dd>
+            <dt>Login</dt><dd className="mono">{created.username}</dd>
+            <dt>{label}</dt><dd className="mono">{created.password}</dd>
           </dl>
-          <Callout tone="warning">A senha aparece <strong>só agora</strong>. Entregue por um canal seguro. No primeiro acesso a pessoa é obrigada a criar a própria senha.</Callout>
+          <Callout tone="warning">A senha aparece <strong>só agora</strong>. Entregue por um canal seguro. {created.provisional ? "No primeiro acesso a pessoa é obrigada a criar a própria senha." : "Ela continua valendo até a administração definir outra."}</Callout>
         </div>
       </Dialog>
     );
@@ -112,12 +114,12 @@ export function NewPerson({ group, groups, onClose, onDone }) {
               <option value="team-lead">Contador-líder</option>
             </select>
           </Field>
-          <Field label="Usuário" hint="Sugerido pelo nome. Minúsculas, números, ponto ou hífen.">
+          <Field label="Login" hint="Sugerido pelo nome; pode ser qualquer login. Minúsculas, números, ponto ou hífen.">
             <input className="input mono" required minLength={3} maxLength={64} pattern="[a-z0-9][a-z0-9._\-]{2,63}" autoCapitalize="none" spellCheck={false}
-              placeholder="nome.sobrenome" value={login} onChange={(event) => { setTyped(true); setUsername(event.target.value.trim().toLowerCase()); }} />
+              placeholder="login" value={login} onChange={(event) => { setTyped(true); setUsername(event.target.value.trim().toLowerCase()); }} />
           </Field>
         </div>
-        <Field label="Senha inicial" hint="Gerada automaticamente; é provisória e a pessoa troca no primeiro acesso.">
+        <Field label="Senha inicial" hint="Gerada automaticamente. Pode ser trocada aqui antes de cadastrar.">
           {(id) => (
             <div className="password-field">
               <input id={id} className="input mono" type={visible ? "text" : "password"} required minLength={8} maxLength={128} autoComplete="new-password" spellCheck={false}
@@ -128,6 +130,10 @@ export function NewPerson({ group, groups, onClose, onDone }) {
           )}
         </Field>
         <StrengthMeter value={password} />
+        <label className="check-card">
+          <input type="checkbox" checked={changeOnLogin} onChange={(event) => setChangeOnLogin(event.target.checked)} />
+          <span><strong>Alterar senha ao logar</strong><small>No primeiro acesso, a pessoa precisa criar a própria senha antes de usar o sistema.</small></span>
+        </label>
       </form>
     </Dialog>
   );

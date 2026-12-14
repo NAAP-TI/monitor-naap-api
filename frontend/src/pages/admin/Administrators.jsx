@@ -76,7 +76,7 @@ export default function Administrators() {
           <form id="admin-form" className="stack" onSubmit={create}>
             {error && <div className="callout danger" role="alert">{error}</div>}
             <Field label="Nome completo"><input className="input" name="name" required maxLength={100} autoFocus /></Field>
-            <Field label="Usuário"><input className="input" name="username" required minLength={3} maxLength={64} pattern="[a-z0-9][a-z0-9._\-]{2,63}" autoCapitalize="none" /></Field>
+            <Field label="Login"><input className="input" name="username" required minLength={3} maxLength={64} pattern="[a-z0-9][a-z0-9._\-]{2,63}" autoCapitalize="none" /></Field>
             <Field label="Senha inicial" hint="Mínimo de 8 caracteres."><input className="input" name="password" type="password" required minLength={8} maxLength={128} autoComplete="new-password" /></Field>
           </form>
         </Dialog>

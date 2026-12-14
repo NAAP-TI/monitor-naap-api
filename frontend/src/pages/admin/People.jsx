@@ -82,7 +82,7 @@ function Access({ group, person, onClose, onDone }) {
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit" form="access-form" icon={KeyRound} loading={busy} disabled={nothing || mismatch || (password && !confirmation)}>Salvar</Button></>}>
       <form id="access-form" className="stack" onSubmit={submit}>
         {error && <div className="callout danger" role="alert">{error}</div>}
-        <Field label="Usuário"><input className="input mono" value={person.username} readOnly /></Field>
+        <Field label="Login"><input className="input mono" value={person.username} readOnly /></Field>
         <Field label="Nova senha" hint="Deixe em branco para manter a senha atual e só mudar a opção abaixo.">
           {(id) => (
             <div className="password-field">
@@ -117,7 +117,7 @@ function RemoveAccount({ group, person, onClose, onDone }) {
     setError("");
     try {
       await change({ operation: "delete-account", group_id: group.id, username: person.username, admin_password: password });
-      toast(`${displayName(person.name)} excluído(a). O usuário ${person.username} pode ser cadastrado de novo.`);
+      toast(`${displayName(person.name)} excluído(a). O login ${person.username} pode ser cadastrado de novo.`);
       onDone();
     } catch (failure) {
       setError(failure.message);
@@ -201,7 +201,7 @@ export default function People() {
         <GroupPicker groups={groups} value={selected} onChange={select} />
         <div className="input-icon" style={{ width: "min(360px, 100%)" }}>
           <Search size={18} aria-hidden="true" />
-          <input className="input" type="search" placeholder="Buscar por nome ou usuário" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Buscar pessoa" />
+          <input className="input" type="search" placeholder="Buscar por nome ou login" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Buscar pessoa" />
         </div>
       </div>
 

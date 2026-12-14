@@ -794,3 +794,55 @@ button.metric:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
 .sg-card-foot span { display: inline-flex; align-items: center; gap: 4px; }
 .sg-triage { display: grid; gap: var(--s4); padding: var(--s4); border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
 .sg-status-change { padding: var(--s3); border-radius: var(--r-md); background: var(--gold-100); }
+
+/* ---------- Rotinas e POPs (/rotinas e Gestão > Procedimentos padrão) ---------- */
+.rt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.rt-toolbar .input-icon { min-width: min(100%, 280px); }
+.rt-title { font: 600 1.25rem/1.25 var(--font-display); }
+.rt-body { white-space: pre-wrap; line-height: 1.6; font-size: 14.5px; }
+.rt-ref { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; }
+.rt-ref svg { flex: none; margin-top: 2px; }
+.rt-steps { display: grid; gap: var(--s2); padding-left: 1.4em; margin: 0; }
+.rt-steps li { padding-left: 4px; font-size: 14.5px; }
+.rt-steps strong { font-weight: 650; }
+.rt-steps small, .rt-check small { display: block; color: var(--text-3); font-size: 12.5px; margin-top: 2px; }
+.rt-manage { flex-wrap: wrap; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--border-subtle); }
+.rt-editor { display: grid; gap: var(--s3); padding: 0; margin: 0; list-style: none; }
+.rt-editor li { display: flex; align-items: flex-start; gap: var(--s2); }
+.rt-editor li > .grow { flex: 1; min-width: 0; }
+.rt-toolbar .input-icon { flex: 1; }
+.rt-step-number { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin-top: 8px; border-radius: 50%; background: var(--wine-50); color: var(--wine-600); font-size: 12px; font-weight: 800; }
+.rt-step-actions { display: flex; flex: none; }
+.rt-step-actions .icon-btn:disabled { opacity: .35; cursor: default; }
+.rt-hint { font-size: 13px; min-height: 36px; }
+.rt-runs { display: grid; gap: var(--s3); padding: 0; margin: 0; list-style: none; }
+.rt-run-head > .grow { flex: 1; min-width: 0; }
+.rt-add-note { justify-self: start; margin-left: 42px; font-size: 12.5px; font-weight: 600; color: var(--text-3); text-decoration: none; }
+.rt-add-note:hover { color: var(--link); text-decoration: underline; }
+.rt-run { background: var(--surface); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); overflow: hidden; }
+.rt-run.done { background: var(--canvas); }
+.rt-run-head { display: flex; align-items: center; gap: var(--s4); width: 100%; padding: var(--s4) var(--s5); border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.rt-run-head:hover { background: var(--wine-50); }
+.rt-run-head strong { display: block; font-size: 15px; }
+.rt-run-head .subtle { display: block; font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.rt-run-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; font-size: 13px; font-weight: 700; color: var(--text-2); }
+.rt-run-body { display: grid; gap: var(--s3); padding: 0 var(--s5) var(--s4); }
+.rt-progress { height: 6px; margin-top: var(--s2); border-radius: var(--r-pill); background: var(--sunken); overflow: hidden; max-width: 420px; }
+.rt-progress span { display: block; height: 100%; border-radius: inherit; background: var(--wine-500); transition: width var(--t-base) var(--ease-emph); }
+.rt-run.done .rt-progress span { background: var(--success); }
+.rt-check { display: grid; gap: 4px; }
+.rt-check.checked .rt-step-text { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--border-strong); }
+.rt-note { min-height: 34px; font-size: 13px; margin-left: 42px; width: calc(100% - 42px); }
+.rt-done > summary { cursor: pointer; font-size: 14px; font-weight: 700; color: var(--text-2); padding: var(--s2) 0; }
+.rt-done[open] > summary { margin-bottom: var(--s3); }
+.rt-answer { display: grid; gap: var(--s3); }
+.rt-question { font-size: 15px; }
+.rt-meta { display: grid; gap: 6px; }
+.rt-list { margin: 4px 0 0; padding-left: 1.2em; }
+@media (max-width: 767px) {
+  .rt-run-head, .rt-run-body { padding-inline: var(--s4); }
+  .rt-note { margin-left: 0; width: 100%; }
+  .rt-add-note { margin-left: 0; }
+  .rt-editor li { flex-wrap: wrap; }
+  .rt-step-actions { margin-left: 36px; }
+}

@@ -48,6 +48,7 @@ class CreateAccount(UserChange):
     name: Name
     password: str = Field(min_length=8, max_length=128)
     role: Literal["accountant", "team-lead"] = "accountant"
+    change_on_login: bool = True
 
 
 class SetRole(UserChange):
@@ -185,7 +186,7 @@ def change(command: ManagementChange, request: Request):
     validate_write_origin(request)
     digest = session_digest(request, required=isinstance(command, (SetRole, SetPassword, DeleteAccount)) or
                             isinstance(command, CreateAccount) and command.role == "team-lead")
-    data = command.model_dump(mode="json", exclude={"operation", "password", "role", "admin_password"})
+    data = command.model_dump(mode="json", exclude={"operation", "password", "role", "admin_password", "change_on_login"})
     if isinstance(command, CreateMunicipality):
         data["name"] = validation.municipality(command.ibge)[0]
     elif isinstance(command, CreateEntity):
@@ -207,8 +208,8 @@ def change(command: ManagementChange, request: Request):
             if not isinstance(command, SetRole):
                 db.execute("SELECT naap_auth.general_admin_change(%s, %s, %s)",
                            (digest, command.operation, Jsonb(data)))
-            if isinstance(command, CreateAccount):
-                # Senha definida pela administração é provisória: a pessoa troca no primeiro acesso.
+            if isinstance(command, CreateAccount) and command.change_on_login:
+                # A administração escolhe se a senha inicial é provisória (troca obrigatória no primeiro acesso).
                 db.execute("SELECT naap_auth.general_admin_require_password_change(%s, %s, %s)",
                            (digest, command.group_id, command.username))
             if isinstance(command, SetRole) or isinstance(command, CreateAccount) and command.role == "team-lead":

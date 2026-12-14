@@ -41,11 +41,11 @@ export default function Login({ onSignedIn }) {
         <div className="access-panel-body">
           {error && <Callout tone="danger">{error}</Callout>}
           <label className="field">
-            <span>Usuário</span>
+            <span>Login</span>
             <span className="access-input">
               <User size={17} aria-hidden="true" />
               <input className="input" name="username" autoComplete="username" required minLength={3} maxLength={64}
-                autoCapitalize="none" spellCheck={false} autoFocus placeholder="nome.sobrenome" />
+                autoCapitalize="none" spellCheck={false} autoFocus placeholder="Seu login" />
             </span>
           </label>
           <label className="field">

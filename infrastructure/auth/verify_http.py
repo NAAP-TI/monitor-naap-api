@@ -366,7 +366,19 @@ def verify_password_change(settings, group, password):
         expect(person.post(path, headers=headers, json={"current_password": password, "new_password": password}), 422)
         expect(person.post(path, headers=headers, json={"current_password": password, "new_password": new_password}), 204)
         assert "must_change_password" not in expect(person.get("/api/minhas-carteiras"), 200).json()
+        # Fora da senha provisória, só a administração define senha de contador e líder.
+        expect(person.post(path, headers=headers, json={"current_password": new_password, "new_password": password}), 403)
         expect(other.get("/api/sessao"), 401)
+        # Senha inicial sem troca obrigatória: vale até a administração definir outra.
+        fixed = "fixture-fixed-password"
+        expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
+            "operation": "create-account", "group_id": str(group), "username": fixed,
+            "name": "Senha fixa", "password": password, "change_on_login": False}), 204)
+        expect(other.post("/api/sessao", json={"username": fixed, "password": password}), 204)
+        assert "must_change_password" not in expect(other.get("/api/minhas-carteiras"), 200).json()
+        expect(other.post(path, headers=browser_headers(other),
+                          json={"current_password": password, "new_password": new_password}), 403)
+        expect(other.delete("/api/sessao", headers=ORIGIN), 204)
         expect(person.delete("/api/sessao", headers=ORIGIN), 204)
         expect(person.post("/api/sessao", json={"username": username, "password": password}), 401)
         expect(person.post("/api/sessao", json={"username": username, "password": new_password}), 204)
@@ -833,6 +845,142 @@ def verify_suggestions(settings, tenant, stored, password):
     print("PASS: sugestões (envio guiado, anexos, isolamento, quadro da Gestão, status e sino do autor).")
 
 
+def verify_routines(settings, tenant, stored, password):
+    """Rotinas e POPs: biblioteca por alcance, execução, atribuição pelo líder, proposta de padrão e aprovação."""
+    path = "/api/rotinas"
+    checklist = {"kind": "checklist", "category": "fechamento_mensal", "title": "Fechamento da Prefeitura A",
+                 "summary": "", "body": "", "reference": "Lei 4.320/1964", "scope": "pessoal",
+                 "items": [{"text": "Conciliar bancos", "hint": ""}, {"text": "Enviar MSC", "hint": "Siconfi"}]}
+    with operator() as db:
+        as_operator(db, "account", stored, tenant=tenant, username="fixture-routine-lead", name="Líder das rotinas")
+        db.execute("UPDATE naap_auth.credential SET team_lead = true WHERE username = 'fixture-routine-lead'")
+    with httpx.Client(**settings) as person, httpx.Client(**settings) as lead, httpx.Client(**settings) as outsider, \
+            httpx.Client(**settings) as admin:
+        expect(person.get(path), 401)
+        for client, name in ((person, "fixture-a"), (lead, "fixture-routine-lead"), (outsider, "fixture-b"),
+                             (admin, "fixture-general")):
+            expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
+        spa(person, "/rotinas")
+        spa(admin, "/gestao/rotinas")
+        expect(admin.get(path), 403)
+        expect(person.get("/api/gestao/rotinas"), 403)
+        mine, boss, other = browser_headers(person), browser_headers(lead), browser_headers(outsider)
+
+        library = expect(person.get(path), 200).json()
+        seeds = [item for item in library["items"] if item["scope"] == "padrao"]
+        assert len(seeds) >= 8 and library["team"] == [] and not library["lead"] and library["ai"] is False
+        expect(person.post(f"{path}/itens", json=checklist), 403)
+        expect(person.post(f"{path}/itens", headers=mine, json={**checklist, "items": []}), 422)
+        expect(person.post(f"{path}/itens", headers=mine, json={**checklist, "kind": "faq", "body": " "}), 422)
+        expect(person.post(f"{path}/itens", headers=mine, json={**checklist, "extra": 1}), 422)
+        # Contador não publica para o grupo.
+        expect(person.post(f"{path}/itens", headers=mine, json={**checklist, "scope": "grupo"}), 403)
+        own = expect(person.post(f"{path}/itens", headers=mine, json=checklist), 201).json()
+        assert own["scope"] == "pessoal" and own["editable"] and len({step["id"] for step in own["items"]}) == 2
+        expect(lead.get(f"{path}/itens/{own['id']}"), 404)
+        expect(outsider.get(f"{path}/itens/{own['id']}"), 404)
+
+        # Líder publica no grupo; o contador vê, o outro grupo não.
+        group_item = expect(lead.post(f"{path}/itens", headers=boss, json={**checklist, "scope": "grupo",
+                                                                          "title": "Conferência do grupo"}), 201).json()
+        assert group_item["scope"] == "grupo"
+        assert any(item["id"] == group_item["id"] for item in expect(person.get(path), 200).json()["items"])
+        assert not any(item["id"] == group_item["id"] for item in expect(outsider.get(path), 200).json()["items"])
+        seen = expect(person.get(f"{path}/itens/{group_item['id']}"), 200).json()
+        assert not seen["editable"]
+        expect(person.put(f"{path}/itens/{group_item['id']}", headers=mine,
+                          json={**checklist, "scope": "grupo", "revision": 1}), 403)
+        expect(lead.put(f"{path}/itens/{group_item['id']}", headers=boss,
+                        json={**checklist, "scope": "grupo", "revision": 9}), 409)
+        edited = expect(lead.put(f"{path}/itens/{group_item['id']}", headers=boss,
+                                 json={**checklist, "scope": "grupo", "title": "Conferência do grupo v2",
+                                       "items": [*seen["items"], {"text": "Arquivar", "hint": ""}],
+                                       "revision": 1}), 200).json()
+        assert edited["revision"] == 2 and len(edited["items"]) == 3
+        assert [step["id"] for step in edited["items"][:2]] == [step["id"] for step in seen["items"]]
+        team = expect(lead.get(path), 200).json()["team"]
+        assert {"fixture-a", "fixture-routine-lead"} <= {member["username"] for member in team}
+
+        # Execução própria: marcar tudo conclui, desmarcar reabre.
+        expect(person.post(f"{path}/execucoes", headers=mine, json={"routine": group_item["id"],
+                                                                    "usernames": ["fixture-routine-lead"]}), 403)
+        started = expect(person.post(f"{path}/execucoes", headers=mine,
+                                     json={"routine": own["id"], "reference": "Prefeitura A · 11/2026"}), 201).json()
+        run = started[0]
+        assert run["status"] == "aberta" and run["total"] == 2 and run["assigned_by"] is None
+        expect(outsider.patch(f"{path}/execucoes/{run['id']}", headers=other, json={"step": "x", "done": True}), 404)
+        expect(person.patch(f"{path}/execucoes/{run['id']}", headers=mine, json={"step": "inexistente", "done": True}), 404)
+        for step in run["items"]:
+            run = expect(person.patch(f"{path}/execucoes/{run['id']}", headers=mine,
+                                      json={"step": step["id"], "done": True, "note": "ok"}), 200).json()
+        assert run["status"] == "concluida" and run["done"] == 2 and run["items"][0]["done_by"] == "Contador A"
+        run = expect(person.patch(f"{path}/execucoes/{run['id']}", headers=mine,
+                                  json={"step": run["items"][0]["id"], "done": False}), 200).json()
+        assert run["status"] == "aberta" and run["completed_at"] is None and run["items"][0]["note"] == "ok"
+
+        # Líder atribui: aviso no sino, número no menu, contador não exclui; outro grupo não recebe.
+        expect(lead.post(f"{path}/execucoes", headers=boss, json={"routine": group_item["id"],
+                                                                  "usernames": ["fixture-b"]}), 404)
+        assigned = expect(lead.post(f"{path}/execucoes", headers=boss, json={
+            "routine": group_item["id"], "reference": "Novembro", "due_on": "2026-12-20",
+            "usernames": ["fixture-a"]}), 201).json()[0]
+        assert assigned["assigned_by"] == "Líder das rotinas" and assigned["due_on"] == "2026-12-20"
+        assert expect(person.get(f"{path}/resumo"), 200).json() == {"assigned_open": 1}
+        alerts = [a for a in expect(person.get("/api/alertas"), 200).json()["items"] if a["topic"] == "routines"]
+        assert len(alerts) == 1 and alerts[0]["link"] == "/rotinas"
+        expect(person.delete(f"{path}/execucoes/{assigned['id']}", headers=mine), 403)
+        runs = expect(lead.get(f"{path}/execucoes"), 200).json()
+        assert any(item["id"] == assigned["id"] and item["owner"] == "Contador A" for item in runs["team"])
+        assert expect(person.get(f"{path}/execucoes"), 200).json()["team"] is None
+        expect(lead.delete(f"{path}/execucoes/{assigned['id']}", headers=boss), 204)
+        assert not any(a["topic"] == "routines" for a in expect(person.get("/api/alertas"), 200).json()["items"])
+        expect(person.delete(f"{path}/execucoes/{run['id']}", headers=mine), 204)
+
+        # Proposta de padrão: só o líder, só item do grupo; a Gestão recusa com recado e depois aprova.
+        expect(person.post(f"{path}/itens/{own['id']}/proposta", headers=mine, json={"proposed": True}), 403)
+        own_lead = expect(lead.post(f"{path}/itens", headers=boss, json=checklist), 201).json()
+        expect(lead.post(f"{path}/itens/{own_lead['id']}/proposta", headers=boss, json={"proposed": True}), 409)
+        proposed = expect(lead.post(f"{path}/itens/{group_item['id']}/proposta", headers=boss,
+                                    json={"proposed": True}), 200).json()
+        assert proposed["proposal"] == "pendente"
+        board = "/api/gestao/rotinas"
+        listing = expect(admin.get(board), 200).json()
+        assert next(item for item in listing if item["id"] == group_item["id"])["group"] == "Grupo A de teste"
+        admin_headers = browser_headers(admin)
+        expect(admin.post(f"{board}/{group_item['id']}", headers=admin_headers, json={"decision": "recusar"}), 422)
+        expect(admin.post(f"{board}/{group_item['id']}", headers=admin_headers, json={"decision": "retirar"}), 409)
+        refused = expect(admin.post(f"{board}/{group_item['id']}", headers=admin_headers,
+                                    json={"decision": "recusar", "note": "Inclua o prazo do TCE."}), 200).json()
+        assert refused["proposal"] == "recusada" and refused["scope"] == "grupo"
+        expect(lead.post(f"{path}/itens/{group_item['id']}/proposta", headers=boss, json={"proposed": True}), 200)
+        approved = expect(admin.post(f"{board}/{group_item['id']}", headers=admin_headers,
+                                     json={"decision": "aprovar", "note": ""}), 200).json()
+        assert approved["scope"] == "padrao" and approved["proposal"] == "nenhuma"
+        assert any(item["id"] == group_item["id"] for item in expect(outsider.get(path), 200).json()["items"])
+        assert not expect(lead.get(f"{path}/itens/{group_item['id']}"), 200).json()["editable"]
+        expect(lead.delete(f"{path}/itens/{group_item['id']}", headers=boss), 403)
+        lead_alerts = [a for a in expect(lead.get("/api/alertas"), 200).json()["items"] if a["topic"] == "routines"]
+        assert len(lead_alerts) == 2
+        expect(admin.post(f"{board}/{group_item['id']}", headers=admin_headers, json={"decision": "retirar"}), 200)
+        assert not any(item["id"] == group_item["id"] for item in expect(outsider.get(path), 200).json()["items"])
+        expect(lead.delete(f"{path}/itens/{group_item['id']}", headers=boss), 204)
+        expect(person.get(f"{path}/itens/{group_item['id']}"), 404)
+
+        # Sem chave da IA a pergunta devolve 503; o histórico começa vazio.
+        expect(person.post(f"{path}/perguntas", headers=mine, json={"question": "Como inscrever restos a pagar?"}), 503)
+        assert expect(person.get(f"{path}/perguntas"), 200).json() == {"mine": [], "team": None}
+        assert expect(lead.get(f"{path}/perguntas"), 200).json()["team"] == []
+        for sql in ("SELECT naap_auth.general_admin_routines(NULL)", "SELECT naap_auth.routine_run_items('[]')"):
+            try:
+                with connect_api() as db:
+                    db.execute(sql)
+            except psycopg.errors.InsufficientPrivilege:
+                pass
+            else:
+                raise AssertionError("O papel comum acessou funções internas das rotinas")
+    print("PASS: rotinas (biblioteca por alcance, execução, atribuição com sino, proposta e aprovação de padrão).")
+
+
 def main():
     assert normalize_origin("https://Portal.example.invalid:443") == "https://portal.example.invalid"
     for origin in ("http://example.invalid", "https://example.invalid:99999", "https://example.invalid/path"):
@@ -957,6 +1105,7 @@ def main():
     verify_password_change(settings, a, password)
     verify_password_reset(settings, a, stored, password)
     verify_suggestions(settings, a, stored, password)
+    verify_routines(settings, a, stored, password)
     verify_backup(settings, password)
 
 

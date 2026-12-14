@@ -37,12 +37,15 @@ export default function Profile() {
               <dt>Papel</dt><dd><RoleBadge role={profile.role} /></dd>
               <dt>{profile.role === "admin" ? "Escopo" : "Grupo"}</dt><dd>{profile.role === "admin" ? "Todos os grupos" : profile.group}</dd>
               <dt>Sessão</dt><dd>Expira após 8 horas</dd>
+              {profile.role !== "admin" && <><dt>Senha</dt><dd>Definida pela administração</dd></>}
             </dl>
             <Button icon={LogOut} block style={{ marginTop: 16 }} onClick={async () => { await signOut().catch(() => {}); location.replace("/"); }}>Sair da conta</Button>
           </Card>
-          <Card title="Trocar senha" description="As outras sessões abertas com a sua conta são encerradas." action={<KeyRound size={20} className="subtle" aria-hidden="true" />}>
-            <PasswordForm onDone={() => toast("Senha alterada.")} />
-          </Card>
+          {profile.role === "admin" && (
+            <Card title="Trocar senha" description="As outras sessões abertas com a sua conta são encerradas." action={<KeyRound size={20} className="subtle" aria-hidden="true" />}>
+              <PasswordForm onDone={() => toast("Senha alterada.")} />
+            </Card>
+          )}
           {profile.role !== "admin" && (
             <Card title="Ideias para o sistema" description="Sentiu falta de alguma ferramenta ou algo poderia ser mais simples? Conte para a Gestão." action={<Lightbulb size={20} className="subtle" aria-hidden="true" />}>
               <Link to="/sugestoes" className="btn secondary block">Enviar ou acompanhar sugestões</Link>

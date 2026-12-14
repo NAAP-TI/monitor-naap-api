@@ -63,7 +63,7 @@ const ACTION = {
   create: ["Novo cadastro", "success"],
   promote: ["Vira líder", "lider"],
   keep: ["Já cadastrado", "neutral"],
-  conflict: ["Usuário em outro grupo", "danger"],
+  conflict: ["Login em outro grupo", "danger"],
 };
 
 const EXAMPLE = `Grupo A: Laura, Matheus, Vivian e Fabio Henrique (líder)
@@ -74,6 +74,7 @@ function ImportDialog({ map, onClose, onDone }) {
   const [text, setText] = useState("");
   const [overrides, setOverrides] = useState({});
   const [renew, setRenew] = useState(false);
+  const [changeOnLogin, setChangeOnLogin] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const steps = useMemo(() => plan(parseStructure(text), map, overrides), [text, map, overrides]);
@@ -108,7 +109,7 @@ function ImportDialog({ map, onClose, onDone }) {
             const password = generatePassword();
             await change({
               operation: "create-account", group_id: groupId, username: person.username, name: person.name,
-              password, role: person.lead ? "team-lead" : "accountant",
+              password, role: person.lead ? "team-lead" : "accountant", change_on_login: changeOnLogin,
             });
             created.push({ group: entry.name, name: person.name, username: person.username, password, lead: person.lead });
           } else if (person.action === "promote" || person.action === "keep") {
@@ -117,7 +118,7 @@ function ImportDialog({ map, onClose, onDone }) {
             }
             if (renew) {
               const password = generatePassword();
-              await change({ operation: "set-password", group_id: groupId, username: person.username, password, change_on_login: true });
+              await change({ operation: "set-password", group_id: groupId, username: person.username, password, change_on_login: changeOnLogin });
               created.push({ group: entry.name, name: person.name, username: person.username, password, lead: person.lead, renewed: true });
             }
           }
@@ -127,12 +128,12 @@ function ImportDialog({ map, onClose, onDone }) {
       }
     }
     setBusy(false);
-    setResult({ created, failures });
+    setResult({ created, failures, provisional: changeOnLogin });
     onDone();
   };
 
   if (result) {
-    const sheet = ["Grupo\tNome\tUsuário\tSenha inicial", ...result.created.map((item) => `${item.group}\t${item.name}\t${item.username}\t${item.password}`)].join("\n");
+    const sheet = ["Grupo\tNome\tLogin\tSenha inicial", ...result.created.map((item) => `${item.group}\t${item.name}\t${item.username}\t${item.password}`)].join("\n");
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(sheet);
@@ -151,10 +152,10 @@ function ImportDialog({ map, onClose, onDone }) {
           )}
           {result.created.length ? (
             <>
-              <Callout tone="warning">As senhas iniciais aparecem <strong>só agora</strong>. Copie a lista e entregue cada acesso por um canal seguro. São provisórias: no primeiro acesso, cada pessoa cria a própria senha.</Callout>
+              <Callout tone="warning">As senhas iniciais aparecem <strong>só agora</strong>. Copie a lista e entregue cada acesso por um canal seguro. {result.provisional ? "São provisórias: no primeiro acesso, cada pessoa cria a própria senha." : "Continuam valendo até a administração definir outras."}</Callout>
               <div className="table-wrap">
                 <table className="table">
-                  <thead><tr><th>Grupo</th><th>Nome</th><th>Usuário</th><th>Senha inicial</th></tr></thead>
+                  <thead><tr><th>Grupo</th><th>Nome</th><th>Login</th><th>Senha inicial</th></tr></thead>
                   <tbody>{result.created.map((item) => (
                     <tr key={item.username}><td>{item.group}</td><td>{item.name}{item.lead && <> <Badge tone="lider">Líder</Badge></>}{item.renewed && <> <Badge tone="info">Senha renovada</Badge></>}</td><td className="mono">{item.username}</td><td className="mono">{item.password}</td></tr>
                   ))}</tbody>
@@ -194,7 +195,7 @@ function ImportDialog({ map, onClose, onDone }) {
                           <span className="subtle">{person.lead ? "Contador-líder" : "Contador"}{person.elsewhere ? ` · já existe em ${person.elsewhere}` : ""}</span>
                         </div>
                         {person.action === "create" ? (
-                          <input className="input input-sm mono" aria-label={`Usuário de ${person.name}`} value={person.username} spellCheck={false} autoCapitalize="none"
+                          <input className="input input-sm mono" aria-label={`Login de ${person.name}`} value={person.username} spellCheck={false} autoCapitalize="none"
                             onChange={(event) => setOverrides((current) => ({ ...current, [person.key]: event.target.value.trim().toLowerCase() }))} />
                         ) : <span className="mono subtle">{person.username}</span>}
                         <Badge tone={tone}>{label}</Badge>
@@ -209,10 +210,16 @@ function ImportDialog({ map, onClose, onDone }) {
         {existing > 0 && (
           <label className="check-card">
             <input type="checkbox" checked={renew} onChange={(event) => setRenew(event.target.checked)} />
-            <span><strong>Gerar nova senha provisória para quem já está cadastrado ({number.format(existing)})</strong><small>As senhas atuais dessas pessoas deixam de valer, as sessões abertas são encerradas e cada uma cria a própria senha no próximo acesso.</small></span>
+            <span><strong>Gerar nova senha para quem já está cadastrado ({number.format(existing)})</strong><small>As senhas atuais dessas pessoas deixam de valer e as sessões abertas são encerradas.</small></span>
           </label>
         )}
-        {invalid && <Callout tone="danger">Usuários precisam ter de 3 a 64 caracteres: letras minúsculas sem acento, números, ponto, hífen ou sublinhado.</Callout>}
+        {pending > 0 && (
+          <label className="check-card">
+            <input type="checkbox" checked={changeOnLogin} onChange={(event) => setChangeOnLogin(event.target.checked)} />
+            <span><strong>Alterar senha ao logar</strong><small>No primeiro acesso, cada pessoa precisa criar a própria senha antes de usar o sistema.</small></span>
+          </label>
+        )}
+        {invalid && <Callout tone="danger">Logins precisam ter de 3 a 64 caracteres: letras minúsculas sem acento, números, ponto, hífen ou sublinhado.</Callout>}
       </div>
     </Dialog>
   );
@@ -347,7 +354,7 @@ export default function GroupMap() {
             <div className="map-board enter">
               {visible.map((group) => <GroupColumn key={group.id} group={group} index={groups.indexOf(group)} query={needle} />)}
             </div>
-          ) : <Card><Empty title="Ninguém corresponde à busca">Tente parte do nome ou o usuário.</Empty></Card>}
+          ) : <Card><Empty title="Ninguém corresponde à busca">Tente parte do nome ou o login.</Empty></Card>}
         </>
       )}
 

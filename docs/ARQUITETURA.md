@@ -62,7 +62,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | Rota | Quem usa |
 | --- | --- |
 | `GET/POST/DELETE /api/sessao` | Todos |
-| `GET /api/minhas-carteiras`, `PUT /api/perfil/carteiras/{ibge}/anotacao`, `POST /api/perfil/senha` | Membros |
+| `GET /api/minhas-carteiras`, `PUT /api/perfil/carteiras/{ibge}/anotacao`, `POST /api/perfil/senha` | Membros (senha só com troca obrigatória pendente; administrador geral sempre) |
 | `POST /api/minhas-carteiras/clientes`, `.../clientes/remover` | Membros |
 | `GET /api/licitacoes`, `POST /api/licitacoes/atualizar`, `GET /api/licitacoes/documentos` | Membros |
 | `GET /api/licitacoes/ficha/{cnpj}/{ano}/{sequencial}` | Todos (ficha de pontos de atenção; carteira só define os clientes exibidos) |
@@ -76,6 +76,8 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral`, `GET /api/gestao/mapa`, `GET /api/gestao/atividade?antes=&grupo=&limite=` | Administrador geral |
 | `GET/POST /api/sugestoes`, `GET/DELETE .../{id}`, `POST .../{id}/comentarios`, `POST .../{id}/arquivos?nome=`, `GET/DELETE .../arquivos/{arquivo}` | Membros (sugestões, só as próprias) |
 | `GET /api/gestao/sugestoes`, `GET/PATCH .../{id}`, `POST .../{id}/comentarios`, `GET .../{id}/arquivos/{arquivo}` | Administrador geral (quadro de sugestões) |
+| `GET /api/rotinas`, `GET /api/rotinas/resumo`, `POST /api/rotinas/itens`, `GET/PUT/DELETE .../itens/{id}`, `POST .../itens/{id}/proposta`, `GET/POST /api/rotinas/execucoes`, `PATCH/DELETE .../execucoes/{id}`, `GET/POST /api/rotinas/perguntas` | Membros (rotinas, POPs e base de conhecimento; publicar no grupo, atribuir e propor padrão só o contador-líder) |
+| `GET /api/gestao/rotinas`, `POST /api/gestao/rotinas/{id}` (aprovar, recusar, retirar) | Administrador geral (procedimentos padrão) |
 | `GET/POST /api/gestao/backups`, `GET .../{id}/arquivo`, `POST .../enviar`, `POST .../{id}/restaurar`, `DELETE .../{id}`, `PUT .../agenda` | Administrador geral (cópias de segurança) |
 | `GET /api/municipios`, `GET /api/cnpj?numero=` | Todos (tabela do IBGE e consulta de CNPJ para os formulários) |
 | `GET /api/saude` | Healthcheck |
@@ -125,6 +127,17 @@ Canal para contadores e líderes pedirem ferramentas novas, melhorias ou avisare
 3. Mudança de status e resposta da Gestão viram alerta no sino do autor (tópico `suggestions`, só no sino, sem e-mail/Telegram). O autor pode responder, anexar mais arquivos enquanto a sugestão está aberta e excluir enquanto ela está como Recebida.
 
 Cada sugestão só é vista pelo autor e pela Gestão (`backend/mvp/suggestions.py`, `infrastructure/auth/suggestions.sql`). Sugestões e anexos entram nas cópias de segurança; conta excluída leva as sugestões junto.
+
+### Rotinas e POPs (`/rotinas` e `/gestao/rotinas`, migração 0023)
+
+Organização do trabalho do contador: checklists de fechamento mensal e anual e de conferências, POPs da equipe e dúvidas frequentes com a base normativa. Cada item tem um alcance: **pessoal** (só o autor), **do grupo** (publicado pelo contador-líder) ou **padrão** (todos os grupos, depois de aprovado pela Gestão). O sistema já vem com três checklists e cinco dúvidas frequentes como padrão, marcados como "NAAP (modelo inicial)".
+
+1. **Biblioteca.** Qualquer membro cria itens pessoais e duplica qualquer item visível para adaptar. O líder publica no grupo e edita os itens do grupo. Padrões só mudam pela Gestão (retirar) ou por uma nova proposta.
+2. **Execuções.** "Iniciar" copia os passos do checklist (ou do POP) para Minhas rotinas, com referência (cliente e período) e prazo. Marcar todos os passos conclui; desmarcar reabre. Cada passo guarda quem marcou, quando e uma observação. O líder usa "Atribuir" para mandar a uma ou mais pessoas do grupo: cada uma recebe aviso no sino (tópico `routines`) e o menu mostra quantas rotinas atribuídas estão abertas. A aba Equipe do líder mostra o andamento de todos. Quem recebeu uma rotina atribuída não pode excluí-la; o líder pode.
+3. **Padrão.** O líder propõe um item do grupo; a Gestão aprova (vira padrão para todos), devolve com recado obrigatório ou retira um padrão em vigor (volta ao grupo de origem; modelo inicial é arquivado). Cada decisão chega ao sino de quem criou.
+4. **Perguntar.** A IA (mesma chave e modelo da análise de balanços, `NAAP_AI_MODEL`) responde usando primeiro a base que a pessoa vê e depois as normas (MCASP, NBC TSP, Lei 4.320, LRF, Lei 14.133), indica quais itens da base usou, a confiança e o que conferir antes de aplicar. Limite de 40 perguntas por conta em 24 h e 3 simultâneas no servidor. O líder vê as perguntas recentes do grupo e transforma as recorrentes em dúvida frequente com um clique.
+
+Tudo passa por funções SECURITY DEFINER (`backend/mvp/routines.py`, `infrastructure/auth/routines.sql`). Itens, execuções e perguntas entram nas cópias de segurança; conta excluída leva execuções e perguntas, e os itens do grupo continuam com o nome do autor.
 
 ## Decisões
 

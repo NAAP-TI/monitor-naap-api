@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, DatabaseBackup, FileSearch, FileSpreadsheet, Home, Inbox, LayoutGrid,
-  Lightbulb, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
+  ClipboardCheck, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
 import { useProfile } from "../App.jsx";
@@ -18,6 +18,7 @@ const NAV = {
       ["/gestao/estrutura", "Clientes", Building2],
       ["/gestao/administradores", "Administradores", ShieldCheck],
       ["/gestao/sugestoes", "Sugestões", Lightbulb, "suggestions"],
+      ["/gestao/rotinas", "Procedimentos padrão", ClipboardCheck, "routines"],
       ["/gestao/backup", "Backup e restauração", DatabaseBackup],
     ]],
     ["Operação", [
@@ -34,6 +35,7 @@ const NAV = {
     ]],
     ["Trabalho", [
       ["/carteira", "Minha carteira", Briefcase],
+      ["/rotinas", "Rotinas e POPs", ListChecks, "routines"],
       ["/balancos", "Análise de balanços", FileSpreadsheet],
       ["/licitacoes", "Licitações", FileSearch],
       ["/avisos", "Avisos", Megaphone, "notices"],
@@ -45,6 +47,7 @@ const NAV = {
     ["Trabalho", [
       ["/", "Meu dia", Home],
       ["/carteira", "Minha carteira", Briefcase],
+      ["/rotinas", "Rotinas e POPs", ListChecks, "routines"],
       ["/balancos", "Análise de balanços", FileSpreadsheet],
       ["/licitacoes", "Licitações", FileSearch],
       ["/avisos", "Avisos", Megaphone, "notices"],
@@ -63,7 +66,7 @@ const TABS = {
 export const SEEN_KEY = "naap-avisos-vistos";
 
 function useCounts(role, path) {
-  const [counts, setCounts] = useState({ notices: 0, requests: 0, suggestions: 0 });
+  const [counts, setCounts] = useState({ notices: 0, requests: 0, suggestions: 0, routines: 0 });
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -79,13 +82,23 @@ function useCounts(role, path) {
         // Sugestões: para a Gestão, as que têm novidade do autor; para o autor, respostas e mudanças de status.
         const suggestions = (await api(role === "admin" ? "/api/gestao/sugestoes" : "/api/sugestoes").catch(() => []))
           .filter((item) => item.unread).length;
-        if (active) setCounts({ notices: path === "/avisos" ? 0 : unseen, requests, suggestions });
+        // Rotinas: para a Gestão, propostas de padrão pendentes; para o contador, rotinas atribuídas em aberto.
+        const routines = role === "admin"
+          ? (await api("/api/gestao/rotinas").catch(() => [])).filter((item) => item.proposal === "pendente").length
+          : (await api("/api/rotinas/resumo").catch(() => ({ assigned_open: 0 }))).assigned_open;
+        if (active) setCounts({ notices: path === "/avisos" ? 0 : unseen, requests, suggestions, routines });
       } catch { /* contadores são opcionais */ }
     };
     load();
     const timer = setInterval(load, 60000);
     window.addEventListener("naap-sugestoes", load);
-    return () => { active = false; clearInterval(timer); window.removeEventListener("naap-sugestoes", load); };
+    window.addEventListener("naap-rotinas", load);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("naap-sugestoes", load);
+      window.removeEventListener("naap-rotinas", load);
+    };
   }, [role, path]);
   return counts;
 }

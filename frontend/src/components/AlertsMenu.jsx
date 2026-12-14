@@ -6,7 +6,7 @@ import { useRouter } from "../router.jsx";
 import { timeAgo } from "./ui.jsx";
 import { reviewPath } from "../pages/BidReview.jsx";
 
-const ICONS = { publications: Gavel, changes: RefreshCw, deadlines: CalendarClock, contracts: FileSignature, notices: Megaphone, requests: Inbox, suggestions: Lightbulb };
+const ICONS = { publications: Gavel, changes: RefreshCw, deadlines: CalendarClock, contracts: FileSignature, notices: Megaphone, requests: Inbox, suggestions: Lightbulb, routines: ListChecks };
 
 export default function AlertsMenu({ notices = 0 }) {
   const { navigate } = useRouter();
