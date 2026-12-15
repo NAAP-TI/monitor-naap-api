@@ -300,7 +300,7 @@ def knowledge_text(entries: list[dict]) -> str:
     return "\n\n".join(parts) or "(base vazia)"
 
 
-def ask_claude(question: str, entries: list[dict]) -> dict:
+def ask_claude(question: str, entries: list[dict]) -> tuple[dict, dict]:
     api = balance_ai.client()
     document = {"type": "document", "title": "Base de conhecimento da equipe",
                 "source": {"type": "text", "media_type": "text/plain", "data": knowledge_text(entries)},
@@ -325,20 +325,41 @@ def ask_claude(question: str, entries: list[dict]) -> dict:
         raise balance_ai.AiError("O serviço de IA está instável agora. Tente de novo em alguns minutos.") from exc
     except anthropic.APIConnectionError as exc:
         raise balance_ai.AiError("Sem conexão com o serviço de IA. Tente de novo em alguns minutos.") from exc
+    usage = balance_ai.usage_from(message)
     if message.stop_reason == "refusal":
-        raise balance_ai.AiError("A IA não respondeu a esta pergunta. Reformule com mais contexto.")
+        raise balance_ai.AiError("A IA não respondeu a esta pergunta. Reformule com mais contexto.", usage)
     try:
         data = json.loads("".join(block.text for block in message.content if block.type == "text"))
     except json.JSONDecodeError as exc:
-        raise balance_ai.AiError("A IA devolveu uma resposta incompleta. Tente de novo.") from exc
+        raise balance_ai.AiError("A IA devolveu uma resposta incompleta. Tente de novo.", usage) from exc
     known = {str(entry["id"]): entry["title"] for entry in entries}
-    return {"text": str(data.get("resposta", "")).strip()[:20000],
+    return usage, {"text": str(data.get("resposta", "")).strip()[:20000],
             "sources": [{"id": key, "title": known[key]} for key in dict.fromkeys(data.get("fontes_base") or [])
                         if key in known][:10],
             "norms": [str(item)[:200] for item in data.get("base_normativa") or []][:10],
             "confidence": data.get("confianca") if data.get("confianca") in ("alta", "media", "baixa") else "media",
             "check": [str(item)[:300] for item in data.get("conferir") or []][:8],
             "model": message.model}
+
+
+def require_quota(digest: str):
+    # Limite mensal de IA definido na Gestão > Consumo de IA (infrastructure/auth/ai_usage.sql).
+    try:
+        member_call("SELECT naap_auth.ai_own_quota_check(%s)", digest)
+    except psycopg.errors.ConfigurationLimitExceeded as exc:
+        raise HTTPException(429, "Seu limite mensal de uso da IA acabou. Ele renova no dia 1º; se precisar antes, "
+                                 "peça à administração para aumentar o limite.") from exc
+
+
+def record_usage(digest: str, usage: dict | None):
+    if not usage:
+        return
+    try:
+        member_call("SELECT naap_auth.ai_usage_own(%s, 'rotinas', 'pergunta', %s, %s::bigint, %s::bigint, %s::bigint, "
+                    "%s::bigint, %s::numeric)", digest, usage["model"], usage["input_tokens"], usage["output_tokens"],
+                    usage["cache_read_input_tokens"], usage["cache_creation_input_tokens"], usage["cost_usd"])
+    except (HTTPException, psycopg.Error):
+        log.exception("Não foi possível registrar o consumo de IA da pergunta (%s)", usage)
 
 
 @router.get("/perguntas")
@@ -354,15 +375,18 @@ async def ask(payload: QuestionIn, session: Session, request: Request):
     if not balance_ai.configured():
         raise HTTPException(503, "A IA ainda não foi configurada no servidor. Consulte a base pela busca.")
     question = re.sub(r"\s+\n", "\n", payload.question)
+    await run_in_threadpool(require_quota, session.digest)
     entries = await run_in_threadpool(member_call, "SELECT naap_auth.routine_question_context(%s)", session.digest)
     if not ASKING.acquire(blocking=False):
         raise HTTPException(429, "Muitas perguntas ao mesmo tempo. Tente de novo em instantes.")
     try:
-        answer = await run_in_threadpool(ask_claude, question, entries)
+        usage, answer = await run_in_threadpool(ask_claude, question, entries)
     except balance_ai.AiError as exc:
+        await run_in_threadpool(record_usage, session.digest, exc.usage)
         raise HTTPException(502, str(exc)) from exc
     finally:
         ASKING.release()
+    await run_in_threadpool(record_usage, session.digest, usage)
     return await run_in_threadpool(member_call, "SELECT naap_auth.routine_question_save(%s, %s, %s)", session.digest,
                                    question, Jsonb(answer))
 

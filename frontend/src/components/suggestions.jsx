@@ -12,7 +12,7 @@ export const KINDS = {
 
 export const AREAS = [
   "Minha carteira", "Licitações", "Pontos de atenção", "Análise de balanços", "Avisos", "Solicitações",
-  "Ferramentas e calculadoras", "Equipe e relatórios", "Alertas e notificações", "Algo novo, fora do sistema hoje", "Outra",
+  "Rotinas e POPs", "Ferramentas e calculadoras", "Equipe e relatórios", "Alertas e notificações", "Algo novo, fora do sistema hoje", "Outra",
 ];
 
 // Ordem do fluxo. "recusada" encerra fora da linha principal.

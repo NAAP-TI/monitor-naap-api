@@ -1,5 +1,7 @@
+import io
 import os
 import secrets
+import zipfile
 import subprocess
 import sys
 from argparse import Namespace
@@ -981,6 +983,250 @@ def verify_routines(settings, tenant, stored, password):
     print("PASS: rotinas (biblioteca por alcance, execução, atribuição com sino, proposta e aprovação de padrão).")
 
 
+def verify_clients(settings, stored, password):
+    # Ciclo de vida do cliente: arquivar (sai das carteiras e do monitor), reativar (volta a quem atendia)
+    # e excluir definitivamente (só arquivado, com o nome digitado e a senha do administrador).
+    path = "/api/gestao"
+    impact = "/api/gestao/clientes/impacto"
+    clients = "/api/minhas-carteiras/clientes"
+    with httpx.Client(**settings) as admin, httpx.Client(**settings) as city_member, \
+            httpx.Client(**settings) as entity_member:
+        expect(admin.post("/api/sessao", json={"username": "fixture-general", "password": password}), 204)
+        headers = browser_headers(admin)
+
+        def change(operation, status=204, **fields):
+            return expect(admin.post(path, headers=headers, json={"operation": operation, **fields}), status)
+
+        change("create-group", name="Grupo de clientes")
+        group = next(item["id"] for item in expect(admin.get(path), 200).json() if item["name"] == "Grupo de clientes")
+        other = next(item["id"] for item in expect(admin.get(path), 200).json() if item["name"] == "Grupo B de teste")
+        with operator() as db:
+            db.execute("INSERT INTO naap_auth.cnpj_directory (cnpj, name, ibge_codes, source) VALUES "
+                       "(%s, 'Prefeitura de Gravatá', ARRAY['2606408'], 'teste'), "
+                       "(%s, 'Câmara de Gravatá', ARRAY['2606408'], 'teste') ON CONFLICT DO NOTHING",
+                       (GRAVATA, GRAVATA_RESERVED))
+            as_operator(db, "account", stored, tenant=group, username="fixture-client-city", name="Atende o município")
+            as_operator(db, "account", stored, tenant=group, username="fixture-client-entity", name="Atende a entidade")
+        change("create-municipality", group_id=group, ibge="2606408", name="Gravatá")
+        change("create-entity", group_id=group, ibge="2606408", cnpj=GRAVATA, name="Prefeitura de Gravatá")
+        change("create-entity", group_id=group, ibge="2606408", cnpj=GRAVATA_RESERVED, name="Câmara de Gravatá")
+        change("assign", group_id=group, username="fixture-client-city", ibge="2606408", cnpj=None)
+        change("assign", group_id=group, username="fixture-client-entity", ibge="2606408", cnpj=GRAVATA)
+        with operator() as db:
+            account = db.execute("SELECT account_id FROM naap_auth.credential WHERE username = 'fixture-client-entity'"
+                                 ).fetchone()[0]
+            db.execute("INSERT INTO naap_auth.portfolio_note (tenant_id, account_id, municipality_code, cnpj, content) "
+                       "VALUES (%s, %s, '2606408', %s, 'Nota do cliente')", (group, account, GRAVATA))
+            db.execute("INSERT INTO naap_auth.balance_analysis (tenant_id, account_id, municipality_code, cnpj, "
+                       "client_name, fiscal_year) VALUES (%s, %s, '2606408', %s, 'Prefeitura de Gravatá · Gravatá', 2025)",
+                       (group, account, GRAVATA))
+            db.execute("INSERT INTO naap_auth.alert (username, topic, dedupe_key, title, client) VALUES "
+                       "('fixture-client-entity', 'publications', 'teste:cliente:1', 'Nova licitação', "
+                       "'Prefeitura de Gravatá'), "
+                       "('fixture-client-city', 'publications', 'teste:cliente:2', 'Nova licitação', "
+                       "'Órgão avulso · Gravatá')")
+        expect(city_member.post("/api/sessao", json={"username": "fixture-client-city", "password": password}), 204)
+        expect(entity_member.post("/api/sessao", json={"username": "fixture-client-entity", "password": password}), 204)
+
+        def entities_of(client):
+            cities = expect(client.get("/api/minhas-carteiras"), 200).json()["municipalities"]
+            return sorted(entity["cnpj"] for city in cities for entity in city["entities"]) if cities else None
+
+        assert entities_of(city_member) == sorted([GRAVATA, GRAVATA_RESERVED])
+        entity = {"group_id": group, "ibge": "2606408", "cnpj": GRAVATA}
+        city = {"group_id": group, "ibge": "2606408"}
+
+        # Impacto antes de qualquer ação, sem vazar para outro grupo nem para contas comuns.
+        expect(admin.get(impact, params={**entity, "group_id": other}), 404)
+        expect(admin.get(impact, params={**entity, "cnpj": "00000000000101"}), 404)
+        expect(entity_member.get(impact, params=entity), 403)
+        seen = expect(admin.get(impact, params=entity), 200).json()
+        assert seen["kind"] == "entity" and seen["name"] == "Prefeitura de Gravatá" and seen["archived_at"] is None
+        assert sorted((p["username"], p["scope"]) for p in seen["people"]) == [
+            ("fixture-client-city", "municipality"), ("fixture-client-entity", "entity")], seen
+        assert (seen["notes"], seen["balances"], seen["alerts"], seen["assignment_history"]) == (1, 1, 1, 1), seen
+        assert expect(admin.get(impact, params=city), 200).json()["alerts"] == 2
+
+        # Excluir exige arquivar antes.
+        remove = {"operation": "delete-client", **entity, "confirm_name": "Prefeitura de Gravatá",
+                  "admin_password": password}
+        expect(admin.post(path, headers=headers, json=remove), 409)
+
+        # Arquivar a entidade: sai da carteira de quem a tinha e de quem atende o município inteiro.
+        change("archive-client", **entity)
+        change("archive-client", 409, **entity)
+        assert entities_of(entity_member) is None
+        assert entities_of(city_member) == [GRAVATA_RESERVED]
+        directory = expect(admin.get(path, params={"group_id": group}), 200).json()
+        assert [row["cnpj"] for row in directory["entities"]] == [GRAVATA_RESERVED]
+        assert [row["cnpj"] for row in directory["archived"]["entities"]] == [GRAVATA]
+        assert not any(row["cnpj"] == GRAVATA for row in directory["assignments"] if row["cnpj"])
+        change("assign", 409, group_id=group, username="fixture-client-entity", ibge="2606408", cnpj=GRAVATA)
+        response = expect(entity_member.post(clients, headers=browser_headers(entity_member),
+                                             json={"ibge": "2606408", "cnpj": GRAVATA, "entity": "De novo"}), 409)
+        assert "arquivado" in response.json()["detail"]
+        with operator() as db:
+            assert db.execute("SELECT count(*) FROM naap_auth.portfolio_watchers(%s, '2606408', '')",
+                              (GRAVATA,)).fetchone() == (0,)
+            assert db.execute("SELECT count(*) FROM naap_auth.portfolio_watchers(%s, '2606408', '')",
+                              (GRAVATA_RESERVED,)).fetchone() == (1,)
+        archived = expect(admin.get(impact, params=entity), 200).json()
+        assert archived["archived_at"] and [p["username"] for p in archived["people"]] == ["fixture-client-entity"]
+
+        # Reativar devolve a quem atendia no momento do arquivamento.
+        change("restore-client", **entity)
+        assert entities_of(entity_member) == [GRAVATA]
+        assert entities_of(city_member) == sorted([GRAVATA, GRAVATA_RESERVED])
+
+        # Arquivar o município leva as entidades junto; reativar uma entidade isolada é recusado.
+        change("archive-client", **city)
+        assert entities_of(city_member) is None and entities_of(entity_member) is None
+        directory = expect(admin.get(path, params={"group_id": group}), 200).json()
+        assert directory["municipalities"] == [] and directory["entities"] == []
+        assert [row["ibge"] for row in directory["archived"]["municipalities"]] == ["2606408"]
+        assert directory["archived"]["entities"] == []
+        response = change("restore-client", 409, **entity)
+        assert "município" in response.json()["detail"]
+        change("create-municipality", 409, group_id=group, ibge="2606408", name="Gravatá")
+        response = expect(city_member.post(clients, headers=browser_headers(city_member),
+                                           json={"ibge": "2606408", "city": "Gravatá"}), 409)
+        assert "arquivado" in response.json()["detail"]
+        overview = expect(admin.get("/api/gestao/visao-geral"), 200).json()
+        assert next(g for g in overview["groups"] if g["id"] == group)["municipalities"] == 0
+
+        # Exclusão definitiva: sessão do navegador, nome digitado e senha do administrador conferidos no servidor.
+        remove = {"operation": "delete-client", **city, "cnpj": None, "confirm_name": "  gravatá ",
+                  "admin_password": password}
+        expect(admin.post(path, headers=ORIGIN, json=remove), 409)
+        expect(entity_member.post(path, headers=browser_headers(entity_member), json=remove), 403)
+        expect(admin.post(path, headers=headers, json={**remove, "group_id": other}), 404)
+        expect(admin.post(path, headers=headers, json={**remove, "admin_password": password + "x"}), 403)
+        response = expect(admin.post(path, headers=headers, json={**remove, "confirm_name": "Gravata"}), 422)
+        assert "nome" in response.json()["detail"]
+        expect(admin.post(path, headers=headers, json={k: v for k, v in remove.items() if k != "confirm_name"}), 422)
+        expect(admin.post(path, headers=headers, json=remove), 204)
+        expect(admin.get(impact, params=city), 404)
+        with operator() as db:
+            for sql in ("SELECT count(*) FROM naap_portfolio.municipality WHERE tenant_id = %s",
+                        "SELECT count(*) FROM naap_portfolio.organization WHERE tenant_id = %s",
+                        "SELECT count(*) FROM naap_portfolio.assignment WHERE tenant_id = %s",
+                        "SELECT count(*) FROM naap_auth.portfolio_note WHERE tenant_id = %s",
+                        "SELECT count(*) FROM naap_auth.balance_analysis WHERE tenant_id = %s"):
+                assert db.execute(sql, (group,)).fetchone() == (0,), sql
+            assert db.execute("SELECT count(*) FROM naap_auth.alert WHERE dedupe_key LIKE 'teste:cliente:%'"
+                              ).fetchone() == (0,)
+            events = [row[0] for row in db.execute(
+                "SELECT action FROM naap_portfolio.audit_event WHERE tenant_id = %s AND action LIKE 'client.%%' "
+                "ORDER BY occurred_at", (group,)).fetchall()]
+            assert events == ["client.archived", "client.restored", "client.archived", "client.deleted"], events
+            assert db.execute("SELECT resource_key FROM naap_portfolio.audit_event WHERE tenant_id = %s "
+                              "AND action = 'client.deleted'", (group,)).fetchone() == ("2606408 Gravatá",)
+        # O mesmo município pode ser cadastrado de novo, do zero.
+        change("create-municipality", group_id=group, ibge="2606408", name="Gravatá")
+        spa(admin, "/gestao/estrutura")
+    print("PASS: arquivar, reativar e excluir clientes com impacto, senha do administrador e auditoria.")
+
+
+def verify_balance_notes(settings, tenant, stored, password):
+    """Notas explicativas sem IA: modelos, campos vinculados, exercício anterior, versões e exportação .docx."""
+    path = "/api/balancos"
+    with operator() as db:
+        as_operator(db, "account", stored, tenant=tenant, username="fixture-notes", name="Contador das notas")
+        as_operator(db, "municipality", tenant=tenant, ibge="0000004", name="Prefeitura das notas")
+        as_operator(db, "assign", username="fixture-notes", ibge="0000004", cnpj=None)
+        other = as_operator(db, "group", name="Grupo de fora das notas")
+        as_operator(db, "account", stored, tenant=other, username="fixture-notes-out", name="Contador de outro grupo")
+        db.execute("UPDATE naap_auth.tool_setting SET enabled = true WHERE tool_key = 'analise-balancos'")
+    with httpx.Client(**settings) as person, httpx.Client(**settings) as outsider:
+        for client, name in ((person, "fixture-notes"), (outsider, "fixture-notes-out")):
+            expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
+        mine = browser_headers(person)
+        last = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2024}), 201).json()
+        item = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2025}), 201).json()
+        base = f"{path}/{item['id']}"
+        support = expect(person.get(f"{base}/notas/apoio"), 200).json()
+        suggested = [model["key"] for model in support["models"] if model["suggested"]]
+        assert {"contexto", "base_preparacao", "eventos_subsequentes"} <= set(suggested) and "caixa" not in suggested
+        assert support["previous_analysis"] is None
+        assert any(field["key"] == "bp.caixa_equivalentes.anterior" for field in support["fields"])
+        expect(outsider.get(f"{base}/notas/apoio"), 404)
+        expect(person.post(f"{base}/notas/modelos", json={"models": ["contexto"], "revision": 0}), 403)
+        expect(person.post(f"{base}/notas/modelos", headers=mine, json={"models": ["inexistente"], "revision": 0}),
+               422)
+
+        # Sem IA: modelos e valores digitados concluem a análise.
+        done = expect(person.post(f"{base}/notas/modelos", headers=mine,
+                                  json={"models": ["contexto", "caixa", "orcamento"], "mode": "substituir",
+                                        "revision": 0}), 200).json()
+        assert done["status"] == "concluida" and done["model"] == "regras" and len(done["notes"]) == 3
+        values = {"patrimonial": {"caixa_equivalentes": 1000.0, "ativo_circulante": 1500.0,
+                                  "passivo_circulante": 1200.0},
+                  "orcamentario": {"receita_realizada": 900.0, "despesa_empenhada": 950.0,
+                                   "receita_prevista_atualizada": 1000.0, "dotacao_atualizada": 1100.0}}
+        previous = {"patrimonial": {"caixa_equivalentes": 800.0}}
+        saved = expect(person.put(f"{base}/valores", headers=mine,
+                                  json={"values": values, "previous": previous}), 200).json()
+        assert saved["extraction"]["valores"]["anterior"]["caixa_equivalentes"] == 800.0
+        assert saved["extraction"]["anteriores"]["patrimonial"]["caixa_equivalentes"] == 800.0
+        assert any(indicator["key"] == "liquidez_corrente" for indicator in saved["indicators"])
+        expect(person.put(f"{base}/valores", headers=mine, json={"values": values, "extra": 1}), 422)
+
+        notes = expect(person.get(base), 200).json()["notes"]
+        shown = expect(person.post(f"{base}/notas/previa", json={"notes": notes}), 200).json()
+        cash = shown["notes"][1]
+        text = " ".join(block.get("text", "") for block in cash["blocks"])
+        assert "R$ 800,00" in text and "R$ 1.000,00" in text and "25,0%" in text, text
+        table = next(block for block in cash["blocks"] if block["type"] == "table")
+        assert table["columns"] == ["Descrição", "2025", "2024", "Variação"] and table["rows"][0][3] == "25,0%"
+        budget = " ".join(block.get("text", "") for block in shown["notes"][2]["blocks"])
+        assert "déficit orçamentário de R$ 50,00" in budget and "90,0% da previsão" in budget, budget
+        assert shown["missing"] > 0 and "Nota 1 – Contexto operacional" in shown["text"]
+        odd = expect(person.post(f"{base}/notas/previa", json={"notes": [
+            {"title": "T", "text": "{{bp.estoques}} {{nada.disso}}\n[[tabela:xyz]]"}]}), 200).json()
+        assert odd["missing"] == 3 and "[COMPLETAR: Estoques (2025)]" in odd["notes"][0]["blocks"][0]["text"]
+
+        # Histórico: cada troca de notas guarda a versão anterior.
+        assert expect(person.get(f"{base}/notas/versoes"), 200).json() == []
+        revision = expect(person.get(base), 200).json()["notes_revision"]
+        edited = [{**notes[0], "text": "Texto revisado {{entidade}}"}, *notes[1:]]
+        expect(person.put(f"{base}/notas", headers=mine, json={"notes": edited, "revision": revision}), 200)
+        history = expect(person.get(f"{base}/notas/versoes"), 200).json()
+        assert len(history) == 1 and history[0]["count"] == 3 and history[0]["titles"][0] == "Contexto operacional"
+        old = expect(person.get(f"{base}/notas/versoes/{history[0]['id']}"), 200).json()
+        assert old["notes"] == notes
+        expect(outsider.get(f"{base}/notas/versoes/{history[0]['id']}"), 404)
+        expect(person.post(f"{base}/notas/modelos", headers=mine,
+                           json={"models": ["dfc"], "revision": revision}), 409)
+        added = expect(person.post(f"{base}/notas/modelos", headers=mine,
+                                   json={"models": ["dfc", "dfc"], "revision": revision + 1}), 200).json()
+        assert [note["title"] for note in added["notes"]][-1] == "Fluxos de caixa" and len(added["notes"]) == 4
+
+        # Exportação para o Word.
+        response = expect(person.get(f"{base}/notas.docx"), 200)
+        assert response.headers["content-type"].startswith("application/vnd.openxmlformats")
+        assert 'filename="notas-explicativas-prefeitura-das-notas-2025.docx"' in response.headers["content-disposition"]
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            document = archive.read("word/document.xml").decode()
+        assert "Texto revisado Prefeitura das notas" in document and "R$ 1.000,00" in document and "<w:tbl>" in document
+        expect(outsider.get(f"{base}/notas.docx"), 404)
+        expect(person.get(f"{path}/{last['id']}/notas.docx"), 409)
+
+        # Exercício seguinte parte das notas e valores do anterior.
+        expect(person.post(f"{path}/{last['id']}/notas/anterior", headers=mine, json={"revision": 0}), 404)
+        following = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2026}), 201).json()
+        carried_support = expect(person.get(f"{path}/{following['id']}/notas/apoio"), 200).json()
+        assert carried_support["previous_analysis"]["year"] == 2025 and carried_support["previous_analysis"]["notes"] == 4
+        assert carried_support["previous_analysis"]["values"]["patrimonial"]["caixa_equivalentes"] == 1000.0
+        carried = expect(person.post(f"{path}/{following['id']}/notas/anterior", headers=mine,
+                                     json={"revision": 0}), 200).json()
+        assert carried["status"] == "concluida" and len(carried["notes"]) == 4
+        expect(outsider.post(f"{path}/{following['id']}/notas/anterior", headers=browser_headers(outsider),
+                             json={"revision": 0}), 404)
+        for analysis in (item, last, following):
+            expect(person.delete(f"{path}/{analysis['id']}", headers=mine), 204)
+    print("PASS: notas explicativas por modelos, campos vinculados, exercício anterior, versões e .docx.")
+
+
 def main():
     assert normalize_origin("https://Portal.example.invalid:443") == "https://portal.example.invalid"
     for origin in ("http://example.invalid", "https://example.invalid:99999", "https://example.invalid/path"):
@@ -1107,6 +1353,8 @@ def main():
     verify_suggestions(settings, a, stored, password)
     verify_routines(settings, a, stored, password)
     verify_backup(settings, password)
+    verify_clients(settings, stored, password)
+    verify_balance_notes(settings, a, stored, password)
 
 
 if __name__ == "__main__":

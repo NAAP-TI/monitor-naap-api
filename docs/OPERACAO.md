@@ -162,7 +162,18 @@ Os formulários de cliente (Minha carteira e Gestão > Clientes) só aceitam mun
 - Se as duas fontes estiverem fora do ar, o cadastro da entidade responde "tente de novo em instantes" e nada é gravado.
 - Atualizar a tabela de municípios (novo município criado por lei) é trocar `municipios.py` e fazer deploy.
 
-### 6.2 Ficha de pontos de atenção
+### 6.2 Cliente que deixou de ser atendido
+
+Em Gestão > Clientes, o ícone de arquivo no cartão do município (ou na linha da entidade) mostra quem perde o cliente na carteira e arquiva. Na aba Arquivados ficam os botões Reativar e excluir (lixeira). A exclusão pede o nome do cliente e a senha do administrador e não tem volta pela tela: só restaurando um backup anterior, que traz de volta o sistema inteiro daquele momento. Se não houver backup recente, gere um antes.
+
+Conferir pelo banco o que está arquivado:
+
+```sql
+SELECT t.name, m.name, m.archived_at FROM naap_portfolio.municipality m JOIN naap_portfolio.tenant t USING (tenant_id) WHERE m.archived_at IS NOT NULL;
+SELECT action, resource_key, occurred_at FROM naap_portfolio.audit_event WHERE action LIKE 'client.%' ORDER BY occurred_at DESC LIMIT 20;
+```
+
+### 6.3 Ficha de pontos de atenção
 
 A ficha (`/licitacoes/ficha/...`) consulta o PNCP na hora em que é aberta (`/api/pncp/v1/orgaos/{cnpj}/compras/{ano}/{seq}`, `/itens` e `/arquivos`). Se o PNCP não responder, a página mostra o que veio do monitor e marca os pontos dependentes como "não conferido", com botão para tentar de novo. O link da ficha no e-mail usa `NAAP_TUNNEL_ORIGIN` (ou `NAAP_PUBLIC_ORIGIN`); sem eles o e-mail sai só com o link do PNCP.
 
@@ -327,9 +338,29 @@ chmod 0644 "$SEC/ia/anthropic_api_key"   # o contêiner roda como uid 10001; a p
 
 A mesma chave atende o **Perguntar** de Rotinas e POPs (cada pergunta é uma chamada, com a base de conhecimento em cache; custa centavos). A API relê o arquivo a cada análise: trocar a chave não exige reinício. Esta versão mudou `infrastructure/compose.mvp.yaml` (pasta `ia` montada em `/run/naap-ia`): rode `pwsh -File .\infrastructure\homolog\setup-runner.ps1` antes do push, como no §3. Para conferir: `~/naap-monitor-homolog/stack/compose.sh logs --tail 100 mvp | grep naap.balance`.
 
-Custo: cada análise faz duas chamadas ao `claude-opus-5-5` (US$ 4 por milhão de tokens de entrada, US$ 20 de saída; a segunda lê os documentos do cache, a 10% do preço). Um PDF de demonstrações de 30 a 60 páginas costuma ficar entre US$ 0,50 e US$ 2,00 por análise. O uso de tokens de cada análise fica gravado em `naap_auth.balance_analysis.usage`, e as avaliações dos contadores em `feedback` e `feedback_comment`:
+Custo: cada análise faz duas chamadas ao `claude-opus-5-5` (US$ 4 por milhão de tokens de entrada, US$ 20 de saída). As duas mandam o mesmo prefixo (instruções + documentos) e o mesmo esquema de saída, então a segunda lê os documentos do cache, a cerca de 5% do preço, quando começa até 5 minutos depois da primeira. Um PDF de demonstrações de 30 a 60 páginas costuma ficar entre US$ 0,50 e US$ 2,00 por análise. As avaliações dos contadores ficam em `feedback` e `feedback_comment`:
 
 ```sql
 SELECT client_name, fiscal_year, status, feedback, feedback_comment, usage FROM naap_auth.balance_analysis ORDER BY created_at DESC;
 ```
 
+Sem a chave, a ferramenta continua útil: **Montar as notas sem IA** (migração 0026) usa os modelos de notas e os valores digitados pelo contador, sem nada sair do servidor. As notas exportam para Word (`.docx`) e imprimem em PDF pelo navegador. Para ver quem usa cada modo:
+
+```sql
+SELECT coalesce(model, '—') AS modo, count(*) FROM naap_auth.balance_analysis WHERE status = 'concluida' GROUP BY 1;
+```
+
+### 8.1 Consumo de IA e limite por pessoa (migração 0025)
+
+Cada chamada à IA (análise de balanços e Perguntar de Rotinas e POPs) grava em `naap_auth.ai_usage` os tokens (entrada, saída, leitura e escrita no cache) e o custo estimado em dólar pelo preço público. Em **Gestão > Consumo de IA** (`/gestao/ia`) o administrador vê o consumo do mês por pessoa, o custo, quanto foi lido do cache e o histórico de 6 meses, e ajusta:
+
+- o **limite padrão** (milhões de tokens por pessoa, por mês; começa em 3 milhões, cerca de 5 análises médias);
+- o **limite próprio** de uma pessoa (maior, menor ou zero para bloquear), ou a volta ao padrão.
+
+O mês é o do calendário no horário de Brasília. Quem atinge o limite não envia nova análise nem pergunta até o dia 1º ou até a Gestão aumentar o limite; a análise que já estava em andamento termina. Todos os tokens contam, inclusive os lidos do cache. O custo da tela é estimativa: a fatura oficial fica no painel da Anthropic, onde também vale manter um limite de gasto do workspace.
+
+```sql
+SELECT a.display_name, u.tool, u.step, u.total_tokens, u.cost_usd, u.created_at
+FROM naap_auth.ai_usage AS u JOIN naap_portfolio.account AS a USING (tenant_id, account_id)
+ORDER BY u.created_at DESC LIMIT 50;
+```

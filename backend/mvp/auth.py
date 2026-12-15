@@ -275,7 +275,7 @@ def portfolios(request: Request):
                              AND a.account_id = %s AND a.revoked_at IS NULL AND a.cnpj IS NULL)
             FROM naap_portfolio.municipality AS m
             LEFT JOIN naap_portfolio.organization AS o
-              ON o.tenant_id = m.tenant_id AND o.municipality_code = m.ibge_code
+              ON o.tenant_id = m.tenant_id AND o.municipality_code = m.ibge_code AND o.archived_at IS NULL
              AND EXISTS (
                  SELECT 1 FROM naap_portfolio.assignment AS a
                  WHERE a.tenant_id = m.tenant_id AND a.municipality_code = m.ibge_code

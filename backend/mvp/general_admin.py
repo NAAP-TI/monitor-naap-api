@@ -2,7 +2,7 @@ from typing import Annotated, Literal, Union
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -105,9 +105,28 @@ class DeleteAccount(UserChange):
     admin_password: str = Field(min_length=1, max_length=128)
 
 
+class ClientChange(GroupChange):
+    ibge: IBGE
+    cnpj: CNPJ | None = None
+
+
+class ArchiveClient(ClientChange):
+    operation: Literal["archive-client"]
+
+
+class RestoreClient(ClientChange):
+    operation: Literal["restore-client"]
+
+
+class DeleteClient(ClientChange):
+    operation: Literal["delete-client"]
+    confirm_name: str = Field(min_length=1, max_length=140)
+    admin_password: str = Field(min_length=1, max_length=128)
+
+
 ManagementChange = Annotated[
     Union[CreateGroup, CreateAccount, SetRole, SetPassword, CreateMunicipality, CreateEntity, Assign, Revoke,
-          DisableAccount, DeleteAccount],
+          DisableAccount, DeleteAccount, ArchiveClient, RestoreClient, DeleteClient],
     Field(discriminator="operation"),
 ]
 AdministratorChange = Annotated[Union[CreateAdministrator, RevokeAdministrator], Field(discriminator="operation")]
@@ -171,6 +190,49 @@ def directory(request: Request, group_id: UUID | None = None):
         raise HTTPException(403, "A sessão ou o grupo não permite esta operação.") from exc
 
 
+CLIENT_STATE_MESSAGES = {
+    "Client archived": "Este cliente está arquivado. Reative-o antes de usá-lo de novo.",
+    "Municipality archived": "O município desta entidade está arquivado. Reative o município primeiro.",
+    "Client status unchanged": "O cliente já está nessa situação. Atualize a página.",
+    "Archive the client before deleting it": "Arquive o cliente antes de excluí-lo.",
+}
+
+
+def state_conflict(exc: psycopg.Error) -> HTTPException:
+    message = exc.diag.message_primary or ""
+    return HTTPException(409, CLIENT_STATE_MESSAGES.get(message, "Desative a conta antes de excluí-la."))
+
+
+def client_change(db, digest, command):
+    # Arquivar e reativar são reversíveis; excluir exige cliente arquivado, nome digitado e senha do administrador.
+    try:
+        if isinstance(command, DeleteClient):
+            confirm_admin_password(db, digest, command.admin_password)
+            db.execute("SELECT naap_auth.general_admin_delete_client(%s, %s, %s, %s, %s)",
+                       (digest, command.group_id, command.ibge, command.cnpj, command.confirm_name))
+        else:
+            db.execute("SELECT naap_auth.general_admin_client_status(%s, %s, %s, %s, %s)",
+                       (digest, command.group_id, command.ibge, command.cnpj, isinstance(command, ArchiveClient)))
+    except psycopg.errors.InvalidParameterValue as exc:
+        raise HTTPException(422, "O nome digitado não confere com o cadastro do cliente.") from exc
+    except psycopg.errors.NoDataFound as exc:
+        raise HTTPException(404, "Cliente não encontrado neste grupo. Atualize a página.") from exc
+
+
+@router.get("/clientes/impacto")
+def client_impact(request: Request, group_id: UUID, ibge: Annotated[str, Query(pattern=r"^[0-9]{7}$")],
+                  cnpj: Annotated[str | None, Query(pattern=r"^[A-Z0-9]{12}[0-9]{2}$")] = None):
+    digest = session_digest(request)
+    try:
+        with accounts.connect_general_admin() as db:
+            return db.execute("SELECT naap_auth.general_admin_client_impact(%s, %s, %s, %s)",
+                              (digest, group_id, ibge, cnpj)).fetchone()[0]
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, "A sessão ou o grupo não permite esta operação.") from exc
+    except psycopg.errors.NoDataFound as exc:
+        raise HTTPException(404, "Cliente não encontrado neste grupo. Atualize a página.") from exc
+
+
 @router.get("/mapa")
 def group_map(request: Request):
     digest = session_digest(request)
@@ -184,15 +246,19 @@ def group_map(request: Request):
 @router.post("", status_code=204)
 def change(command: ManagementChange, request: Request):
     validate_write_origin(request)
-    digest = session_digest(request, required=isinstance(command, (SetRole, SetPassword, DeleteAccount)) or
+    digest = session_digest(request, required=isinstance(command, (SetRole, SetPassword, DeleteAccount, DeleteClient)) or
                             isinstance(command, CreateAccount) and command.role == "team-lead")
-    data = command.model_dump(mode="json", exclude={"operation", "password", "role", "admin_password", "change_on_login"})
+    data = command.model_dump(mode="json", exclude={"operation", "password", "role", "admin_password", "change_on_login",
+                                                    "confirm_name"})
     if isinstance(command, CreateMunicipality):
         data["name"] = validation.municipality(command.ibge)[0]
     elif isinstance(command, CreateEntity):
         validation.verify_entity(command.cnpj, command.ibge)
     try:
         with accounts.connect_general_admin() as db:
+            if isinstance(command, (ArchiveClient, RestoreClient, DeleteClient)):
+                client_change(db, digest, command)
+                return Response(status_code=204)
             if isinstance(command, DeleteAccount):
                 confirm_admin_password(db, digest, command.admin_password)
                 db.execute("SELECT naap_auth.general_admin_delete_account(%s, %s, %s)",
@@ -218,7 +284,7 @@ def change(command: ManagementChange, request: Request):
     except psycopg.errors.InsufficientPrivilege as exc:
         raise HTTPException(403, "A sessão ou o grupo não permite esta operação.") from exc
     except psycopg.errors.ObjectNotInPrerequisiteState as exc:
-        raise HTTPException(409, "Desative a conta antes de excluí-la.") from exc
+        raise state_conflict(exc) from exc
     except psycopg.errors.UniqueViolation as exc:
         raise HTTPException(409, "Já existe um registro com esses dados.") from exc
     except (psycopg.errors.ForeignKeyViolation, psycopg.errors.NoDataFound) as exc:

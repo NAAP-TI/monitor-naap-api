@@ -76,6 +76,8 @@ def call(connection, sql: str, *params):
         raise HTTPException(404, "O registro não está disponível para a sua conta.") from exc
     except psycopg.errors.UniqueViolation as exc:
         raise HTTPException(409, "Este registro já existe.") from exc
+    except psycopg.errors.ObjectNotInPrerequisiteState as exc:
+        raise HTTPException(409, "Este cliente foi arquivado pela Gestão. Peça à administração para reativá-lo.") from exc
     except (psycopg.errors.CheckViolation, psycopg.errors.InvalidParameterValue,
             psycopg.errors.NotNullViolation) as exc:
         raise HTTPException(422, "Revise os campos informados.") from exc

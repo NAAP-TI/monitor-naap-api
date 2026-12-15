@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, DatabaseBackup, FileSearch, FileSpreadsheet, Home, Inbox, LayoutGrid,
+  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, Home, Inbox, LayoutGrid,
   ClipboardCheck, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
@@ -19,6 +19,7 @@ const NAV = {
       ["/gestao/administradores", "Administradores", ShieldCheck],
       ["/gestao/sugestoes", "Sugestões", Lightbulb, "suggestions"],
       ["/gestao/rotinas", "Procedimentos padrão", ClipboardCheck, "routines"],
+      ["/gestao/ia", "Consumo de IA", Cpu],
       ["/gestao/backup", "Backup e restauração", DatabaseBackup],
     ]],
     ["Operação", [

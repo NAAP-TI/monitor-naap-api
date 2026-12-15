@@ -59,10 +59,6 @@ class NotesIn(Strict):
     revision: int = Field(ge=0, le=2147483647)
 
 
-class ValuesIn(Strict):
-    values: dict[str, dict[str, float | None]]
-
-
 class FeedbackIn(Strict):
     feedback: Literal["util", "ajustes", "nao_util"]
     comment: Annotated[str, StringConstraints(max_length=1000)] = ""
@@ -93,6 +89,9 @@ def call(sql: str, *params):
         raise HTTPException(409, "A análise está em andamento ou ainda não terminou. Aguarde e tente de novo.") from exc
     except psycopg.errors.SerializationFailure as exc:
         raise HTTPException(409, "As notas foram alteradas em outra tela. Recarregue para ver a versão salva.") from exc
+    except psycopg.errors.ConfigurationLimitExceeded as exc:
+        raise HTTPException(429, "Seu limite mensal de uso da IA acabou. Ele renova no dia 1º; se precisar antes, "
+                                 "peça à administração para aumentar o limite.") from exc
     except psycopg.errors.ProgramLimitExceeded as exc:
         raise HTTPException(429, "Limite atingido: até 10 rascunhos, 8 arquivos (24 MB) por análise e 15 análises "
                                  "por dia.") from exc
@@ -108,6 +107,7 @@ def call(sql: str, *params):
 def list_analyses(session: Session):
     member(session)
     return {"configured": balance_ai.configured(), "model": balance_ai.MODEL,
+            "usage": call("SELECT naap_auth.ai_own_usage(%s)", session.digest),
             "analyses": call("SELECT naap_auth.balance_list(%s)", session.digest),
             "fields": {section: {"title": title, "fields": [{"key": key, "label": label} for key, label in fields]}
                        for section, (title, fields) in balance_rules.FIELDS.items()}}
@@ -188,18 +188,6 @@ def submit(analysis: UUID, session: Session, request: Request):
     return result
 
 
-@router.put("/{analysis}/valores")
-def save_values(analysis: UUID, payload: ValuesIn, session: Session, request: Request):
-    """Contador corrige um valor lido errado: indicadores e conferências são recalculados (sem nova chamada à IA)."""
-    writing(request, session)
-    current = call("SELECT naap_auth.balance_get(%s, %s)", session.digest, analysis)
-    values, indicators, checks = balance_rules.evaluate(payload.values)
-    extraction = {**(current.get("extraction") or {}), "valores": values, "editado": True}
-    call("SELECT naap_auth.balance_values(%s, %s, %s, %s, %s)::text", session.digest, analysis,
-         Jsonb(extraction), Jsonb(indicators), Jsonb(checks))
-    return {"extraction": extraction, "indicators": indicators, "checks": checks}
-
-
 @router.put("/{analysis}/notas")
 def save_notes(analysis: UUID, payload: NotesIn, session: Session, request: Request):
     writing(request, session)
@@ -229,6 +217,20 @@ def delete_analysis(analysis: UUID, session: Session, request: Request):
 def worker_call(sql: str, *params):
     with accounts.connect_api() as db:
         return db.execute(sql, params).fetchone()[0]
+
+
+def record_usage(analysis, step: str, usage: dict | None):
+    # Grava cada chamada assim que ela termina, mesmo se a análise falhar depois: o consumo já aconteceu.
+    if not usage:
+        return
+    try:
+        with accounts.connect_api() as db:
+            db.execute("SELECT naap_auth.ai_usage_balance(%s, %s, %s, %s::bigint, %s::bigint, %s::bigint, %s::bigint, "
+                       "%s::numeric)",
+                       (analysis, step, usage["model"], usage["input_tokens"], usage["output_tokens"],
+                        usage["cache_read_input_tokens"], usage["cache_creation_input_tokens"], usage["cost_usd"]))
+    except psycopg.Error:
+        log.exception("Não foi possível registrar o consumo de IA da análise %s (%s)", analysis, usage)
 
 
 def load_files(analysis) -> list[balance_ai.Document]:
@@ -280,6 +282,7 @@ def process(job: dict):
     def stage(name: str) -> bool:
         return bool(worker_call("SELECT naap_auth.balance_worker_stage(%s, %s, %s)", analysis, started, name))
 
+    step = "leitura"
     try:
         documents = load_files(analysis)
         if not documents:
@@ -287,6 +290,7 @@ def process(job: dict):
         blocks = [balance_ai.content_block(document) for document in documents]
         api = balance_ai.client()
         raw, usage_reading = balance_ai.extract(api, blocks, job["client"], job["year"])
+        record_usage(analysis, step, usage_reading)
         if not stage("conferindo"):
             return
         values, sources = balance_ai.values_from(raw)
@@ -303,9 +307,11 @@ def process(job: dict):
         findings = findings_from(raw)
         if not stage("redigindo"):
             return
+        step = "redacao"
         drafted, usage_drafting = balance_ai.draft(api, blocks, job["client"], job["year"],
                                                    drafting_data(extraction, indicators, checks, findings),
                                                    job["context"] or "")
+        record_usage(analysis, step, usage_drafting)
         notes = [{"title": _text(note.get("titulo"), 200), "text": _text(note.get("texto"), 30000)}
                  for note in (drafted.get("notas") or [])[:60] if isinstance(note, dict)]
         pending = [{"note": _text(item.get("nota"), 200), "description": _text(item.get("descricao"), 1000)}
@@ -316,6 +322,7 @@ def process(job: dict):
         worker_call("SELECT naap_auth.balance_worker_finish(%s, %s, %s)", analysis, started, Jsonb(result))
         log.info("Análise %s concluída (%s)", analysis, result["usage"])
     except balance_ai.AiError as exc:
+        record_usage(analysis, step, exc.usage)
         worker_call("SELECT naap_auth.balance_worker_fail(%s, %s, %s)", analysis, started, str(exc))
     except Exception:  # noqa: BLE001 - a falha precisa voltar para o contador
         log.exception("Falha inesperada na análise %s", analysis)

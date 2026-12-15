@@ -846,3 +846,74 @@ button.metric:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
   .rt-editor li { flex-wrap: wrap; }
   .rt-step-actions { margin-left: 36px; }
 }
+.rt-automate { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border: 1px dashed var(--border); border-radius: var(--r-md); color: var(--wine-600); }
+.rt-automate .grow { flex: 1; min-width: 0; color: var(--text); }
+.rt-automate strong { display: block; font-size: 14px; }
+.rt-automate .subtle { display: block; font-size: 13px; }
+@media (max-width: 767px) { .rt-automate { flex-wrap: wrap; } }
+
+/* Gestão > Clientes: arquivados e impacto antes de arquivar ou excluir */
+.client-card.archived { background: var(--sunken); }
+.client-card.archived .client-seal { filter: grayscale(1); opacity: .7; }
+.impact-people, .impact-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.impact-people li { display: flex; justify-content: space-between; gap: var(--s3); padding: 8px var(--s3); border-radius: var(--r-md); background: var(--sunken); }
+.impact-list li { padding-left: 18px; position: relative; }
+.impact-list li::before { content: ""; position: absolute; left: 4px; top: .6em; width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
+
+/* ---------- Consumo de IA ---------- */
+.ai-usage { display: grid; gap: var(--s2); padding: var(--s4) var(--s5); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.ai-usage-text { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s3); }
+.ai-usage-text .subtle { font-size: 13px; }
+.ai-meter { height: 8px; border-radius: var(--r-pill); background: var(--sunken); overflow: hidden; }
+.ai-meter span { display: block; height: 100%; border-radius: inherit; background: var(--wine-500); transition: width var(--t-base) var(--ease-emph); }
+.ai-usage[data-tone="warning"] .ai-meter span { background: var(--warning); }
+.ai-usage[data-tone="danger"] { border-color: var(--danger-fg); }
+.ai-usage[data-tone="danger"] .ai-meter span { background: var(--danger-fg); }
+.ai-usage.compact { padding: 0; border: 0; background: none; min-width: 150px; gap: 4px; }
+.ai-usage.compact .ai-meter { height: 6px; }
+.ai-usage-cell { min-width: 170px; }
+.ai-month { min-width: 190px; }
+.ai-side { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; }
+.ai-history { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: var(--s2); }
+.ai-history li { display: grid; grid-template-columns: 1fr auto auto; gap: var(--s3); align-items: baseline; font-size: 14px; }
+
+/* Notas explicativas por modelos (BalanceNotes.jsx): modelos, campos vinculados, prévia e impressão */
+.balance-value { grid-template-columns: minmax(0, 1fr) minmax(120px, 160px) minmax(120px, 160px); }
+.balance-value-head span { font-size: 12px; font-weight: 800; color: var(--text-3); text-align: right; }
+@media (max-width: 520px) { .balance-value { grid-template-columns: 1fr 1fr; } .balance-value > span:first-child { grid-column: 1 / -1; } .balance-value-head > span:first-child { display: none; } }
+.balance-models { margin: 0; padding: 0; border: 0; display: grid; gap: var(--s2); }
+.balance-models legend { margin-bottom: var(--s2); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--wine-600); }
+.balance-model { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3); border: 1px solid var(--border-subtle); border-radius: var(--r-md); cursor: pointer; }
+.balance-model:has(input:checked) { border-color: var(--wine-100); background: var(--wine-50); }
+.balance-model input { margin-top: 3px; flex: none; accent-color: var(--wine-600); }
+.balance-model > span { display: grid; gap: 2px; font-size: 14px; line-height: 1.45; }
+.balance-model .subtle { font-size: 13px; }
+.balance-fields { display: grid; gap: 4px; max-height: min(52vh, 520px); overflow: auto; }
+.balance-fields h3 { margin: var(--s3) 0 2px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.balance-field { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 40px; padding: 6px var(--s3); border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; font: inherit; font-size: 14px; text-align: left; color: inherit; cursor: pointer; }
+.balance-field:hover, .balance-field:focus-visible { background: var(--wine-50); border-color: var(--wine-100); }
+.balance-field > span:first-child { flex: 1 1 auto; min-width: 0; }
+.balance-field-value { flex: 0 1 55%; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.balance-preview { display: grid; gap: var(--s3); }
+.balance-preview-text { margin: 0; font-size: 14.5px; line-height: 1.65; white-space: pre-line; }
+.balance-values-grid { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr)); align-items: start; }
+.balance-preview mark, .balance-print mark { padding: 0 2px; border-radius: 3px; background: var(--warning-bg, #fff3c4); color: inherit; }
+.balance-preview-table { margin: 0; display: grid; gap: 6px; }
+.balance-preview-table figcaption { font-size: 13px; font-weight: 800; }
+.balance-preview-table .table { font-size: 13px; }
+.balance-print { display: none; }
+@media print {
+  body * { visibility: hidden; }
+  .balance-print, .balance-print * { visibility: visible; }
+  .balance-print { display: block; position: absolute; inset: 0 auto auto 0; width: 100%; color: #000; font-size: 11pt; line-height: 1.5; }
+  .balance-print h1 { margin: 0; font-size: 16pt; text-align: center; }
+  .balance-print-sub { margin: 4pt 0 18pt; text-align: center; font-style: italic; }
+  .balance-print h2 { margin: 16pt 0 6pt; font-size: 12pt; break-after: avoid; }
+  .balance-print .balance-preview-text { font-size: 11pt; text-align: justify; }
+  .balance-print figure { break-inside: avoid; margin: 6pt 0; }
+  .balance-print .table-wrap { overflow: visible; }
+  .balance-print table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+  .balance-print th, .balance-print td { border: 1px solid #999; padding: 2pt 4pt; }
+  .balance-print mark { background: #ffef9f; }
+  @page { size: A4; margin: 2cm 2cm 2cm 3cm; }
+}

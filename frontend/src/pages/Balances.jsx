@@ -1,7 +1,7 @@
 // Análise de balanços com IA: envio dos demonstrativos, indicadores, conferências e rascunho das notas explicativas.
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowDown, ArrowUp, CircleAlert, CircleCheck, CircleHelp, CircleX, Copy, FileSpreadsheet, FileText,
+  ArrowLeft, CircleAlert, CircleCheck, CircleHelp, CircleX, FileSpreadsheet, FileText,
   Paperclip, Pencil, Plus, RefreshCw, Save, Sparkles, ThumbsDown, ThumbsUp, Trash2, Upload,
 } from "lucide-react";
 import { api } from "../api.js";
@@ -11,8 +11,8 @@ import {
   Badge, Button, Callout, Card, Dialog, Empty, Field, IconButton, LoadingCard, formatCnpj, money, number,
   timeAgo, useLoad, useToast,
 } from "../components/ui.jsx";
+import { BASE, NotesEditor, RulesStart, Values, decimal, useSupport } from "./BalanceNotes.jsx";
 
-const BASE = "/api/balancos";
 const STATUS = {
   rascunho: ["Aguardando arquivos", "neutral"],
   na_fila: ["Na fila", "info"],
@@ -41,7 +41,6 @@ const LEVEL = { bom: ["Adequado", "success"], atencao: ["Atenção", "warning"],
 const SEVERITY = { alta: ["Alta", "danger"], media: ["Média", "warning"], baixa: ["Baixa", "neutral"] };
 const ACCEPT = ".pdf,.xlsx,.xlsm,.csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv";
 const MAX_FILE = 20 * 1024 * 1024;
-const decimal = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat("pt-BR", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function formatValue(value, kind) {
@@ -54,15 +53,6 @@ function formatValue(value, kind) {
 function size(bytes) {
   if (bytes < 1024 * 1024) return `${number.format(Math.max(1, Math.round(bytes / 1024)))} KB`;
   return `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(bytes / 1024 / 1024)} MB`;
-}
-
-// Aceita "1.234.567,89", "1234567.89" e "-R$ 10,00". Vazio vira null.
-export function parseAmount(text) {
-  const clean = String(text ?? "").replace(/R\$|\s/g, "");
-  if (!clean) return null;
-  const normalized = clean.includes(",") ? clean.replace(/\./g, "").replace(",", ".") : clean;
-  const value = Number(normalized.replace(/^\((.*)\)$/, "-$1"));
-  return Number.isFinite(value) ? value : NaN;
 }
 
 export default function Balances() {
@@ -92,6 +82,35 @@ function Privacy() {
   );
 }
 
+const LIMIT_REACHED = "Seu limite mensal de uso da IA acabou. Ele renova no dia 1º; se precisar antes, peça à administração para aumentar o limite.";
+
+function tokens(value) {
+  const compact = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+  if (value >= 1_000_000) return `${compact.format(value / 1_000_000)} mi`;
+  if (value >= 1_000) return `${compact.format(value / 1_000)} mil`;
+  return number.format(value);
+}
+
+// Consumo de IA do mês (tokens), com o limite definido pela administração.
+function UsageMeter({ usage }) {
+  const share = usage.limit > 0 ? Math.min(100, (usage.used / usage.limit) * 100) : 100;
+  const tone = usage.blocked ? "danger" : share >= 80 ? "warning" : "ok";
+  const resets = new Date(usage.resets_at).toLocaleDateString("pt-BR", { day: "numeric", month: "long" });
+  return (
+    <div className="ai-usage" data-tone={tone}>
+      <div className="ai-usage-text">
+        <strong>Uso de IA neste mês: {tokens(usage.used)} de {tokens(usage.limit)} tokens</strong>
+        <span className="subtle">
+          {usage.blocked ? LIMIT_REACHED : `Renova em ${resets}. Uma análise costuma usar de 200 mil a 1 mi de tokens, conforme o tamanho dos arquivos.`}
+        </span>
+      </div>
+      <div className="ai-meter" role="meter" aria-label="Uso de IA no mês" aria-valuemin={0} aria-valuemax={usage.limit} aria-valuenow={Math.min(usage.used, usage.limit)}>
+        <span style={{ width: `${share}%` }} />
+      </div>
+    </div>
+  );
+}
+
 function List() {
   const toast = useToast();
   const { navigate } = useRouter();
@@ -108,7 +127,7 @@ function List() {
       </div>
     );
   }
-  const { analyses, configured } = list.data;
+  const { analyses, configured, usage } = list.data;
 
   return (
     <div className="page">
@@ -116,13 +135,15 @@ function List() {
         <div>
           <p className="overline"><Sparkles size={14} aria-hidden="true" /> Inteligência artificial · versão para validação</p>
           <h1>Análise de balanços</h1>
-          <p>Envie o BO, BF, BP, DVP e DFC de um cliente. A IA lê os demonstrativos, o sistema calcula indicadores e confere os
-            quadros entre si, e você recebe um rascunho das notas explicativas para revisar.</p>
+          <p>Envie o BO, BF, BP, DVP e DFC de um cliente para a IA ler, ou digite os valores e monte as notas explicativas pelos
+            modelos do setor público, sem IA. O sistema calcula indicadores, confere os quadros entre si e preenche as notas com
+            campos vinculados e comparativos com o exercício anterior.</p>
         </div>
         <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>Nova análise</Button>
       </header>
 
       {!configured && <Callout tone="warning">A IA ainda não foi configurada no servidor. Você pode preparar as análises e enviar os arquivos; a análise fica disponível quando a administração instalar a chave.</Callout>}
+      {usage && <UsageMeter usage={usage} />}
       <Privacy />
 
       <Card flush title="Suas análises" description="Cada análise é sua. A equipe e a administração não veem os arquivos nem as notas.">
@@ -247,7 +268,7 @@ function Detail({ id }) {
   const meta = useLoad(() => api(BASE));
   const [item, setItem] = useState(null);
   const [error, setError] = useState(null);
-  const [tab, setTab] = useState("resumo");
+  const [chosenTab, setTab] = useState(null);
   const [removing, setRemoving] = useState(false);
 
   const load = async () => {
@@ -260,6 +281,7 @@ function Detail({ id }) {
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id]);
   const running = item && ["na_fila", "processando"].includes(item.status);
+  const support = useSupport(id, item?.updated_at, Boolean(item) && !running);
   useEffect(() => {
     if (!running) return undefined;
     const timer = setInterval(load, 4000);
@@ -278,13 +300,16 @@ function Detail({ id }) {
     findings: item.findings.length,
     pending: item.pending.length,
   } : null;
+  const rules = item.model === "regras";
+  const tab = chosenTab ?? (rules ? "notas" : "resumo");
   const tabs = done ? [
-    ["resumo", "Resumo"],
+    ...(rules ? [] : [["resumo", "Resumo"]]),
+    ["notas", "Notas explicativas"],
+    ["valores", rules ? "Valores" : "Valores lidos"],
     ["conferencias", `Conferências${counts.divergent + counts.findings ? ` (${counts.divergent + counts.findings})` : ""}`],
     ["indicadores", "Indicadores"],
-    ["notas", "Notas explicativas"],
-    ["valores", "Valores lidos"],
-    ["arquivos", "Arquivos"],
+    ...(rules ? [["resumo", "Avaliação"]] : []),
+    ["arquivos", rules ? "Arquivos e IA" : "Arquivos"],
   ] : [];
 
   return (
@@ -303,7 +328,8 @@ function Detail({ id }) {
 
       {running && <Progress item={item} />}
       {item.status === "falhou" && <Callout tone="danger">{item.error}</Callout>}
-      {!done && !running && <Prepare item={item} configured={meta.data.configured} onChange={load} />}
+      {!done && !running && <RulesStart item={item} support={support} onDone={(result) => { setItem(result); setTab("notas"); }} />}
+      {!done && !running && <Prepare item={item} configured={meta.data.configured} usage={meta.data.usage} onChange={load} />}
 
       {done && (
         <>
@@ -313,9 +339,12 @@ function Detail({ id }) {
           {tab === "resumo" && <Summary item={item} counts={counts} onOpen={setTab} />}
           {tab === "conferencias" && <Checks item={item} />}
           {tab === "indicadores" && <Indicators item={item} />}
-          {tab === "notas" && <NotesEditor item={item} onSaved={(revision, notes) => setItem({ ...item, notes, notes_revision: revision })} />}
-          {tab === "valores" && <Values item={item} catalog={meta.data.fields} onSaved={(result) => { setItem({ ...item, ...result }); toast("Valores salvos. Indicadores e conferências recalculados."); }} />}
-          {tab === "arquivos" && <Prepare item={item} configured={meta.data.configured} onChange={load} rerun />}
+          {tab === "notas" && <NotesEditor key={item.notes_revision} item={item} support={support}
+            onSaved={(revision, notes) => setItem({ ...item, notes, notes_revision: revision, updated_at: new Date().toISOString() })}
+            onReplaced={setItem} />}
+          {tab === "valores" && <Values item={item} catalog={meta.data.fields} support={support}
+            onSaved={(result) => { setItem({ ...item, ...result, updated_at: new Date().toISOString() }); toast("Valores salvos. Indicadores, conferências e notas recalculados."); }} />}
+          {tab === "arquivos" && <Prepare item={item} configured={meta.data.configured} usage={meta.data.usage} onChange={load} rerun />}
         </>
       )}
 
@@ -344,7 +373,7 @@ function Progress({ item }) {
   );
 }
 
-function Prepare({ item, configured, onChange, rerun }) {
+function Prepare({ item, configured, usage, onChange, rerun }) {
   const toast = useToast();
   const input = useRef(null);
   const [statement, setStatement] = useState("completo");
@@ -439,9 +468,10 @@ function Prepare({ item, configured, onChange, rerun }) {
             <textarea className="textarea" rows={8} maxLength={4000} value={context} onChange={(event) => setContext(event.target.value)} />
           </Field>
           {!configured && <Callout tone="warning">A IA ainda não foi configurada no servidor. Avise a administração.</Callout>}
-          <Button variant="primary" icon={rerun ? RefreshCw : Sparkles} disabled={!configured || item.files.length === 0 || uploading.length > 0}
+          {usage?.blocked && <Callout tone="warning">{LIMIT_REACHED}</Callout>}
+          <Button variant="primary" icon={rerun ? RefreshCw : Sparkles} disabled={!configured || usage?.blocked || item.files.length === 0 || uploading.length > 0}
             loading={busy} onClick={() => (rerun ? setConfirm(true) : analyse())}>
-            {rerun ? "Analisar de novo" : "Analisar com IA"}
+            {rerun && item.model !== "regras" ? "Analisar de novo" : "Analisar com IA"}
           </Button>
           <Privacy />
         </div>
@@ -449,7 +479,7 @@ function Prepare({ item, configured, onChange, rerun }) {
       {confirm && (
         <Dialog title="Analisar de novo" onClose={() => setConfirm(false)}
           footer={<><Button onClick={() => setConfirm(false)}>Cancelar</Button><Button variant="primary" icon={RefreshCw} loading={busy} onClick={analyse}>Analisar de novo</Button></>}>
-          <p>Uma nova análise substitui os valores lidos, as conferências e as notas atuais, inclusive o que você editou. Copie as notas antes, se quiser guardar.</p>
+          <p>Uma nova análise substitui os valores, as conferências e as notas atuais, inclusive o que você editou. As notas atuais ficam no histórico de versões e podem ser recuperadas.</p>
         </Dialog>
       )}
     </div>
@@ -479,9 +509,9 @@ function Summary({ item, counts, onOpen }) {
       </div>
       <div className="grid grid-main">
         <Card title="Leitura geral" description="Rascunho para você; não vai para a publicação.">
-          <p className="balance-text">{item.summary || "—"}</p>
+          <p className="balance-text">{item.summary || (item.model === "regras" ? "Notas montadas pelos modelos, sem IA. Indicadores e conferências usam os valores digitados." : "—")}</p>
           {extraction.observacoes && <Callout tone="warning">{extraction.observacoes}</Callout>}
-          {extraction.editado && <p className="subtle">Você corrigiu valores lidos depois da análise. Indicadores e conferências já usam os valores corrigidos; as notas não foram reescritas.</p>}
+          {extraction.editado && item.model !== "regras" && <p className="subtle">Você corrigiu valores lidos depois da análise. Indicadores, conferências e campos vinculados já usam os valores corrigidos; números escritos pela IA no texto das notas não mudam.</p>}
         </Card>
         <Card title="Pendências para as notas" description="O que só você pode completar ou resolver antes de publicar.">
           {item.pending.length === 0 ? <p className="subtle">Nenhuma pendência apontada.</p> : (
@@ -583,140 +613,6 @@ function Indicators({ item }) {
       </div>
     </Card>
   ));
-}
-
-function notesText(notes) {
-  return notes.map((note, index) => `Nota ${index + 1} – ${note.title}\n\n${note.text.trim()}`).join("\n\n\n");
-}
-
-function NotesEditor({ item, onSaved }) {
-  const toast = useToast();
-  const [notes, setNotes] = useState(item.notes);
-  const [busy, setBusy] = useState(false);
-  const dirty = JSON.stringify(notes) !== JSON.stringify(item.notes);
-  const missing = notes.reduce((total, note) => total + (note.text.match(/\[COMPLETAR/g)?.length ?? 0), 0);
-
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const warn = (event) => { event.preventDefault(); event.returnValue = ""; };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
-  const update = (index, change) => setNotes((current) => current.map((note, position) => (position === index ? { ...note, ...change } : note)));
-  const move = (index, step) => setNotes((current) => {
-    const next = [...current];
-    [next[index], next[index + step]] = [next[index + step], next[index]];
-    return next;
-  });
-
-  const save = async () => {
-    setBusy(true);
-    try {
-      const { revision } = await api(`${BASE}/${item.id}/notas`, { method: "PUT", body: { notes, revision: item.notes_revision } });
-      onSaved(revision, notes);
-      toast("Notas salvas.");
-    } catch (failure) {
-      toast(failure.message, "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(notesText(notes));
-      toast("Notas copiadas. Cole no Word ou no sistema contábil.");
-    } catch {
-      toast("O navegador não deixou copiar. Selecione o texto manualmente.", "error");
-    }
-  };
-
-  return (
-    <>
-      <div className="balance-toolbar">
-        <p className="subtle">
-          {missing ? `${missing} ${missing === 1 ? "trecho marcado" : "trechos marcados"} com [COMPLETAR] para você preencher. ` : ""}
-          A numeração segue a ordem abaixo.
-        </p>
-        <div className="row">
-          <Button icon={Copy} onClick={copy}>Copiar todas</Button>
-          <Button variant="primary" icon={Save} loading={busy} disabled={!dirty} onClick={save}>Salvar notas</Button>
-        </div>
-      </div>
-      {notes.map((note, index) => (
-        <Card key={index} className="balance-note">
-          <div className="balance-note-head">
-            <span className="balance-note-number">Nota {index + 1}</span>
-            <input className="input" value={note.title} maxLength={200} aria-label={`Título da nota ${index + 1}`} onChange={(event) => update(index, { title: event.target.value })} />
-            <IconButton label="Subir nota" icon={ArrowUp} disabled={index === 0} onClick={() => move(index, -1)} />
-            <IconButton label="Descer nota" icon={ArrowDown} disabled={index === notes.length - 1} onClick={() => move(index, 1)} />
-            <IconButton label="Remover nota" icon={Trash2} onClick={() => setNotes((current) => current.filter((_, position) => position !== index))} />
-          </div>
-          <textarea className="textarea balance-note-text" value={note.text} maxLength={30000} aria-label={`Texto da nota ${index + 1}`}
-            rows={Math.min(24, Math.max(6, Math.ceil(note.text.length / 90) + note.text.split("\n").length))}
-            onChange={(event) => update(index, { text: event.target.value })} />
-        </Card>
-      ))}
-      <Button icon={Plus} onClick={() => setNotes((current) => [...current, { title: "Nova nota", text: "" }])} disabled={notes.length >= 60}>Adicionar nota</Button>
-    </>
-  );
-}
-
-function Values({ item, catalog, onSaved }) {
-  const toast = useToast();
-  const initial = useMemo(() => Object.fromEntries(Object.entries(catalog).map(([section, { fields }]) => [section,
-    Object.fromEntries(fields.map(({ key }) => {
-      const value = item.extraction?.valores?.[section]?.[key];
-      return [key, value === null || value === undefined ? "" : decimal.format(value)];
-    }))])), [catalog, item.extraction]);
-  const [form, setForm] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const sources = item.extraction?.fontes ?? {};
-  const invalid = Object.values(form).some((fields) => Object.values(fields).some((text) => Number.isNaN(parseAmount(text))));
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-
-  const save = async () => {
-    setBusy(true);
-    try {
-      const values = Object.fromEntries(Object.entries(form).map(([section, fields]) => [section,
-        Object.fromEntries(Object.entries(fields).map(([key, text]) => [key, parseAmount(text)]))]));
-      onSaved(await api(`${BASE}/${item.id}/valores`, { method: "PUT", body: { values } }));
-    } catch (failure) {
-      toast(failure.message, "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <div className="balance-toolbar">
-        <p className="subtle">Valores lidos pela IA, em reais. Corrija o que estiver errado e salve: indicadores e conferências são recalculados na hora. Campo vazio = não encontrado.</p>
-        <Button variant="primary" icon={Save} loading={busy} disabled={!dirty || invalid} onClick={save}>Salvar e recalcular</Button>
-      </div>
-      <div className="grid grid-2">
-        {Object.entries(catalog).map(([section, { title, fields }]) => (
-          <Card key={section} title={title}>
-            <div className="balance-values">
-              {fields.map(({ key, label }) => {
-                const text = form[section][key];
-                const wrong = Number.isNaN(parseAmount(text));
-                return (
-                  <label key={key} className="balance-value">
-                    <span>{label}{sources[`${section}.${key}`] && <small className="subtle"> · {sources[`${section}.${key}`]}</small>}</span>
-                    <input className="input num" inputMode="decimal" value={text} aria-invalid={wrong || undefined}
-                      onChange={(event) => setForm({ ...form, [section]: { ...form[section], [key]: event.target.value } })} />
-                    {wrong && <small className="error">Use o formato 1.234.567,89</small>}
-                  </label>
-                );
-              })}
-            </div>
-          </Card>
-        ))}
-      </div>
-    </>
-  );
 }
 
 function Feedback({ item }) {

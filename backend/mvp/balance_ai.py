@@ -4,7 +4,10 @@ Duas etapas, ambas com saída em JSON validado por esquema:
 1. leitura: a IA lê os demonstrativos e devolve os valores (campos de balance_rules.FIELDS) e achados;
 2. redação: com os valores, indicadores e conferências calculados no Python, a IA redige o resumo e o
    rascunho das notas explicativas, marcando o que o contador precisa completar.
-Os documentos vão no mesmo prefixo nas duas chamadas, então a segunda reaproveita o cache de prompt.
+Cache de contexto: as duas chamadas mandam o mesmo prefixo (instruções do sistema + documentos) e o mesmo esquema
+de saída (com uma parte para cada etapa), só a tarefa muda no fim. Assim a redação lê os documentos do cache
+(cerca de 5% do preço) quando começa até 5 minutos depois do início da leitura.
+Cada chamada devolve os tokens usados e o custo estimado, que a API grava em naap_auth.ai_usage.
 A chave fica em arquivo de segredo no servidor (NAAP_AI_KEY_FILE); o navegador nunca fala com a API.
 """
 import base64
@@ -38,8 +41,30 @@ STATEMENTS = {
 }
 
 
+# US$ por milhão de tokens (entrada, saída) e fator de leitura do cache. Escrita no cache de 5 min = 1,25 x entrada.
+# Modelos fora da lista (ex.: o modelo de reserva usado após uma recusa) usam o preço do modelo principal.
+PRICES = {
+    "claude-opus-5-5": (4.0, 20.0, 0.05),
+    "claude-opus-5": (5.0, 25.0, 0.1),
+    "claude-opus-4-8": (5.0, 25.0, 0.1),
+    "claude-sonnet-5-5": (2.0, 10.0, 0.05),
+    "claude-fable-5-2": (8.0, 40.0, 0.025),
+}
+
+
 class AiError(Exception):
-    """Falha com mensagem pronta para o contador."""
+    """Falha com mensagem pronta para o contador; usage traz os tokens já gastos, se a resposta chegou."""
+
+    def __init__(self, message: str, usage: dict | None = None):
+        super().__init__(message)
+        self.usage = usage
+
+
+def cost_usd(model: str, input_tokens: int, output_tokens: int, cache_read: int, cache_write: int) -> float:
+    price_in, price_out, read_factor = PRICES.get(model, PRICES.get(MODEL, PRICES["claude-opus-5-5"]))
+    total = (input_tokens * price_in + output_tokens * price_out + cache_read * price_in * read_factor
+             + cache_write * price_in * 1.25)
+    return round(total / 1_000_000, 6)
 
 
 def api_key() -> str | None:
@@ -199,6 +224,11 @@ def drafting_schema() -> dict:
     })
 
 
+def output_schema() -> dict:
+    # Um esquema só para as duas etapas: trocar o formato de saída entre chamadas invalidaria o cache dos documentos.
+    return _object({"leitura": extraction_schema(), "redacao": drafting_schema()})
+
+
 # ---------- Prompts ----------
 
 SYSTEM = """Você é contador público sênior e apoia uma assessoria de contabilidade pública que atende prefeituras, \
@@ -240,7 +270,9 @@ contas apontaria: totais que não somam, saldos invertidos (natureza contrária)
 estar, ausência de depreciação com imobilizado relevante, ausência de provisões ou do quadro do superávit \
 financeiro, divergências entre quadros, assinaturas/identificação ausentes. Cada achado precisa de evidência \
 concreta (valor, quadro e página). Não repita as conferências aritméticas básicas entre BO, BF, BP e DVP: o \
-sistema já faz essas conferências a partir dos valores que você extrair. Lista vazia se não houver achados."""
+sistema já faz essas conferências a partir dos valores que você extrair. Lista vazia se não houver achados.
+
+Esta etapa preenche só "leitura". Em "redacao", devolva "resumo" vazio e listas vazias: a redação é feita depois."""
 
 DRAFTING_TASK = """Tarefa: redija o resumo da análise e o rascunho das notas explicativas às demonstrações \
 contábeis do cliente "{client}", exercício {year}, com base nos demonstrativos anexados e nos dados abaixo, \
@@ -281,7 +313,10 @@ autorização para emissão, responsáveis, eventos subsequentes, políticas esp
 quando o contador informou a causa.
 - Não cite números de artigos, resoluções ou acórdãos de que não tenha certeza.
 
-"pendencias": lista do que o contador precisa completar ou resolver, indicando a nota (ou "Geral")."""
+"pendencias": lista do que o contador precisa completar ou resolver, indicando a nota (ou "Geral").
+
+Esta etapa preenche só "redacao". A leitura já foi feita: em "leitura", devolva textos vazios, exercício 0, \
+"consolidado" = "nao_identificado" e listas vazias."""
 
 
 # ---------- Chamada ----------
@@ -293,7 +328,22 @@ def client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=key, timeout=900, max_retries=2)
 
 
-def _request(api: anthropic.Anthropic, documents: list[dict], task: str, schema: dict, max_tokens: int):
+def usage_from(message) -> dict:
+    usage = message.usage
+    data = {
+        "model": message.model,
+        "input_tokens": usage.input_tokens or 0,
+        "output_tokens": usage.output_tokens or 0,
+        "cache_read_input_tokens": usage.cache_read_input_tokens or 0,
+        "cache_creation_input_tokens": usage.cache_creation_input_tokens or 0,
+    }
+    data["cost_usd"] = cost_usd(data["model"], data["input_tokens"], data["output_tokens"],
+                                data["cache_read_input_tokens"], data["cache_creation_input_tokens"])
+    return data
+
+
+def _request(api: anthropic.Anthropic, documents: list[dict], task: str, part: str, max_tokens: int):
+    # Prefixo estável (sistema + documentos, com o ponto de cache no último documento); só a tarefa varia no fim.
     content = [dict(block) for block in documents]
     content[-1]["cache_control"] = {"type": "ephemeral"}
     content.append({"type": "text", "text": task})
@@ -303,7 +353,7 @@ def _request(api: anthropic.Anthropic, documents: list[dict], task: str, schema:
             max_tokens=max_tokens,
             system=SYSTEM,
             messages=[{"role": "user", "content": content}],
-            output_config={"effort": "high", "format": {"type": "json_schema", "schema": schema}},
+            output_config={"effort": "high", "format": {"type": "json_schema", "schema": output_schema()}},
             # Se o modelo principal recusar por política, a API refaz no modelo recomendado.
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
@@ -323,31 +373,27 @@ def _request(api: anthropic.Anthropic, documents: list[dict], task: str, schema:
         raise AiError("O serviço de IA está instável agora. Tente de novo em alguns minutos.") from exc
     except anthropic.APIConnectionError as exc:
         raise AiError("Sem conexão com o serviço de IA. Tente de novo em alguns minutos.") from exc
+    usage = usage_from(message)
     if message.stop_reason == "refusal":
-        raise AiError("A IA recusou processar estes documentos. Revise os arquivos enviados.")
+        raise AiError("A IA recusou processar estes documentos. Revise os arquivos enviados.", usage)
     if message.stop_reason == "max_tokens":
-        raise AiError("A resposta da IA ficou longa demais. Envie menos documentos por análise.")
+        raise AiError("A resposta da IA ficou longa demais. Envie menos documentos por análise.", usage)
     text = "".join(block.text for block in message.content if block.type == "text")
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise AiError("A IA devolveu uma resposta incompleta. Tente de novo.") from exc
-    usage = message.usage
-    return data, {
-        "model": message.model,
-        "input_tokens": usage.input_tokens,
-        "output_tokens": usage.output_tokens,
-        "cache_read_input_tokens": usage.cache_read_input_tokens or 0,
-        "cache_creation_input_tokens": usage.cache_creation_input_tokens or 0,
-    }
+        data = json.loads(text)[part]
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise AiError("A IA devolveu uma resposta incompleta. Tente de novo.", usage) from exc
+    if not isinstance(data, dict):
+        raise AiError("A IA devolveu uma resposta incompleta. Tente de novo.", usage)
+    return data, usage
 
 
 def extract(api, documents: list[dict], client_name: str, year: int):
-    return _request(api, documents, EXTRACTION_TASK.format(client=client_name, year=year), extraction_schema(), 32000)
+    return _request(api, documents, EXTRACTION_TASK.format(client=client_name, year=year), "leitura", 32000)
 
 
 def draft(api, documents: list[dict], client_name: str, year: int, data: dict, context: str):
     task = DRAFTING_TASK.format(client=client_name, year=year,
                                 data=json.dumps(data, ensure_ascii=False, indent=1),
                                 context=context.strip() or "(nenhuma informação adicional)")
-    return _request(api, documents, task, drafting_schema(), 64000)
+    return _request(api, documents, task, "redacao", 64000)

@@ -20,6 +20,7 @@ import Structure from "./pages/admin/Structure.jsx";
 import GroupMap from "./pages/admin/GroupMap.jsx";
 import Activity from "./pages/admin/Activity.jsx";
 import Administrators from "./pages/admin/Administrators.jsx";
+import AiUsage from "./pages/admin/AiUsage.jsx";
 import Backups from "./pages/admin/Backups.jsx";
 import SuggestionBoard from "./pages/admin/SuggestionBoard.jsx";
 import RoutineStandards from "./pages/admin/RoutineStandards.jsx";
@@ -53,6 +54,7 @@ const ROUTES = {
   "/gestao/atividade": { title: "Log de atividade", element: Activity, roles: ["admin"] },
   "/gestao/administradores": { title: "Administradores", element: Administrators, roles: ["admin"] },
   "/gestao/backup": { title: "Backup e restauração", element: Backups, roles: ["admin"] },
+  "/gestao/ia": { title: "Consumo de IA", element: AiUsage, roles: ["admin"] },
   "/gestao/sugestoes": { title: "Sugestões", element: SuggestionBoard, roles: ["admin"] },
   "/gestao/rotinas": { title: "Procedimentos padrão", element: RoutineStandards, roles: ["admin"] },
   "/rotinas": { title: "Rotinas e POPs", element: Routines, roles: ["lider", "contador"] },

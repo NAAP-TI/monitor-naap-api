@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown, ArrowUp, BookOpen, Check, CircleHelp, Copy, Pencil, Plus, Search, Send, Sparkles, Trash2, UserPlus, Users,
-  ListChecks, Play, Archive, Undo2,
+  ListChecks, Play, Archive, Undo2, Wand2,
 } from "lucide-react";
 import { api } from "../api.js";
 import { useProfile } from "../App.jsx";
 import {
   Badge, Button, Callout, Card, Dialog, Empty, Field, IconButton, LoadingCard, formatDate, timeAgo, useLoad, useToast,
 } from "../components/ui.jsx";
+import { FREQUENCY } from "../components/suggestions.jsx";
 
 export const KIND = {
   checklist: { label: "Checklist", icon: ListChecks },
@@ -237,12 +238,90 @@ function StartDialog({ item, team, assign, onClose, onDone }) {
   );
 }
 
+// ---------- Pedido de validação automática ao dev ----------
+// Vai para o canal de sugestões (Gestão > Sugestões): o dev avalia e transforma o passo em conferência automática.
+
+function ValidationRequest({ item, onClose }) {
+  const toast = useToast();
+  const [steps, setSteps] = useState([]);
+  const [expected, setExpected] = useState("");
+  const [source, setSource] = useState("");
+  const [frequency, setFrequency] = useState("mensal");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const chosen = item.items.filter((step) => steps.includes(step.id));
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!chosen.length) { setError("Marque ao menos um passo."); return; }
+    setBusy(true);
+    setError("");
+    const problem = [`Quero que o sistema confira automaticamente estes passos do ${KIND[item.kind].label.toLowerCase()} "${item.title}":`,
+      ...chosen.map((step) => `- ${step.text}${step.hint ? ` (${step.hint})` : ""}`)].join("\n").slice(0, 4000);
+    try {
+      const created = await api("/api/sugestoes", { method: "POST", body: {
+        kind: "melhoria", area: "Rotinas e POPs", title: `Validação automática: ${item.title}`.slice(0, 120), problem,
+        current_process: source, expected, examples: "", rules: item.reference ?? "", frequency,
+        reach: { pessoal: "so_eu", grupo: "meu_grupo", padrao: "todos" }[item.scope], impact: "medio",
+      } });
+      toast(`Pedido enviado como sugestão #${created.number}. Você acompanha em Sugerir melhoria e pelo sino.`);
+      window.dispatchEvent(new Event("naap-sugestoes"));
+      onClose();
+    } catch (failure) {
+      setError(failure.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      title="Pedir validação automática"
+      onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit" form="validation-form" loading={busy} icon={Send}>Enviar ao dev</Button></>}
+    >
+      <form id="validation-form" className="stack" onSubmit={submit}>
+        <p className="muted">Marque os passos que o sistema poderia conferir sozinho (ex.: saldo do extrato igual ao contábil, prazo do RREO, limite de pessoal). O pedido vai para a equipe de desenvolvimento, que responde pelo canal de sugestões.</p>
+        {error && <div className="callout danger" role="alert">{error}</div>}
+        <div className="field">
+          <span>Passos</span>
+          <div className="stack" style={{ gap: 6 }}>
+            {item.items.map((step) => (
+              <label key={step.id} className="check-card">
+                <input type="checkbox" checked={steps.includes(step.id)}
+                  onChange={(event) => setSteps(event.target.checked ? [...steps, step.id] : steps.filter((id) => id !== step.id))} />
+                <span>{step.text}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+        <Field label="O que o sistema deveria conferir" hint="A regra: o que comparar, qual limite, o que é erro.">
+          <textarea className="textarea" rows={4} value={expected} onChange={(event) => setExpected(event.target.value)} required minLength={10} maxLength={4000}
+            placeholder="Ex.: comparar o saldo do extrato do último dia do mês com o saldo contábil da conta e avisar se a diferença passar de R$ 0,01." />
+        </Field>
+        <Field label="De onde vêm os dados hoje" hint="Sistema, relatório ou planilha que você usa para conferir.">
+          <textarea className="textarea" rows={2} value={source} onChange={(event) => setSource(event.target.value)} required minLength={3} maxLength={4000}
+            placeholder="Ex.: extrato em PDF do banco e balancete do sistema contábil." />
+        </Field>
+        <div className="field">
+          <span>Com que frequência</span>
+          <div className="segmented" role="radiogroup" aria-label="Frequência">
+            {Object.entries(FREQUENCY).map(([key, label]) => (
+              <button key={key} type="button" role="radio" aria-checked={frequency === key} aria-pressed={frequency === key} onClick={() => setFrequency(key)}>{label}</button>
+            ))}
+          </div>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 // ---------- Visualização ----------
 
 function ItemView({ item: summary, lead, team, onClose, onChanged, onEdit, onDuplicate }) {
   const toast = useToast();
   const detail = useLoad(() => api(`/api/rotinas/itens/${summary.id}`), [summary.id]);
   const [starting, setStarting] = useState(null);
+  const [validating, setValidating] = useState(false);
   const [busy, setBusy] = useState("");
   const item = detail.data ?? summary;
 
@@ -290,6 +369,16 @@ function ItemView({ item: summary, lead, team, onClose, onChanged, onEdit, onDup
           <h3 className="rt-title">{item.title}</h3>
           <RoutineContent item={item} />
           {item.proposal === "recusada" && item.review_note && <Callout tone="warning">Resposta da administração: {item.review_note}</Callout>}
+          {item.kind !== "faq" && detail.data?.items.length > 0 && (
+            <div className="rt-automate">
+              <Wand2 size={18} aria-hidden="true" />
+              <div className="grow">
+                <strong>Algum passo dá para o sistema conferir sozinho?</strong>
+                <span className="subtle">Peça ao dev uma validação automática. O pedido entra no canal de sugestões.</span>
+              </div>
+              <Button size="sm" onClick={() => setValidating(true)}>Pedir validação</Button>
+            </div>
+          )}
           {item.editable && (
             <div className="row rt-manage">
               {lead && item.scope === "grupo" && (item.proposal === "pendente"
@@ -300,6 +389,7 @@ function ItemView({ item: summary, lead, team, onClose, onChanged, onEdit, onDup
           )}
         </div>
       )}
+      {validating && <ValidationRequest item={detail.data} onClose={() => setValidating(false)} />}
       {starting && <StartDialog item={item} team={team} assign={starting === "team"} onClose={() => setStarting(null)} onDone={() => { setStarting(null); onClose(); onChanged("tarefas"); }} />}
     </Dialog>
   );
