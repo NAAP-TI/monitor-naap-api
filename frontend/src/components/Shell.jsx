@@ -9,16 +9,14 @@ import { Link, useRouter } from "../router.jsx";
 import AlertsMenu from "./AlertsMenu.jsx";
 import { IconButton, RoleBadge, displayName, initials } from "./ui.jsx";
 
-// Menu agrupado pelo ciclo de trabalho: acompanhar, produzir, falar com a equipe e consultar.
+// Menu agrupado pelo ciclo de trabalho: entrada e carteira, produzir, falar com a equipe e consultar.
 // Grupo sem título (null) fica no topo, sem rótulo.
+const CARTEIRA = ["/carteira", "Minha carteira", Briefcase];
 const WORK = {
-  carteira: ["Carteira", [
-    ["/carteira", "Minha carteira", Briefcase],
-    ["/licitacoes", "Licitações", FileSearch],
-  ]],
   producao: ["Produção contábil", [
     ["/balancos", "Análise de balanços", FileSpreadsheet],
     ["/notas", "Notas explicativas", FileText],
+    ["/licitacoes", "Licitações", FileSearch],
   ]],
   equipe: ["Equipe", [
     ["/avisos", "Avisos", Megaphone, "notices"],
@@ -42,9 +40,9 @@ const NAV = {
       ["/avisos", "Avisos", Megaphone, "notices"],
       ["/gestao/sugestoes", "Sugestões", Lightbulb, "suggestions"],
     ]],
-    ["Padrões e operação", [
+    // Licitações não aparece aqui: o admin testa e administra pela página Ferramentas (Consulta ao PNCP).
+    ["Padrões e ferramentas", [
       ["/gestao/rotinas", "Procedimentos padrão", ClipboardCheck, "routines"],
-      ["/licitacoes", "Licitações", FileSearch],
       ["/ferramentas", "Ferramentas", Wrench],
     ]],
     ["Sistema", [
@@ -55,8 +53,7 @@ const NAV = {
     ]],
   ],
   lider: [
-    [null, [["/", "Painel", Home]]],
-    WORK.carteira,
+    [null, [["/", "Painel", Home], CARTEIRA]],
     WORK.producao,
     WORK.equipe,
     ["Liderança", [
@@ -66,8 +63,7 @@ const NAV = {
     WORK.consulta,
   ],
   contador: [
-    [null, [["/", "Meu dia", Home]]],
-    WORK.carteira,
+    [null, [["/", "Meu dia", Home], CARTEIRA]],
     WORK.producao,
     WORK.equipe,
     WORK.consulta,

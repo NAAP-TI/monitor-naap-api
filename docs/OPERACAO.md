@@ -59,10 +59,10 @@ Não use `NAAP_PUBLIC_ORIGIN` na homologação. Ele é o modo de produção: des
 
 Com o Access ativo, quem abre `https://monitor.dcnaap.com.br` primeiro confirma o e-mail com um código enviado pela Cloudflare, e só depois vê a tela de login. A aplicação confere isso por conta própria (`backend/mvp/access.py`): com `NAAP_ACCESS_TEAM_DOMAIN` e `NAAP_ACCESS_AUD` definidos, toda requisição pelo endereço do túnel sem token válido do Access (cabeçalho `Cf-Access-Jwt-Assertion`, assinatura da equipe, audiência da aplicação, dentro da validade) recebe 403. Se o Access for desligado por engano no painel, o sistema fica fechado em vez de aberto. O túnel SSH (`http://127.0.0.1:8011`) não passa por essa conferência. O administrador geral e a Gestão pelo túnel exigem ainda o e-mail do token em `NAAP_ACCESS_ADMIN_EMAILS`. A senha continua obrigatória para todos.
 
-1. Cloudflare Zero Trust > Settings > Authentication: confirme que **One-time PIN** está habilitado (vem ligado por padrão).
-2. Zero Trust > Access > Applications > Add an application > **Self-hosted**: nome "NAAP Monitor", domínio `monitor.dcnaap.com.br` (caminho vazio, vale para o site inteiro), duração da sessão de 24 horas.
+1. Cloudflare Zero Trust > Integrations > Identity providers > Add new identity provider > **One-time PIN** (não vem ligado por padrão).
+2. Zero Trust > Access controls > Applications > Create new application > **Self-hosted and private** > Add public hostname: nome "NAAP Monitor", domínio `monitor.dcnaap.com.br` (caminho vazio, vale para o site inteiro), duração da sessão de 24 horas.
 3. Política **Allow**, regra Include > Emails com o e-mail de cada contador, líder e administrador (ou "Emails ending in" `@naap.com.br`, se todos usam esse domínio). Quem não estiver na lista não recebe o código.
-4. Na aplicação criada, aba Overview, copie o **Application Audience (AUD) Tag**. O **Team domain** (`<equipe>.cloudflareaccess.com`) aparece em Settings > Custom Pages.
+4. Em Access controls > Applications > (a aplicação) > Edit > Additional settings, copie o **Application Audience (AUD) Tag**. O nome da equipe aparece em Zero Trust > Settings > Team name and domain (o domínio é `<equipe>.cloudflareaccess.com`).
 5. No `cloudflared`, não defina `httpHostHeader`, porque a aplicação precisa receber o nome original.
 6. No servidor, acrescente ao `homolog.env` (valores de exemplo):
 
