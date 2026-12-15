@@ -49,6 +49,8 @@ ssh -N -L 8011:127.0.0.1:8011 tinaap@192.168.15.5
 
 Com o túnel aberto, acesse `http://127.0.0.1:8011/`. A homologação usa a porta 8011. Uma stack de produção normalmente usa a 8010. Os detalhes, inclusive o que fazer quando o SSH falha, estão em [docs/OPERACAO.md](docs/OPERACAO.md).
 
+Pela internet, a equipe usa `https://monitor.dcnaap.com.br` (Cloudflare Tunnel). O endereço fica atrás do Cloudflare Access: primeiro a pessoa confirma o e-mail autorizado com um código, depois faz o login do sistema. A configuração e o cadastro de novos e-mails estão em [docs/OPERACAO.md](docs/OPERACAO.md) §2.1 e §2.2.
+
 ## Auditoria de segurança
 
 Sob demanda, peça ao Claude Code: "use o agente seguranca" (definido em `.claude/agents/seguranca.md`). Ele sobe uma cópia descartável (`tests/security/stack.sh`, Linux), ataca a aplicação com `tests/security/audit.py` (sessão, força bruta, CSRF, IDOR entre grupos, SQL injection, XSS, backup malicioso, segredos, dependências, riscos de IA) e entrega os achados com a correção. Contra a homologação, só pelo túnel e com `--somente-leitura`.

@@ -53,7 +53,7 @@ Pelo endereço do túnel entram contadores e líderes, com cookie `Secure`. O ad
 
 Não use `NAAP_PUBLIC_ORIGIN` na homologação. Ele é o modo de produção: desliga a Gestão de vez, exige HTTPS em todas as origens (o acesso pelo túnel SSH deixa de logar) e o deploy (`update-admin.sh`) recusa o arquivo.
 
-**Enquanto o Cloudflare Access não estiver ativo, o endereço fica aberto na internet, protegido só pelo login.** Não divulgue o link antes de concluir o §2.2.
+Desde 2026-12-15 o Cloudflare Access está ativo em `monitor.dcnaap.com.br` (aplicação Self-hosted, política Allow "E-mails Certificados", login por One-time PIN): ninguém chega à tela de login sem antes confirmar um e-mail autorizado. Se o Access for removido no painel, o endereço volta a ficar aberto, protegido só pelo login, a menos que as variáveis do §2.2 estejam no `homolog.env` (aí a aplicação recusa tudo com 403).
 
 ### 2.2 Cloudflare Access (Zero Trust)
 
@@ -78,6 +78,8 @@ Com o Access ativo, quem abre `https://monitor.dcnaap.com.br` primeiro confirma 
 7. Faça o deploy (as variáveis já são repassadas pelo `compose.mvp.yaml`). Entre em `https://monitor.dcnaap.com.br`: deve aparecer a tela da Cloudflare pedindo o e-mail. Uma aba anônima sem o código deve ficar nessa tela; `/cdn-cgi/access/get-identity` mostra o e-mail validado.
 
 Se alguém autorizado receber "Acesso negado: entre pelo Cloudflare Access", `docker logs` do serviço `mvp` mostra "Token do Cloudflare Access recusado" com o motivo (audiência, emissor ou validade). O servidor precisa de saída HTTPS para `<equipe>.cloudflareaccess.com`, de onde vêm as chaves públicas (guardadas por uma hora).
+
+Para dar acesso a alguém novo: inclua o e-mail na política "E-mails Certificados" (Access controls > Policies) **e** crie a conta no sistema (Gestão > Pessoas e acessos). Para tirar o acesso: remova o e-mail da política e desative a conta. A sessão do Access dura 24 horas, então quem já entrou pode continuar até ela expirar. Para cortar na hora, abra a pessoa na lista de usuários do Zero Trust e use **Revoke session**.
 
 ## 3. Atualizar a homologação
 
