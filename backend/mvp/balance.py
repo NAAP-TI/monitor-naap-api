@@ -19,7 +19,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, auth, balance_ai, balance_rules
+from . import accounts, auth, balance_ai, balance_notes, balance_rules
 
 router = APIRouter(prefix="/api/balancos")
 log = logging.getLogger("naap.balance")
@@ -57,6 +57,11 @@ class Note(Strict):
 class NotesIn(Strict):
     notes: list[Note] = Field(max_length=60)
     revision: int = Field(ge=0, le=2147483647)
+
+
+class ValuesIn(Strict):
+    values: dict[str, dict[str, float | None]]
+    previous: dict[str, dict[str, float | None]] | None = None
 
 
 class FeedbackIn(Strict):
@@ -195,6 +200,36 @@ def save_notes(analysis: UUID, payload: NotesIn, session: Session, request: Requ
     revision = call("SELECT naap_auth.balance_notes(%s, %s, %s, %s)", session.digest, analysis, Jsonb(notes),
                     payload.revision)
     return {"revision": revision}
+
+
+@router.put("/{analysis}/valores")
+def save_values(analysis: UUID, payload: ValuesIn, session: Session, request: Request):
+    """Contador corrige ou digita valores (atual e anterior): tudo é recalculado sem nova chamada à IA.
+
+    Uma análise sem IA passa a "concluída" aqui (modelo "regras").
+    """
+    writing(request, session)
+    item = call("SELECT naap_auth.balance_get(%s, %s)", session.digest, analysis)
+    values, previous = balance_notes.with_previous(balance_rules.clean_values(payload.values), payload.previous)
+    values, indicators, checks = balance_rules.evaluate(values)
+    base = item.get("extraction") or {"entidade": {}, "demonstrativos": [], "fontes": {}, "observacoes": ""}
+    extraction = {**base, "valores": values, "anteriores": previous, "editado": True}
+    item = call("SELECT naap_auth.balance_rules_save(%s, %s, %s, %s, %s)", session.digest, analysis,
+                Jsonb(extraction), Jsonb(indicators), Jsonb(checks))
+    return {key: item[key] for key in ("extraction", "indicators", "checks", "status")}
+
+
+@router.get("/{analysis}/valores/apoio")
+def values_support(analysis: UUID, session: Session):
+    """Exercício anterior já lido e, se existir, a análise do mesmo cliente no ano anterior (para copiar valores)."""
+    member(session)
+    item = call("SELECT naap_auth.balance_get(%s, %s)", session.digest, analysis)
+    previous = call("SELECT naap_auth.balance_previous(%s, %s)", session.digest, analysis)
+    if previous:
+        values = balance_rules.clean_values((previous.get("extraction") or {}).get("valores"))
+        previous = {"id": previous["id"], "year": previous["year"],
+                    "values": {section: values[section] for section in balance_notes.SECTIONS.values()}}
+    return {"previous": balance_notes.previous_of(item.get("extraction")), "previous_analysis": previous}
 
 
 @router.put("/{analysis}/avaliacao", status_code=204)

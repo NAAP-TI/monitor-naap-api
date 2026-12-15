@@ -9,13 +9,13 @@ from typing import Annotated
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import (accounts, ai_usage, auth, backup, balance, balance_notes, bid_review, demo_admin, general_admin,
-               notification_preferences, notifier, pncp, portfolio_notes, routines, storage, suggestions, validation,
+from . import (access, accounts, ai_usage, auth, backup, balance, bid_review, demo_admin, general_admin,
+               notes, notification_preferences, notifier, pncp, portfolio_notes, routines, storage, suggestions, validation,
                workspace)
 
 
@@ -32,12 +32,12 @@ class Assets(StaticFiles):
 
 FRONTEND = Path(os.environ.get("NAAP_FRONTEND_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 SPA_ROUTES = {
-    "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil", "/balancos", "/sugestoes", "/rotinas",
+    "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil", "/balancos", "/sugestoes", "/rotinas", "/notas",
     "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores", "/gestao/backup",
     "/gestao/sugestoes", "/gestao/rotinas", "/gestao/ia",
 }
 # Rotas com parâmetros no caminho (ex.: ficha de pontos de atenção /licitacoes/ficha/CNPJ/ANO/SEQUENCIAL).
-SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/")
+SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/", "/notas/")
 LEGACY_ROUTES = {"/minhas-carteiras": "/carteira", "/perfil/licitacoes": "/licitacoes", "/perfil/equipe": "/equipe"}
 
 
@@ -61,7 +61,7 @@ app.include_router(portfolio_notes.router)
 app.include_router(workspace.router)
 app.include_router(validation.router)
 app.include_router(balance.router)
-app.include_router(balance_notes.router)
+app.include_router(notes.router)
 app.include_router(bid_review.router)
 app.include_router(suggestions.router)
 app.include_router(routines.router)
@@ -79,6 +79,14 @@ fetch_lock = Lock()
 documents_lock = Lock()
 last_attempt = float("-inf")
 last_documents_attempt = float("-inf")
+
+
+@app.middleware("http")
+async def zero_trust(request: Request, call_next):
+    # Pelo túnel, com o Access configurado, nada passa sem token válido do Cloudflare Access (access.py).
+    if access.CONFIGURED and auth.via_tunnel(request) and await run_in_threadpool(access.tunnel_email, request) is None:
+        return PlainTextResponse("Acesso negado: entre pelo Cloudflare Access.", status_code=403)
+    return await call_next(request)
 
 
 @app.middleware("http")

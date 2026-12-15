@@ -1,14 +1,15 @@
-// Notas explicativas da Análise de balanços: modelos do setor público, campos vinculados aos valores, prévia,
-// histórico de versões, exercício anterior e exportação (Word e impressão/PDF). Funciona sem IA.
+// Peças compartilhadas pela ferramenta Notas explicativas (/notas) e pela Análise de balanços: editor de notas com
+// modelos do setor público, campos vinculados, prévia, histórico e exportação (Word e impressão/PDF), e a grade de
+// valores do exercício e do anterior. Funciona sem IA.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown, ArrowUp, Braces, CalendarClock, Copy, Eye, FileDown, History, LayoutTemplate, PenLine, Plus, Printer,
   Save, Search, Table2, Trash2, Undo2,
 } from "lucide-react";
 import { api, download } from "../api.js";
-import { Badge, Button, Callout, Card, Dialog, Empty, Field, IconButton, LoadingCard, formatDateTime, useToast } from "../components/ui.jsx";
+import { Badge, Button, Callout, Card, Dialog, Empty, IconButton, LoadingCard, formatDateTime, useToast } from "../components/ui.jsx";
 
-export const BASE = "/api/balancos";
+export const NOTES = "/api/notas";
 export const decimal = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const PENDING = /(\[COMPLETAR[^\]]*\])/;
 
@@ -21,60 +22,12 @@ export function parseAmount(text) {
   return Number.isFinite(value) ? value : NaN;
 }
 
-// Modelos, campos vinculados, quadros e a análise do exercício anterior. Recarrega quando a análise muda.
-export function useSupport(id, stamp, enabled = true) {
-  const [support, setSupport] = useState(null);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    let active = true;
-    api(`${BASE}/${id}/notas/apoio`).then((data) => active && setSupport(data), () => active && setSupport(null));
-    return () => { active = false; };
-  }, [id, stamp, enabled]);
-  return support;
-}
-
-// ---------- Início sem IA ----------
-
-export function RulesStart({ item, support, onDone }) {
-  const toast = useToast();
-  const [choosing, setChoosing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const previous = support?.previous_analysis;
-
-  const carry = async () => {
-    setBusy(true);
-    try {
-      onDone(await api(`${BASE}/${item.id}/notas/anterior`, { method: "POST", body: { revision: item.notes_revision ?? 0 } }));
-      toast(`Notas de ${previous.year} trazidas. Os campos vinculados já mostram os valores de ${item.year}.`);
-    } catch (failure) {
-      toast(failure.message, "error");
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Card title="Montar as notas sem IA" description="Escolha os modelos do setor público e digite os valores dos demonstrativos. As notas se preenchem sozinhas com os campos vinculados.">
-      <div className="stack">
-        <ul className="balance-pending">
-          <li>Modelos alinhados às NBC TSP, ao MCASP, à Lei 4.320/64 e ao CTSP 02, sugeridos conforme os valores informados.</li>
-          <li>Campos e quadros comparativos com o exercício anterior, atualizados a cada correção de valor.</li>
-          <li>O que só você sabe fica marcado com [COMPLETAR] para não passar despercebido.</li>
-        </ul>
-        <div className="row">
-          <Button variant="primary" icon={LayoutTemplate} disabled={!support} onClick={() => setChoosing(true)}>Escolher modelos</Button>
-          {previous?.notes > 0 && <Button icon={CalendarClock} loading={busy} onClick={carry}>Partir das notas de {previous.year}</Button>}
-        </div>
-      </div>
-      {choosing && support && <ModelsDialog item={item} support={support} fixedMode="substituir" onClose={() => setChoosing(false)} onDone={onDone} />}
-    </Card>
-  );
-}
-
 // ---------- Modelos ----------
 
-function ModelsDialog({ item, support, fixedMode, onClose, onDone }) {
+export function ModelsDialog({ doc, fixedMode, initial, onClose, onDone }) {
+  const support = doc.support;
   const toast = useToast();
-  const [selected, setSelected] = useState(() => new Set(support.models.filter((model) => model.suggested).map((model) => model.key)));
+  const [selected, setSelected] = useState(() => new Set(initial ?? support.models.filter((model) => model.suggested).map((model) => model.key)));
   const [mode, setMode] = useState(fixedMode ?? "acrescentar");
   const [busy, setBusy] = useState(false);
   const groups = useMemo(() => support.models.reduce((all, model) => {
@@ -91,7 +44,7 @@ function ModelsDialog({ item, support, fixedMode, onClose, onDone }) {
     setBusy(true);
     try {
       const models = support.models.map((model) => model.key).filter((key) => selected.has(key));
-      onDone(await api(`${BASE}/${item.id}/notas/modelos`, { method: "POST", body: { models, mode, revision: item.notes_revision ?? 0 } }));
+      onDone(await api(`${NOTES}/${doc.id}/modelos`, { method: "POST", body: { models, mode, revision: doc.notes_revision } }));
       toast(`${models.length} ${models.length === 1 ? "nota incluída" : "notas incluídas"} a partir dos modelos.`);
       onClose();
     } catch (failure) {
@@ -104,14 +57,14 @@ function ModelsDialog({ item, support, fixedMode, onClose, onDone }) {
     <Dialog title="Modelos de notas explicativas" wide onClose={onClose}
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon={LayoutTemplate} loading={busy} disabled={!selected.size} onClick={apply}>Usar {selected.size} {selected.size === 1 ? "modelo" : "modelos"}</Button></>}>
       <div className="stack">
-        <p className="subtle">Os marcados são sugeridos pelos valores desta análise. A ordem segue o CTSP 02: contexto e base de preparação primeiro, depois os itens patrimoniais com a política contábil junto, orçamento, fluxos e demais divulgações.</p>
-        {!fixedMode && item.notes?.length > 0 && (
+        <p className="subtle">Os marcados são sugeridos pelos valores e pela ficha da entidade. A ordem segue o CTSP 02: contexto e base de preparação primeiro, depois os itens patrimoniais com a política contábil junto, orçamento, fluxos e demais divulgações.</p>
+        {!fixedMode && doc.notes.length > 0 && (
           <div className="segmented" role="group" aria-label="Como incluir">
             <button type="button" aria-pressed={mode === "acrescentar"} onClick={() => setMode("acrescentar")}>Acrescentar ao fim</button>
             <button type="button" aria-pressed={mode === "substituir"} onClick={() => setMode("substituir")}>Substituir as notas atuais</button>
           </div>
         )}
-        {mode === "substituir" && item.notes?.length > 0 && <Callout tone="warning">As notas atuais vão para o histórico de versões e podem ser recuperadas.</Callout>}
+        {mode === "substituir" && doc.notes.length > 0 && <Callout tone="warning">As notas atuais vão para o histórico de versões e podem ser recuperadas.</Callout>}
         {Object.entries(groups).map(([group, models]) => (
           <fieldset key={group} className="balance-models">
             <legend>{group}</legend>
@@ -154,7 +107,7 @@ function FieldPicker({ support, onPick, onClose }) {
         </div>
         {kind === "campos" ? (
           <>
-            <p className="subtle">O campo mostra sempre o valor atual da análise: corrigiu um valor, todas as notas mudam juntas. Sem valor, ele aparece como [COMPLETAR].</p>
+            <p className="subtle">O campo mostra sempre o valor atual (valores e ficha da entidade): corrigiu um valor, todas as notas mudam juntas. Sem valor, ele aparece como [COMPLETAR].</p>
             <div className="row">
               <label className="input-icon grow">
                 <Search size={16} aria-hidden="true" />
@@ -162,7 +115,7 @@ function FieldPicker({ support, onPick, onClose }) {
               </label>
               <label className="row subtle" style={{ gap: 6 }}><input type="checkbox" checked={onlyFilled} onChange={(event) => setOnlyFilled(event.target.checked)} /> Só com valor</label>
             </div>
-            {fields.length === 0 ? <Empty title="Nenhum campo encontrado">Desmarque “Só com valor” ou digite os valores na aba Valores.</Empty> : (
+            {fields.length === 0 ? <Empty title="Nenhum campo encontrado">Desmarque “Só com valor”, preencha a ficha da entidade ou informe os valores.</Empty> : (
               <div className="balance-fields">
                 {Object.entries(groups).map(([group, items]) => (
                   <Fragment key={group}>
@@ -218,12 +171,12 @@ function NoteBody({ note }) {
   )));
 }
 
-function PrintView({ item, preview }) {
+function PrintView({ doc, preview }) {
   if (!preview) return null;
   return (
     <div className="balance-print" aria-hidden="true">
       <h1>Notas explicativas às demonstrações contábeis</h1>
-      <p className="balance-print-sub">{item.client} · Exercício encerrado em 31 de dezembro de {item.year}</p>
+      <p className="balance-print-sub">{doc.client} · Exercício encerrado em 31 de dezembro de {doc.year}</p>
       {preview.notes.map((note, index) => (
         <section key={index}>
           <h2>Nota {index + 1} – {note.title}</h2>
@@ -236,19 +189,19 @@ function PrintView({ item, preview }) {
 
 // ---------- Histórico ----------
 
-function HistoryDialog({ item, onRestore, onClose }) {
+function HistoryDialog({ doc, onRestore, onClose }) {
   const toast = useToast();
   const [list, setList] = useState(null);
   const [busy, setBusy] = useState(null);
   useEffect(() => {
-    api(`${BASE}/${item.id}/notas/versoes`).then(setList, (failure) => { toast(failure.message, "error"); onClose(); });
+    api(`${NOTES}/${doc.id}/versoes`).then(setList, (failure) => { toast(failure.message, "error"); onClose(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id]);
+  }, [doc.id]);
 
   const restore = async (version) => {
     setBusy(version.id);
     try {
-      const { notes } = await api(`${BASE}/${item.id}/notas/versoes/${version.id}`);
+      const { notes } = await api(`${NOTES}/${doc.id}/versoes/${version.id}`);
       onRestore(notes);
       onClose();
     } catch (failure) {
@@ -260,7 +213,7 @@ function HistoryDialog({ item, onRestore, onClose }) {
   return (
     <Dialog title="Histórico das notas" onClose={onClose} footer={<Button onClick={onClose}>Fechar</Button>}>
       {!list ? <LoadingCard lines={3} /> : list.length === 0 ? (
-        <Empty title="Nenhuma versão anterior">Cada vez que as notas são salvas, trocadas por modelos ou refeitas pela IA, a versão anterior fica aqui (até 30).</Empty>
+        <Empty title="Nenhuma versão anterior">Cada vez que as notas são salvas ou trocadas por modelos, a versão anterior fica aqui (até 30).</Empty>
       ) : (
         <div className="stack">
           <p className="subtle">Recuperar carrega a versão no editor. Ela só substitui as notas atuais quando você salvar.</p>
@@ -281,19 +234,52 @@ function HistoryDialog({ item, onRestore, onClose }) {
   );
 }
 
+// ---------- Partir de notas prontas ----------
+
+// Notas do exercício anterior (mesmo cliente) ou rascunho que a IA redigiu na análise de balanços.
+export function StartDialog({ doc, origin, onClose, onDone }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const { previous, analysis } = doc.support;
+  const fromPrevious = origin === "anterior";
+  const start = async () => {
+    setBusy(true);
+    try {
+      onDone(await api(`${NOTES}/${doc.id}/partir`, { method: "POST", body: { origin, revision: doc.notes_revision } }));
+      toast(fromPrevious ? `Notas de ${previous.year} trazidas. Revise o que mudou no exercício.` : "Rascunho da IA trazido. Revise cada nota antes de publicar.");
+      onClose();
+    } catch (failure) {
+      toast(failure.message, "error");
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={fromPrevious ? `Partir das notas de ${previous.year}` : "Partir do rascunho da IA"} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon={CalendarClock} loading={busy} onClick={start}>Trazer notas</Button></>}>
+      <div className="stack">
+        {fromPrevious ? (
+          <p>As {previous.notes} notas de {previous.year} entram no lugar das atuais. Campos vinculados passam a mostrar os valores de {doc.year}; números digitados à mão no texto continuam como estavam, então revise cada nota.</p>
+        ) : (
+          <p>As {analysis.ai_notes} notas que a IA redigiu na análise de balanços entram no lugar das atuais. Os números ficam como a IA escreveu: confira com os valores e troque pelos campos vinculados onde fizer sentido.</p>
+        )}
+        {doc.notes.length > 0 && <Callout tone="warning">As notas atuais vão para o histórico de versões e podem ser recuperadas.</Callout>}
+      </div>
+    </Dialog>
+  );
+}
+
 // ---------- Editor ----------
 
-export function NotesEditor({ item, support, onSaved, onReplaced }) {
+export function NotesEditor({ doc, onSaved, onReplaced, onStart }) {
   const toast = useToast();
-  const [notes, setNotes] = useState(item.notes);
+  const [notes, setNotes] = useState(doc.notes);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState("editar");
   const [preview, setPreview] = useState(null);
   const [dialog, setDialog] = useState(null);
-  const [carrying, setCarrying] = useState(false);
   const areas = useRef([]);
-  const dirty = JSON.stringify(notes) !== JSON.stringify(item.notes);
-  const previous = support?.previous_analysis;
+  const support = doc.support;
+  const dirty = JSON.stringify(notes) !== JSON.stringify(doc.notes);
 
   useEffect(() => {
     if (!dirty) return undefined;
@@ -306,11 +292,11 @@ export function NotesEditor({ item, support, onSaved, onReplaced }) {
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      api(`${BASE}/${item.id}/notas/previa`, { method: "POST", body: { notes }, signal: controller.signal })
+      api(`${NOTES}/${doc.id}/previa`, { method: "POST", body: { notes }, signal: controller.signal })
         .then(setPreview, (failure) => failure.name !== "AbortError" && setPreview(null));
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [notes, item.id, item.updated_at]);
+  }, [notes, doc.id, doc.updated_at]);
 
   const update = (index, change) => setNotes((current) => current.map((note, position) => (position === index ? { ...note, ...change } : note)));
   const move = (index, step) => setNotes((current) => {
@@ -336,7 +322,7 @@ export function NotesEditor({ item, support, onSaved, onReplaced }) {
   const save = async () => {
     setBusy(true);
     try {
-      const { revision } = await api(`${BASE}/${item.id}/notas`, { method: "PUT", body: { notes, revision: item.notes_revision } });
+      const { revision } = await api(`${NOTES}/${doc.id}/notas`, { method: "PUT", body: { notes, revision: doc.notes_revision } });
       onSaved(revision, notes);
       toast("Notas salvas.");
     } catch (failure) {
@@ -357,27 +343,18 @@ export function NotesEditor({ item, support, onSaved, onReplaced }) {
 
   const exportWord = async () => {
     try {
-      await download(`${BASE}/${item.id}/notas.docx`);
+      await download(`${NOTES}/${doc.id}/notas.docx`);
     } catch (failure) {
       toast(failure.message, "error");
-    }
-  };
-
-  const carry = async () => {
-    setCarrying(true);
-    try {
-      onReplaced(await api(`${BASE}/${item.id}/notas/anterior`, { method: "POST", body: { revision: item.notes_revision } }));
-      toast(`Notas de ${previous.year} trazidas. As atuais ficaram no histórico.`);
-      setDialog(null);
-    } catch (failure) {
-      toast(failure.message, "error");
-    } finally {
-      setCarrying(false);
     }
   };
 
   const missing = preview?.missing ?? 0;
   const locked = dirty ? "Salve ou descarte as alterações antes" : undefined;
+  const sources = [
+    ...(support.previous?.notes > 0 ? [["anterior", `Notas de ${support.previous.year}`]] : []),
+    ...(support.analysis?.ai_notes > 0 ? [["ia", "Rascunho da IA"]] : []),
+  ];
 
   return (
     <>
@@ -387,8 +364,8 @@ export function NotesEditor({ item, support, onSaved, onReplaced }) {
           <button type="button" aria-pressed={view === "previa"} onClick={() => setView("previa")}><Eye size={14} aria-hidden="true" /> Prévia</button>
         </div>
         <div className="row">
-          <Button icon={LayoutTemplate} disabled={!support || !!locked} title={locked} onClick={() => setDialog({ type: "modelos" })}>Modelos</Button>
-          {previous?.notes > 0 && <Button icon={CalendarClock} disabled={!!locked} title={locked} onClick={() => setDialog({ type: "anterior" })}>Notas de {previous.year}</Button>}
+          <Button icon={LayoutTemplate} disabled={!!locked} title={locked} onClick={() => setDialog({ type: "modelos" })}>Modelos</Button>
+          {sources.map(([origin, text]) => <Button key={origin} icon={CalendarClock} disabled={!!locked} title={locked} onClick={() => onStart(origin)}>{text}</Button>)}
           <Button icon={History} onClick={() => setDialog({ type: "historico" })}>Histórico</Button>
           <Button variant="primary" icon={Save} loading={busy} disabled={!dirty} onClick={save}>Salvar notas</Button>
         </div>
@@ -396,16 +373,16 @@ export function NotesEditor({ item, support, onSaved, onReplaced }) {
       <div className="balance-toolbar">
         <p className="subtle">
           {missing ? <><Badge tone="warning">{missing} {missing === 1 ? "pendência" : "pendências"}</Badge> trechos [COMPLETAR] e campos sem valor. </> : preview ? "Nenhuma pendência. " : ""}
-          Campos entre chaves, como {"{{bp.caixa_equivalentes}}"}, mostram o valor atual da análise.
+          Campos entre chaves, como {"{{bp.caixa_equivalentes}}"} ou {"{{info.lei_criacao}}"}, mostram o valor e a ficha atuais.
         </p>
         <div className="row">
           <Button size="sm" icon={Copy} disabled={!preview} onClick={copy}>Copiar</Button>
           <Button size="sm" icon={Printer} disabled={!preview} onClick={() => window.print()}>Imprimir ou PDF</Button>
-          <Button size="sm" icon={FileDown} disabled={!!locked || !item.notes.length} title={locked} onClick={exportWord}>Word</Button>
+          <Button size="sm" icon={FileDown} disabled={!!locked || !doc.notes.length} title={locked} onClick={exportWord}>Word</Button>
         </div>
       </div>
 
-      {notes.length === 0 && <Card><Empty title="Nenhuma nota ainda" action={<Button variant="primary" icon={LayoutTemplate} disabled={!support} onClick={() => setDialog({ type: "modelos" })}>Escolher modelos</Button>}>Comece pelos modelos do setor público ou adicione uma nota em branco.</Empty></Card>}
+      {notes.length === 0 && <Card><Empty title="Nenhuma nota ainda" action={<Button variant="primary" icon={LayoutTemplate} onClick={() => setDialog({ type: "modelos" })}>Escolher modelos</Button>}>Comece pelos modelos do setor público ou adicione uma nota em branco.</Empty></Card>}
 
       {notes.map((note, index) => {
         const rendered = preview?.notes[index];
@@ -419,7 +396,7 @@ export function NotesEditor({ item, support, onSaved, onReplaced }) {
               {rendered?.missing.length > 0 && <Badge tone="warning">{rendered.missing.length} a completar</Badge>}
               {view === "editar" && (
                 <>
-                  <IconButton label="Inserir campo ou quadro" icon={Braces} disabled={!support} onClick={() => setDialog({ type: "campo", index })} />
+                  <IconButton label="Inserir campo ou quadro" icon={Braces} onClick={() => setDialog({ type: "campo", index })} />
                   <IconButton label="Subir nota" icon={ArrowUp} disabled={index === 0} onClick={() => move(index, -1)} />
                   <IconButton label="Descer nota" icon={ArrowDown} disabled={index === notes.length - 1} onClick={() => move(index, 1)} />
                   <IconButton label="Remover nota" icon={Trash2} onClick={() => setNotes((current) => current.filter((_, position) => position !== index))} />
@@ -436,59 +413,53 @@ export function NotesEditor({ item, support, onSaved, onReplaced }) {
       })}
       <Button icon={Plus} onClick={() => setNotes((current) => [...current, { title: "Nova nota", text: "" }])} disabled={notes.length >= 60}>Adicionar nota em branco</Button>
 
-      <PrintView item={item} preview={preview} />
-      {dialog?.type === "modelos" && <ModelsDialog item={item} support={support} onClose={() => setDialog(null)} onDone={onReplaced} />}
+      <PrintView doc={doc} preview={preview} />
+      {dialog?.type === "modelos" && <ModelsDialog doc={doc} onClose={() => setDialog(null)} onDone={onReplaced} />}
       {dialog?.type === "campo" && <FieldPicker support={support} onPick={insert} onClose={() => setDialog(null)} />}
-      {dialog?.type === "historico" && <HistoryDialog item={item} onRestore={(restored) => { setNotes(restored); setView("editar"); toast("Versão carregada no editor. Salve para manter."); }} onClose={() => setDialog(null)} />}
-      {dialog?.type === "anterior" && (
-        <Dialog title={`Partir das notas de ${previous.year}`} onClose={() => setDialog(null)}
-          footer={<><Button onClick={() => setDialog(null)}>Cancelar</Button><Button variant="primary" icon={CalendarClock} loading={carrying} onClick={carry}>Trazer notas</Button></>}>
-          <p>As {previous.notes} notas da análise de {previous.year} substituem as atuais, que ficam no histórico. Campos vinculados passam a mostrar os valores de {item.year}; números digitados à mão no texto continuam como estavam, então revise cada nota.</p>
-        </Dialog>
-      )}
+      {dialog?.type === "historico" && <HistoryDialog doc={doc} onRestore={(restored) => { setNotes(restored); setView("editar"); toast("Versão carregada no editor. Salve para manter."); }} onClose={() => setDialog(null)} />}
     </>
   );
 }
 
 // ---------- Valores ----------
 
-export function Values({ item, catalog, support, onSaved }) {
+// Grade de valores do exercício e do anterior. Usada na análise de balanços e nas notas explicativas.
+// current/previous: { secao: { campo: valor } }; prior: { year, values } de onde copiar a coluna anterior.
+export function Values({ year, catalog, current, previous, sources = {}, prior, priorLabel, intro, saveLabel = "Salvar e recalcular", onSave }) {
   const toast = useToast();
   const sections = Object.entries(catalog).filter(([section]) => section !== "anterior");
   const toText = (value) => (value === null || value === undefined ? "" : decimal.format(value));
   const initial = useMemo(() => ({
     atual: Object.fromEntries(sections.map(([section, { fields }]) => [section,
-      Object.fromEntries(fields.map(({ key }) => [key, toText(item.extraction?.valores?.[section]?.[key])]))])),
+      Object.fromEntries(fields.map(({ key }) => [key, toText(current?.[section]?.[key])]))])),
     anterior: Object.fromEntries(sections.map(([section, { fields }]) => [section,
-      Object.fromEntries(fields.map(({ key }) => [key, toText(support?.previous?.[section]?.[key])]))])),
+      Object.fromEntries(fields.map(({ key }) => [key, toText(previous?.[section]?.[key])]))])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [catalog, item.extraction, support?.previous]);
+  }), [catalog, current, previous]);
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   useEffect(() => setForm(initial), [initial]);
-  const sources = item.extraction?.fontes ?? {};
   const all = Object.values(form).flatMap((group) => Object.values(group).flatMap((fields) => Object.values(fields)));
   const invalid = all.some((text) => Number.isNaN(parseAmount(text)));
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-  const prior = support?.previous_analysis;
 
-  const set = (column, section, key, text) => setForm((current) => ({ ...current, [column]: { ...current[column], [section]: { ...current[column][section], [key]: text } } }));
+  const set = (column, section, key, text) => setForm((state) => ({ ...state, [column]: { ...state[column], [section]: { ...state[column][section], [key]: text } } }));
   const parsed = (column) => Object.fromEntries(Object.entries(form[column]).map(([section, fields]) => [section,
     Object.fromEntries(Object.entries(fields).map(([key, text]) => [key, parseAmount(text)]))]));
 
   const bring = () => {
-    setForm((current) => ({ ...current, anterior: Object.fromEntries(Object.entries(current.anterior).map(([section, fields]) => [section,
+    setForm((state) => ({ ...state, anterior: Object.fromEntries(Object.entries(state.anterior).map(([section, fields]) => [section,
       Object.fromEntries(Object.entries(fields).map(([key, text]) => {
         const value = prior.values?.[section]?.[key];
         return [key, value === null || value === undefined ? text : decimal.format(value)];
       }))])) }));
-    toast(`Valores de ${prior.year} copiados para a coluna ${item.year - 1}. Confira e salve.`);
+    toast(`Valores de ${prior.year} copiados para a coluna ${year - 1}. Confira e salve.`);
   };
 
   const save = async () => {
     setBusy(true);
     try {
-      onSaved(await api(`${BASE}/${item.id}/valores`, { method: "PUT", body: { values: parsed("atual"), previous: parsed("anterior") } }));
+      await onSave(parsed("atual"), parsed("anterior"));
     } catch (failure) {
       toast(failure.message, "error");
     } finally {
@@ -496,24 +467,20 @@ export function Values({ item, catalog, support, onSaved }) {
     }
   };
 
-  if (!support) return <LoadingCard lines={6} />;
   return (
     <>
       <div className="balance-toolbar">
-        <p className="subtle">
-          {item.model === "regras" ? "Digite os valores dos demonstrativos" : "Valores lidos pela IA"}, em reais, do exercício e do anterior.
-          Ao salvar, indicadores, conferências, campos vinculados e quadros das notas são recalculados. Campo vazio = não informado.
-        </p>
+        <p className="subtle">{intro} Campo vazio = não informado.</p>
         <div className="row">
-          {prior && <Button icon={CalendarClock} onClick={bring}>Trazer {prior.year} da análise anterior</Button>}
-          <Button variant="primary" icon={Save} loading={busy} disabled={!dirty || invalid} onClick={save}>Salvar e recalcular</Button>
+          {prior?.values && <Button icon={CalendarClock} onClick={bring}>{priorLabel ?? `Trazer ${prior.year}`}</Button>}
+          <Button variant="primary" icon={Save} loading={busy} disabled={!dirty || invalid} onClick={save}>{saveLabel}</Button>
         </div>
       </div>
       <div className="balance-values-grid">
         {sections.map(([section, { title, fields }]) => (
           <Card key={section} title={title}>
             <div className="balance-values">
-              <div className="balance-value balance-value-head" aria-hidden="true"><span /><span>{item.year}</span><span>{item.year - 1}</span></div>
+              <div className="balance-value balance-value-head" aria-hidden="true"><span /><span>{year}</span><span>{year - 1}</span></div>
               {fields.map(({ key, label }) => {
                 const now = form.atual[section][key];
                 const before = form.anterior[section][key];
@@ -521,9 +488,9 @@ export function Values({ item, catalog, support, onSaved }) {
                 return (
                   <div key={key} className="balance-value">
                     <span>{label}{sources[`${section}.${key}`] && <small className="subtle"> · {sources[`${section}.${key}`]}</small>}</span>
-                    <input className="input num" inputMode="decimal" value={now} aria-label={`${label} em ${item.year}`} aria-invalid={Number.isNaN(parseAmount(now)) || undefined}
+                    <input className="input num" inputMode="decimal" value={now} aria-label={`${label} em ${year}`} aria-invalid={Number.isNaN(parseAmount(now)) || undefined}
                       onChange={(event) => set("atual", section, key, event.target.value)} />
-                    <input className="input num" inputMode="decimal" value={before} aria-label={`${label} em ${item.year - 1}`} aria-invalid={Number.isNaN(parseAmount(before)) || undefined}
+                    <input className="input num" inputMode="decimal" value={before} aria-label={`${label} em ${year - 1}`} aria-invalid={Number.isNaN(parseAmount(before)) || undefined}
                       onChange={(event) => set("anterior", section, key, event.target.value)} />
                     {wrong && <small className="error">Use o formato 1.234.567,89</small>}
                   </div>

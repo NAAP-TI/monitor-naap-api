@@ -1,4 +1,5 @@
-// Análise de balanços com IA: envio dos demonstrativos, indicadores, conferências e rascunho das notas explicativas.
+// Análise de balanços: números e indicadores. A IA lê os demonstrativos (ou o contador digita os valores), o sistema
+// calcula indicadores e confere os quadros. As notas explicativas ficam na ferramenta própria (/notas), que puxa estes valores.
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, CircleAlert, CircleCheck, CircleHelp, CircleX, FileSpreadsheet, FileText,
@@ -11,7 +12,9 @@ import {
   Badge, Button, Callout, Card, Dialog, Empty, Field, IconButton, LoadingCard, formatCnpj, money, number,
   timeAgo, useLoad, useToast,
 } from "../components/ui.jsx";
-import { BASE, NotesEditor, RulesStart, Values, decimal, useSupport } from "./BalanceNotes.jsx";
+import { NOTES, Values, decimal } from "./BalanceNotes.jsx";
+
+const BASE = "/api/balancos";
 
 const STATUS = {
   rascunho: ["Aguardando arquivos", "neutral"],
@@ -135,9 +138,9 @@ function List() {
         <div>
           <p className="overline"><Sparkles size={14} aria-hidden="true" /> Inteligência artificial · versão para validação</p>
           <h1>Análise de balanços</h1>
-          <p>Envie o BO, BF, BP, DVP e DFC de um cliente para a IA ler, ou digite os valores e monte as notas explicativas pelos
-            modelos do setor público, sem IA. O sistema calcula indicadores, confere os quadros entre si e preenche as notas com
-            campos vinculados e comparativos com o exercício anterior.</p>
+          <p>Envie o BO, BF, BP, DVP e DFC de um cliente para a IA ler, ou digite os valores sem IA. O sistema calcula os
+            indicadores e confere os quadros entre si. As <Link to="/notas">notas explicativas</Link> ficam na ferramenta própria
+            e puxam os valores desta análise.</p>
         </div>
         <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>Nova análise</Button>
       </header>
@@ -255,7 +258,7 @@ function DeleteDialog({ item, onClose, onDone }) {
   return (
     <Dialog title="Excluir análise" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="danger" icon={Trash2} loading={busy} onClick={remove}>Excluir</Button></>}>
-      <p>A análise de <strong>{item.client}</strong> (exercício {item.year}) será apagada com os arquivos, os valores lidos e as notas. Não dá para desfazer.</p>
+      <p>A análise de <strong>{item.client}</strong> (exercício {item.year}) será apagada com os arquivos e os valores lidos. Não dá para desfazer. As notas explicativas do cliente ficam como estão, com os valores já importados.</p>
     </Dialog>
   );
 }
@@ -281,7 +284,34 @@ function Detail({ id }) {
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id]);
   const running = item && ["na_fila", "processando"].includes(item.status);
-  const support = useSupport(id, item?.updated_at, Boolean(item) && !running);
+  const [support, setSupport] = useState(null);
+  const [manual, setManual] = useState(false);
+  const [opening, setOpening] = useState(false);
+  useEffect(() => {
+    if (!item || running) return undefined;
+    let active = true;
+    api(`${BASE}/${id}/valores/apoio`).then((data) => active && setSupport(data), () => active && setSupport(null));
+    return () => { active = false; };
+  }, [id, item?.updated_at, running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Abre (ou cria) as notas explicativas do mesmo cliente e exercício, já com os valores desta análise.
+  const openNotes = async () => {
+    setOpening(true);
+    try {
+      const doc = await api(NOTES, { method: "POST", body: { ibge: item.municipality, cnpj: item.cnpj, year: item.year } });
+      navigate(`/notas/${doc.id}`);
+    } catch (failure) {
+      toast(failure.message, "error");
+      setOpening(false);
+    }
+  };
+  const saveValues = async (values, previous) => {
+    const result = await api(`${BASE}/${id}/valores`, { method: "PUT", body: { values, previous } });
+    if (item.status === "concluida") setItem({ ...item, ...result, updated_at: new Date().toISOString() });
+    else await load();
+    setManual(false);
+    toast("Valores salvos. Indicadores e conferências recalculados.");
+  };
   useEffect(() => {
     if (!running) return undefined;
     const timer = setInterval(load, 4000);
@@ -301,10 +331,9 @@ function Detail({ id }) {
     pending: item.pending.length,
   } : null;
   const rules = item.model === "regras";
-  const tab = chosenTab ?? (rules ? "notas" : "resumo");
+  const tab = chosenTab ?? (rules ? "valores" : "resumo");
   const tabs = done ? [
     ...(rules ? [] : [["resumo", "Resumo"]]),
-    ["notas", "Notas explicativas"],
     ["valores", rules ? "Valores" : "Valores lidos"],
     ["conferencias", `Conferências${counts.divergent + counts.findings ? ` (${counts.divergent + counts.findings})` : ""}`],
     ["indicadores", "Indicadores"],
@@ -323,27 +352,35 @@ function Detail({ id }) {
             {done && <span className="subtle">concluída {timeAgo(item.finished_at)}</span>}
           </p>
         </div>
-        <Button variant="ghost" icon={Trash2} disabled={item.status === "processando"} onClick={() => setRemoving(true)}>Excluir</Button>
+        <div className="row">
+          {done && <Button variant="primary" icon={FileText} loading={opening} onClick={openNotes}>Notas explicativas</Button>}
+          <Button variant="ghost" icon={Trash2} disabled={item.status === "processando"} onClick={() => setRemoving(true)}>Excluir</Button>
+        </div>
       </header>
 
       {running && <Progress item={item} />}
       {item.status === "falhou" && <Callout tone="danger">{item.error}</Callout>}
-      {!done && !running && <RulesStart item={item} support={support} onDone={(result) => { setItem(result); setTab("notas"); }} />}
-      {!done && !running && <Prepare item={item} configured={meta.data.configured} usage={meta.data.usage} onChange={load} />}
+      {!done && !running && (manual ? (
+        <Card title="Valores dos demonstrativos" description="Digite em reais o exercício e o anterior. Ao salvar, a análise é concluída sem IA.">
+          {support ? <ValuesFor item={item} catalog={meta.data.fields} support={support} onSave={saveValues} /> : <LoadingCard lines={4} />}
+          <Button variant="ghost" onClick={() => setManual(false)}>Voltar para o envio de arquivos</Button>
+        </Card>
+      ) : (
+        <Card title="Analisar sem IA" description="Digite os valores do BO, BF, BP, DVP e DFC. O sistema calcula os indicadores e confere os quadros, sem enviar arquivos.">
+          <Button icon={Pencil} onClick={() => setManual(true)}>Digitar os valores</Button>
+        </Card>
+      ))}
+      {!done && !running && !manual && <Prepare item={item} configured={meta.data.configured} usage={meta.data.usage} onChange={load} />}
 
       {done && (
         <>
           <div className="segmented" role="group" aria-label="Partes da análise">
             {tabs.map(([key, text]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>{text}</button>)}
           </div>
-          {tab === "resumo" && <Summary item={item} counts={counts} onOpen={setTab} />}
+          {tab === "resumo" && <Summary item={item} counts={counts} onOpen={setTab} onNotes={openNotes} />}
           {tab === "conferencias" && <Checks item={item} />}
           {tab === "indicadores" && <Indicators item={item} />}
-          {tab === "notas" && <NotesEditor key={item.notes_revision} item={item} support={support}
-            onSaved={(revision, notes) => setItem({ ...item, notes, notes_revision: revision, updated_at: new Date().toISOString() })}
-            onReplaced={setItem} />}
-          {tab === "valores" && <Values item={item} catalog={meta.data.fields} support={support}
-            onSaved={(result) => { setItem({ ...item, ...result, updated_at: new Date().toISOString() }); toast("Valores salvos. Indicadores, conferências e notas recalculados."); }} />}
+          {tab === "valores" && (support ? <ValuesFor item={item} catalog={meta.data.fields} support={support} onSave={saveValues} /> : <LoadingCard lines={6} />)}
           {tab === "arquivos" && <Prepare item={item} configured={meta.data.configured} usage={meta.data.usage} onChange={load} rerun />}
         </>
       )}
@@ -479,14 +516,23 @@ function Prepare({ item, configured, usage, onChange, rerun }) {
       {confirm && (
         <Dialog title="Analisar de novo" onClose={() => setConfirm(false)}
           footer={<><Button onClick={() => setConfirm(false)}>Cancelar</Button><Button variant="primary" icon={RefreshCw} loading={busy} onClick={analyse}>Analisar de novo</Button></>}>
-          <p>Uma nova análise substitui os valores, as conferências e as notas atuais, inclusive o que você editou. As notas atuais ficam no histórico de versões e podem ser recuperadas.</p>
+          <p>Uma nova análise substitui os valores, as conferências e o rascunho de notas da IA, inclusive o que você corrigiu. As notas explicativas do cliente não mudam até você usar “Atualizar da análise” nelas.</p>
         </Dialog>
       )}
     </div>
   );
 }
 
-function Summary({ item, counts, onOpen }) {
+function ValuesFor({ item, catalog, support, onSave }) {
+  const prior = support.previous_analysis;
+  return (
+    <Values year={item.year} catalog={catalog} current={item.extraction?.valores} previous={support.previous}
+      sources={item.extraction?.fontes} prior={prior} priorLabel={prior && `Trazer ${prior.year} da análise anterior`} onSave={onSave}
+      intro={`${item.model === "regras" || item.status !== "concluida" ? "Digite os valores dos demonstrativos" : "Valores lidos pela IA"}, em reais, do exercício e do anterior. Ao salvar, indicadores e conferências são recalculados; nas notas explicativas, use “Atualizar da análise” para levar os novos valores.`} />
+  );
+}
+
+function Summary({ item, counts, onOpen, onNotes }) {
   const extraction = item.extraction ?? {};
   return (
     <>
@@ -501,17 +547,17 @@ function Summary({ item, counts, onOpen }) {
           <span className="metric-value">{counts.findings}</span>
           <span className="subtle" style={{ fontSize: 13 }}>apontados pela IA</span>
         </button>
-        <button type="button" className="metric" onClick={() => onOpen("notas")}>
-          <span className="metric-label">Notas redigidas</span>
+        <button type="button" className="metric" onClick={onNotes}>
+          <span className="metric-label">Rascunho de notas da IA</span>
           <span className="metric-value">{item.notes.length}</span>
-          <span className="subtle" style={{ fontSize: 13 }}>{counts.pending} pendências para completar</span>
+          <span className="subtle" style={{ fontSize: 13 }}>abrir em Notas explicativas</span>
         </button>
       </div>
       <div className="grid grid-main">
         <Card title="Leitura geral" description="Rascunho para você; não vai para a publicação.">
-          <p className="balance-text">{item.summary || (item.model === "regras" ? "Notas montadas pelos modelos, sem IA. Indicadores e conferências usam os valores digitados." : "—")}</p>
+          <p className="balance-text">{item.summary || (item.model === "regras" ? "Análise sem IA: indicadores e conferências usam os valores digitados." : "—")}</p>
           {extraction.observacoes && <Callout tone="warning">{extraction.observacoes}</Callout>}
-          {extraction.editado && item.model !== "regras" && <p className="subtle">Você corrigiu valores lidos depois da análise. Indicadores, conferências e campos vinculados já usam os valores corrigidos; números escritos pela IA no texto das notas não mudam.</p>}
+          {extraction.editado && item.model !== "regras" && <p className="subtle">Você corrigiu valores lidos depois da análise. Indicadores e conferências já usam os valores corrigidos; números escritos pela IA no rascunho das notas não mudam.</p>}
         </Card>
         <Card title="Pendências para as notas" description="O que só você pode completar ou resolver antes de publicar.">
           {item.pending.length === 0 ? <p className="subtle">Nenhuma pendência apontada.</p> : (

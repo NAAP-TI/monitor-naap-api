@@ -241,6 +241,31 @@ def verify_general_admin(settings, foreign_group, stored, password):
         assert log["more"] is False
         recent = expect(admin.get("/api/gestao/visao-geral"), 200).json()["recent_activity"]
         assert all(item["role"] in ("lider", "contador") for item in recent) and recent
+        # Avisos arquivados: só a Gestão consulta, restaura e exclui de vez (junto com os alertas do sino).
+        archived = "/api/gestao/avisos-arquivados"
+        expect(member.get(archived), 403)
+        expect(admin.delete(f"/api/avisos/{system['id']}", headers=browser_headers(admin)), 204)
+        listed = expect(admin.get(archived, headers=browser_headers(admin)), 200).json()
+        assert [item["id"] for item in listed] == [system["id"]] and listed[0]["archived_at"], listed
+        assert system["id"] not in [item["id"] for item in expect(admin.get("/api/avisos"), 200).json()]
+        restore = {"operation": "restore", "notice_id": system["id"]}
+        expect(admin.post(archived, headers={"X-NAAP-Session": browser_headers(admin)["X-NAAP-Session"]}, json=restore), 403)
+        expect(admin.post(archived, headers=browser_headers(admin), json={"operation": "restore"}), 422)
+        assert expect(admin.post(archived, headers=browser_headers(admin), json=restore), 200).json() == {"count": 1}
+        assert system["id"] in [item["id"] for item in expect(admin.get("/api/avisos"), 200).json()]
+        expect(admin.post(archived, headers=browser_headers(admin), json=restore), 404)
+        expect(admin.post(archived, headers=browser_headers(admin), json={"operation": "delete", "notice_id": system["id"]}), 404)
+        expect(admin.delete(f"/api/avisos/{system['id']}", headers=browser_headers(admin)), 204)
+        assert expect(admin.post(archived, headers=browser_headers(admin),
+                                 json={"operation": "delete", "notice_id": system["id"]}), 200).json() == {"count": 1}
+        assert expect(admin.get(archived, headers=browser_headers(admin)), 200).json() == []
+        titles = [item["title"] for item in expect(member.get("/api/alertas"), 200).json()["items"]]
+        assert not any("Sistema fora do ar" in title for title in titles), titles
+        with operator() as db:
+            assert db.execute("SELECT count(*) FROM naap_auth.notice WHERE notice_id = %s", (system["id"],)).fetchone() == (0,)
+            assert db.execute("SELECT count(*) FROM naap_portfolio.audit_event WHERE resource_key = %s "
+                              "AND action IN ('notice.restored', 'notice.deleted')", (system["id"],)).fetchone() == (2,)
+        assert expect(admin.post(archived, headers=browser_headers(admin), json={"operation": "delete-all"}), 200).json() == {"count": 0}
         with operator() as db:
             own = db.execute("SELECT tenant_id FROM naap_auth.credential WHERE username = %s", (username,)).fetchone()[0]
         expect(admin.get("/api/gestao/atividade", params={"grupo": str(own)}), 403)
@@ -1128,76 +1153,114 @@ def verify_clients(settings, stored, password):
 
 
 def verify_balance_notes(settings, tenant, stored, password):
-    """Notas explicativas sem IA: modelos, campos vinculados, exercício anterior, versões e exportação .docx."""
-    path = "/api/balancos"
+    """Notas explicativas (/api/notas) separadas da análise: valores puxados da análise, ficha, modelos, conferência,
+    versões, exercício anterior e .docx. Também os valores digitados na análise sem IA (/api/balancos/{id}/valores)."""
+    path, analyses = "/api/notas", "/api/balancos"
     with operator() as db:
         as_operator(db, "account", stored, tenant=tenant, username="fixture-notes", name="Contador das notas")
         as_operator(db, "municipality", tenant=tenant, ibge="0000004", name="Prefeitura das notas")
         as_operator(db, "assign", username="fixture-notes", ibge="0000004", cnpj=None)
         other = as_operator(db, "group", name="Grupo de fora das notas")
         as_operator(db, "account", stored, tenant=other, username="fixture-notes-out", name="Contador de outro grupo")
-        db.execute("UPDATE naap_auth.tool_setting SET enabled = true WHERE tool_key = 'analise-balancos'")
+        db.execute("UPDATE naap_auth.tool_setting SET enabled = true "
+                   "WHERE tool_key IN ('analise-balancos', 'notas-explicativas')")
     with httpx.Client(**settings) as person, httpx.Client(**settings) as outsider:
         for client, name in ((person, "fixture-notes"), (outsider, "fixture-notes-out")):
             expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
         mine = browser_headers(person)
-        last = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2024}), 201).json()
-        item = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2025}), 201).json()
-        base = f"{path}/{item['id']}"
-        support = expect(person.get(f"{base}/notas/apoio"), 200).json()
-        suggested = [model["key"] for model in support["models"] if model["suggested"]]
-        assert {"contexto", "base_preparacao", "eventos_subsequentes"} <= set(suggested) and "caixa" not in suggested
-        assert support["previous_analysis"] is None
-        assert any(field["key"] == "bp.caixa_equivalentes.anterior" for field in support["fields"])
-        expect(outsider.get(f"{base}/notas/apoio"), 404)
-        expect(person.post(f"{base}/notas/modelos", json={"models": ["contexto"], "revision": 0}), 403)
-        expect(person.post(f"{base}/notas/modelos", headers=mine, json={"models": ["inexistente"], "revision": 0}),
-               422)
 
-        # Sem IA: modelos e valores digitados concluem a análise.
-        done = expect(person.post(f"{base}/notas/modelos", headers=mine,
-                                  json={"models": ["contexto", "caixa", "orcamento"], "mode": "substituir",
-                                        "revision": 0}), 200).json()
-        assert done["status"] == "concluida" and done["model"] == "regras" and len(done["notes"]) == 3
+        # Análise sem IA: valores digitados concluem a análise (modelo "regras").
+        analysis = expect(person.post(analyses, headers=mine, json={"ibge": "0000004", "year": 2025}), 201).json()
         values = {"patrimonial": {"caixa_equivalentes": 1000.0, "ativo_circulante": 1500.0,
                                   "passivo_circulante": 1200.0},
                   "orcamentario": {"receita_realizada": 900.0, "despesa_empenhada": 950.0,
                                    "receita_prevista_atualizada": 1000.0, "dotacao_atualizada": 1100.0}}
         previous = {"patrimonial": {"caixa_equivalentes": 800.0}}
-        saved = expect(person.put(f"{base}/valores", headers=mine,
+        assert expect(person.get(f"{analyses}/{analysis['id']}/valores/apoio"), 200).json()["previous_analysis"] is None
+        saved = expect(person.put(f"{analyses}/{analysis['id']}/valores", headers=mine,
                                   json={"values": values, "previous": previous}), 200).json()
-        assert saved["extraction"]["valores"]["anterior"]["caixa_equivalentes"] == 800.0
+        assert saved["status"] == "concluida"
         assert saved["extraction"]["anteriores"]["patrimonial"]["caixa_equivalentes"] == 800.0
         assert any(indicator["key"] == "liquidez_corrente" for indicator in saved["indicators"])
-        expect(person.put(f"{base}/valores", headers=mine, json={"values": values, "extra": 1}), 422)
+        expect(person.put(f"{analyses}/{analysis['id']}/valores", headers=mine, json={"values": values, "extra": 1}),
+               422)
+        expect(outsider.put(f"{analyses}/{analysis['id']}/valores", headers=browser_headers(outsider),
+                            json={"values": values}), 404)
 
-        notes = expect(person.get(base), 200).json()["notes"]
-        shown = expect(person.post(f"{base}/notas/previa", json={"notes": notes}), 200).json()
-        cash = shown["notes"][1]
-        text = " ".join(block.get("text", "") for block in cash["blocks"])
-        assert "R$ 800,00" in text and "R$ 1.000,00" in text and "25,0%" in text, text
-        table = next(block for block in cash["blocks"] if block["type"] == "table")
+        # Abrir as notas do cliente e exercício: cria uma vez e puxa os valores da análise.
+        expect(person.post(path, json={"ibge": "0000004", "year": 2025}), 403)
+        expect(outsider.post(path, headers=browser_headers(outsider), json={"ibge": "0000004", "year": 2025}), 404)
+        doc = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2025}), 200).json()
+        assert doc["created"] and doc["amounts_source"] == "analise" and doc["source_analysis"] == analysis["id"]
+        assert doc["values"]["valores"]["patrimonial"]["caixa_equivalentes"] == 1000.0
+        assert doc["values"]["anteriores"]["patrimonial"]["caixa_equivalentes"] == 800.0
+        support = doc["support"]
+        assert support["analysis"]["id"] == analysis["id"] and support["previous"] is None
+        suggested = [model["key"] for model in support["models"] if model["suggested"]]
+        assert {"contexto", "base_preparacao", "caixa"} <= set(suggested), suggested
+        assert any(field["key"] == "bp.caixa_equivalentes.anterior" for field in support["fields"])
+        assert any(field["key"] == "info.lei_criacao" for field in support["fields"])
+        again = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2025}), 200).json()
+        assert again["id"] == doc["id"] and not again["created"]
+        base = f"{path}/{doc['id']}"
+        listed = expect(person.get(path), 200).json()["documents"]
+        assert [item["id"] for item in listed] == [doc["id"]]
+        assert expect(outsider.get(path), 200).json()["documents"] == []
+        expect(outsider.get(base), 404)
+
+        # Ficha da entidade: informações qualitativas que alimentam os campos {{info.*}}.
+        expect(person.put(f"{base}/ficha", headers=mine, json={"profile": {"desconhecido": "x"}}), 422)
+        profile = {"lei_criacao": "Lei Municipal nº 1/1990", "conformidade": "Nenhuma",
+                   "eventos_subsequentes": "Não houve eventos subsequentes relevantes"}
+        expect(person.put(f"{base}/ficha", headers=mine, json={"profile": profile}), 204)
+        assert expect(person.get(base), 200).json()["profile"]["lei_criacao"] == "Lei Municipal nº 1/1990"
+
+        # Modelos, prévia com campos resolvidos e conferência qualitativa.
+        expect(person.post(f"{base}/modelos", headers=mine, json={"models": ["inexistente"], "revision": 0}), 422)
+        done = expect(person.post(f"{base}/modelos", headers=mine,
+                                  json={"models": ["contexto", "caixa", "orcamento"], "mode": "substituir",
+                                        "revision": 0}), 200).json()
+        assert [note["model"] for note in done["notes"]] == ["contexto", "caixa", "orcamento"]
+        notes = done["notes"]
+        shown = expect(person.post(f"{base}/previa", json={"notes": notes}), 200).json()
+        context_text = " ".join(block.get("text", "") for block in shown["notes"][0]["blocks"])
+        assert "Lei Municipal nº 1/1990" in context_text, context_text
+        cash = " ".join(block.get("text", "") for block in shown["notes"][1]["blocks"])
+        assert "R$ 800,00" in cash and "R$ 1.000,00" in cash and "25,0%" in cash, cash
+        table = next(block for block in shown["notes"][1]["blocks"] if block["type"] == "table")
         assert table["columns"] == ["Descrição", "2025", "2024", "Variação"] and table["rows"][0][3] == "25,0%"
         budget = " ".join(block.get("text", "") for block in shown["notes"][2]["blocks"])
         assert "déficit orçamentário de R$ 50,00" in budget and "90,0% da previsão" in budget, budget
-        assert shown["missing"] > 0 and "Nota 1 – Contexto operacional" in shown["text"]
-        odd = expect(person.post(f"{base}/notas/previa", json={"notes": [
+        review = {item["title"]: item for item in shown["review"]}
+        assert review["Contexto operacional"]["status"] == "ok"
+        assert review["Declaração de conformidade"]["status"] == "pendente"
+        assert review["Eventos subsequentes"]["model"] == "eventos_subsequentes"
+        assert review["Comparativo com o exercício anterior"]["status"] == "ok"
+        odd = expect(person.post(f"{base}/previa", json={"notes": [
             {"title": "T", "text": "{{bp.estoques}} {{nada.disso}}\n[[tabela:xyz]]"}]}), 200).json()
         assert odd["missing"] == 3 and "[COMPLETAR: Estoques (2025)]" in odd["notes"][0]["blocks"][0]["text"]
 
+        # Valores ajustados nas notas não mexem na análise; importar de novo volta ao que a análise tem.
+        manual = expect(person.put(f"{base}/valores", headers=mine,
+                                   json={"values": {"patrimonial": {"caixa_equivalentes": 2000.0}}}), 200).json()
+        assert manual["amounts_source"] == "manual" and manual["values"]["valores"]["patrimonial"]["caixa_equivalentes"] == 2000.0
+        assert expect(person.get(f"{analyses}/{analysis['id']}"), 200).json()["extraction"]["valores"]["patrimonial"][
+            "caixa_equivalentes"] == 1000.0
+        back = expect(person.post(f"{base}/valores/importar", headers=mine), 200).json()
+        assert back["amounts_source"] == "analise" and back["values"]["valores"]["patrimonial"]["caixa_equivalentes"] == 1000.0
+
         # Histórico: cada troca de notas guarda a versão anterior.
-        assert expect(person.get(f"{base}/notas/versoes"), 200).json() == []
+        assert expect(person.get(f"{base}/versoes"), 200).json() == []
         revision = expect(person.get(base), 200).json()["notes_revision"]
         edited = [{**notes[0], "text": "Texto revisado {{entidade}}"}, *notes[1:]]
         expect(person.put(f"{base}/notas", headers=mine, json={"notes": edited, "revision": revision}), 200)
-        history = expect(person.get(f"{base}/notas/versoes"), 200).json()
+        history = expect(person.get(f"{base}/versoes"), 200).json()
         assert len(history) == 1 and history[0]["count"] == 3 and history[0]["titles"][0] == "Contexto operacional"
-        old = expect(person.get(f"{base}/notas/versoes/{history[0]['id']}"), 200).json()
+        old = expect(person.get(f"{base}/versoes/{history[0]['id']}"), 200).json()
         assert old["notes"] == notes
-        expect(outsider.get(f"{base}/notas/versoes/{history[0]['id']}"), 404)
-        expect(person.post(f"{base}/notas/modelos", headers=mine,
-                           json={"models": ["dfc"], "revision": revision}), 409)
-        added = expect(person.post(f"{base}/notas/modelos", headers=mine,
+        expect(outsider.get(f"{base}/versoes/{history[0]['id']}"), 404)
+        expect(person.post(f"{base}/modelos", headers=mine, json={"models": ["dfc"], "revision": revision}), 409)
+        added = expect(person.post(f"{base}/modelos", headers=mine,
                                    json={"models": ["dfc", "dfc"], "revision": revision + 1}), 200).json()
         assert [note["title"] for note in added["notes"]][-1] == "Fluxos de caixa" and len(added["notes"]) == 4
 
@@ -1209,22 +1272,34 @@ def verify_balance_notes(settings, tenant, stored, password):
             document = archive.read("word/document.xml").decode()
         assert "Texto revisado Prefeitura das notas" in document and "R$ 1.000,00" in document and "<w:tbl>" in document
         expect(outsider.get(f"{base}/notas.docx"), 404)
-        expect(person.get(f"{path}/{last['id']}/notas.docx"), 409)
 
-        # Exercício seguinte parte das notas e valores do anterior.
-        expect(person.post(f"{path}/{last['id']}/notas/anterior", headers=mine, json={"revision": 0}), 404)
-        following = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2026}), 201).json()
-        carried_support = expect(person.get(f"{path}/{following['id']}/notas/apoio"), 200).json()
-        assert carried_support["previous_analysis"]["year"] == 2025 and carried_support["previous_analysis"]["notes"] == 4
-        assert carried_support["previous_analysis"]["values"]["patrimonial"]["caixa_equivalentes"] == 1000.0
-        carried = expect(person.post(f"{path}/{following['id']}/notas/anterior", headers=mine,
-                                     json={"revision": 0}), 200).json()
-        assert carried["status"] == "concluida" and len(carried["notes"]) == 4
-        expect(outsider.post(f"{path}/{following['id']}/notas/anterior", headers=browser_headers(outsider),
-                             json={"revision": 0}), 404)
-        for analysis in (item, last, following):
-            expect(person.delete(f"{path}/{analysis['id']}", headers=mine), 204)
-    print("PASS: notas explicativas por modelos, campos vinculados, exercício anterior, versões e .docx.")
+        # Exercício seguinte sem análise: herda a ficha, parte das notas de 2025 e não tem rascunho da IA.
+        following = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2026}), 200).json()
+        assert following["amounts_source"] is None and following["support"]["analysis"] is None
+        assert following["profile"]["lei_criacao"] == "Lei Municipal nº 1/1990"
+        assert following["support"]["previous"]["year"] == 2025 and following["support"]["previous"]["notes"] == 4
+        assert following["support"]["previous"]["values"]["patrimonial"]["caixa_equivalentes"] == 1000.0
+        later = f"{path}/{following['id']}"
+        expect(person.post(f"{later}/partir", headers=mine, json={"origin": "ia", "revision": 0}), 404)
+        expect(person.post(f"{later}/valores/importar", headers=mine), 404)
+        carried = expect(person.post(f"{later}/partir", headers=mine,
+                                     json={"origin": "anterior", "revision": 0}), 200).json()
+        assert len(carried["notes"]) == 4 and carried["notes"][0]["text"] == "Texto revisado {{entidade}}"
+        expect(outsider.post(f"{later}/partir", headers=browser_headers(outsider),
+                             json={"origin": "anterior", "revision": 0}), 404)
+        expect(person.get(f"{path}/{doc['id']}/notas.docx"), 200)
+
+        # Ferramenta desligada pela administração.
+        with operator() as db:
+            db.execute("UPDATE naap_auth.tool_setting SET enabled = false WHERE tool_key = 'notas-explicativas'")
+        expect(person.get(path), 403)
+        with operator() as db:
+            db.execute("UPDATE naap_auth.tool_setting SET enabled = true WHERE tool_key = 'notas-explicativas'")
+        for item in (doc, following):
+            expect(person.delete(f"{path}/{item['id']}", headers=mine), 204)
+        expect(person.get(base), 404)
+        expect(person.delete(f"{analyses}/{analysis['id']}", headers=mine), 204)
+    print("PASS: notas explicativas próprias: valores da análise, ficha, modelos, conferência, versões e .docx.")
 
 
 def main():

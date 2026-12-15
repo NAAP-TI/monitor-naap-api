@@ -49,19 +49,22 @@ O `cloudflared` roda como serviço no próprio servidor e encaminha `https://mon
 echo 'NAAP_TUNNEL_ORIGIN=https://monitor.dcnaap.com.br' >> ~/naap-monitor-homolog/stack/homolog.env
 ```
 
-Pelo endereço do túnel entram contadores e líderes, com cookie `Secure`. O administrador geral e a Gestão só funcionam por ali com o Cloudflare Access ativo e configurado na aplicação (§2.2). Sem isso, pelo Cloudflare o login do administrador geral é recusado, `/api/gestao` responde 404 e a Gestão fica só pelo túnel SSH (`http://127.0.0.1:8011`). Os e-mails de notificação passam a ter link para esse endereço.
+Pelo endereço do túnel entram contadores e líderes, com cookie `Secure`. O administrador geral e a Gestão só funcionam por ali com o Cloudflare Access ativo e configurado na aplicação (§2.2), que também passa a exigir o código do Access de todos. Sem isso, pelo Cloudflare o login do administrador geral é recusado, `/api/gestao` responde 404 e a Gestão fica só pelo túnel SSH (`http://127.0.0.1:8011`). Os e-mails de notificação passam a ter link para esse endereço.
 
 Não use `NAAP_PUBLIC_ORIGIN` na homologação. Ele é o modo de produção: desliga a Gestão de vez, exige HTTPS em todas as origens (o acesso pelo túnel SSH deixa de logar) e o deploy (`update-admin.sh`) recusa o arquivo.
 
-**Enquanto o Cloudflare Access não estiver ativo, o endereço fica aberto na internet, protegido só pelo login.** Não divulgue o link. Para ativar: Cloudflare Zero Trust > Access > Applications > Add an application > Self-hosted, domínio `monitor.dcnaap.com.br`, política Allow com os e-mails da equipe (ou "Emails ending in @naap.com.br") e login por código de e-mail (One-time PIN). No `cloudflared`, não defina `httpHostHeader`, porque a aplicação precisa receber o nome original.
+**Enquanto o Cloudflare Access não estiver ativo, o endereço fica aberto na internet, protegido só pelo login.** Não divulgue o link antes de concluir o §2.2.
 
-### 2.2 Administrador geral pelo Cloudflare (Zero Trust)
+### 2.2 Cloudflare Access (Zero Trust)
 
-A aplicação libera a Gestão pelo endereço do túnel só quando a requisição chega com o token do Cloudflare Access (cabeçalho `Cf-Access-Jwt-Assertion`) assinado pela sua equipe, com a audiência da aplicação, dentro da validade e com um e-mail da lista de administradores. A senha do administrador continua obrigatória. O código fica em `backend/mvp/access.py`.
+Com o Access ativo, quem abre `https://monitor.dcnaap.com.br` primeiro confirma o e-mail com um código enviado pela Cloudflare, e só depois vê a tela de login. A aplicação confere isso por conta própria (`backend/mvp/access.py`): com `NAAP_ACCESS_TEAM_DOMAIN` e `NAAP_ACCESS_AUD` definidos, toda requisição pelo endereço do túnel sem token válido do Access (cabeçalho `Cf-Access-Jwt-Assertion`, assinatura da equipe, audiência da aplicação, dentro da validade) recebe 403. Se o Access for desligado por engano no painel, o sistema fica fechado em vez de aberto. O túnel SSH (`http://127.0.0.1:8011`) não passa por essa conferência. O administrador geral e a Gestão pelo túnel exigem ainda o e-mail do token em `NAAP_ACCESS_ADMIN_EMAILS`. A senha continua obrigatória para todos.
 
-1. Ative o Access em `monitor.dcnaap.com.br` como descrito acima. A política Allow precisa incluir os e-mails dos contadores **e** o seu.
-2. Em Zero Trust > Access > Applications > (a aplicação) > Overview, copie o **Application Audience (AUD) Tag**. Em Settings > Custom Pages (ou no topo do painel), anote o **Team domain**, no formato `<equipe>.cloudflareaccess.com`.
-3. No servidor, acrescente ao `homolog.env` (valores de exemplo):
+1. Cloudflare Zero Trust > Settings > Authentication: confirme que **One-time PIN** está habilitado (vem ligado por padrão).
+2. Zero Trust > Access > Applications > Add an application > **Self-hosted**: nome "NAAP Monitor", domínio `monitor.dcnaap.com.br` (caminho vazio, vale para o site inteiro), duração da sessão de 24 horas.
+3. Política **Allow**, regra Include > Emails com o e-mail de cada contador, líder e administrador (ou "Emails ending in" `@naap.com.br`, se todos usam esse domínio). Quem não estiver na lista não recebe o código.
+4. Na aplicação criada, aba Overview, copie o **Application Audience (AUD) Tag**. O **Team domain** (`<equipe>.cloudflareaccess.com`) aparece em Settings > Custom Pages.
+5. No `cloudflared`, não defina `httpHostHeader`, porque a aplicação precisa receber o nome original.
+6. No servidor, acrescente ao `homolog.env` (valores de exemplo):
 
    ```bash
    cat >> ~/naap-monitor-homolog/stack/homolog.env <<'EOF'
@@ -71,11 +74,10 @@ A aplicação libera a Gestão pelo endereço do túnel só quando a requisiçã
    EOF
    ```
 
-   Vários administradores: separe os e-mails por vírgula. Enquanto qualquer uma das três estiver vazia, a Gestão continua só por SSH.
-4. Como o `compose.mvp.yaml` passou a repassar essas variáveis, rode `pwsh -File .\infrastructure\homolog\setup-runner.ps1` **antes** do push.
-5. Depois do deploy, entre por `https://monitor.dcnaap.com.br` com o e-mail listado (código do Access) e faça login com o usuário de administrador. Se a Gestão não abrir, `docker logs` do serviço `mvp` mostra "Token do Cloudflare Access recusado" com o motivo (audiência, emissor ou validade).
+   Defina domínio e AUD juntos (só um deles impede a aplicação de subir). Vários administradores: separe os e-mails por vírgula. Sem `NAAP_ACCESS_ADMIN_EMAILS`, contadores entram pelo Access e a Gestão continua só por SSH.
+7. Faça o deploy (as variáveis já são repassadas pelo `compose.mvp.yaml`). Entre em `https://monitor.dcnaap.com.br`: deve aparecer a tela da Cloudflare pedindo o e-mail. Uma aba anônima sem o código deve ficar nessa tela; `/cdn-cgi/access/get-identity` mostra o e-mail validado.
 
-O servidor precisa de saída HTTPS para `<equipe>.cloudflareaccess.com`, de onde vêm as chaves públicas (guardadas por uma hora).
+Se alguém autorizado receber "Acesso negado: entre pelo Cloudflare Access", `docker logs` do serviço `mvp` mostra "Token do Cloudflare Access recusado" com o motivo (audiência, emissor ou validade). O servidor precisa de saída HTTPS para `<equipe>.cloudflareaccess.com`, de onde vêm as chaves públicas (guardadas por uma hora).
 
 ## 3. Atualizar a homologação
 
@@ -106,6 +108,8 @@ Os demais usuários, grupos, lideranças e administradores são criados pela int
 **Excluir uma pessoa:** em Pessoas e acessos, desative a conta (ícone de bloqueio) e depois use a lixeira no cartão dela, digitando o usuário e a sua senha de administrador para confirmar (a senha é conferida no servidor; 5 erros seguidos bloqueiam por um minuto). Some a conta e os dados dela (carteira, anotações, avisos publicados, solicitações, alertas, canais e o histórico de ações dela); fica só o registro `account.deleted` da administração. O mesmo usuário pode ser cadastrado de novo. Cópias de segurança feitas antes da exclusão ainda contêm a conta.
 
 **Comunicados do sistema:** em Avisos > Publicar aviso, escolha Manutenção programada, Novidade ou Atualização do sistema. Vai para todos os contadores e líderes (sino, mural e painel inicial) e para os canais externos de quem recebe avisos. Publique a manutenção antes de rodar um deploy que derrube o sistema.
+
+**Avisos arquivados:** arquivar tira o aviso do mural, mas ele continua no banco. Em Avisos > Arquivados (só administrador geral) dá para restaurar, excluir um aviso ou usar Excluir todos. A exclusão apaga também os alertas do sino gerados pelo aviso e não tem volta; cópias de segurança anteriores ainda o contêm.
 
 **Senhas:** só o administrador geral define senha de contador e líder: no cadastro individual, na importação ou no painel Acesso de Pessoas e acessos. Em cada um, a opção "Alterar senha ao logar" (marcada por padrão) decide se a senha é provisória; se for, no próximo login a pessoa só entra no sistema depois de criar a própria senha. Fora dessa troca obrigatória, contador e líder não trocam a senha (a API responde 403); Meu perfil mostra "Definida pela administração". A redefinição pela CLI (`reset-password`) é sempre provisória. O administrador geral também troca a própria senha em Meu perfil (senha atual obrigatória; as outras sessões dele são encerradas). Novos administradores são criados em Gestão > Administradores. Mínimo de 8 caracteres para todos.
 
@@ -344,10 +348,11 @@ Custo: cada análise faz duas chamadas ao `claude-opus-5-5` (US$ 4 por milhão d
 SELECT client_name, fiscal_year, status, feedback, feedback_comment, usage FROM naap_auth.balance_analysis ORDER BY created_at DESC;
 ```
 
-Sem a chave, a ferramenta continua útil: **Montar as notas sem IA** (migração 0026) usa os modelos de notas e os valores digitados pelo contador, sem nada sair do servidor. As notas exportam para Word (`.docx`) e imprimem em PDF pelo navegador. Para ver quem usa cada modo:
+Sem a chave, a análise continua útil: **Digitar os valores** conclui a análise sem IA (`model = 'regras'`), sem nada sair do servidor. As notas explicativas ficam na ferramenta própria **Notas explicativas** (`/notas`, migração 0028, chave `notas-explicativas` em Ferramentas), que puxa os valores da análise do mesmo cliente e exercício, ou recebe os valores digitados, e não usa IA. Exportam para Word (`.docx`) e imprimem em PDF pelo navegador. Para ver o uso:
 
 ```sql
 SELECT coalesce(model, '—') AS modo, count(*) FROM naap_auth.balance_analysis WHERE status = 'concluida' GROUP BY 1;
+SELECT amounts_source, count(*), sum(jsonb_array_length(notes)) AS notas FROM naap_auth.note_document GROUP BY 1;
 ```
 
 ### 8.1 Consumo de IA e limite por pessoa (migração 0025)

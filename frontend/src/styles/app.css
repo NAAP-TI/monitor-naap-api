@@ -57,6 +57,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .emblem i:nth-child(3) { height: 100%; background: var(--gold-500); }
 .nav-group { display: grid; gap: 2px; margin-top: var(--s3); }
 .nav-group .overline { color: rgba(233, 214, 226, .62); padding: 0 var(--s3) var(--s2); white-space: nowrap; }
+.nav-group.top { margin-top: 0; }
 .nav-link {
   position: relative; display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: 0 var(--s3);
   border-radius: var(--r-ctl); color: var(--on-brand-muted); text-decoration: none; font-weight: 600; font-size: 14px;
@@ -67,6 +68,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nav-link:hover { background: rgba(255, 255, 255, .07); color: #fff; }
 .nav-link[aria-current="page"] { background: rgba(145, 71, 109, .38); color: #fff; }
 .nav-link[aria-current="page"]::before { content: ""; position: absolute; left: -12px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--gold-500); }
+/* Menus longos (admin, líder) em telas baixas: itens mais compactos para o rodapé caber sem rolagem. */
+@media (min-width: 768px) and (max-height: 960px) {
+  .nav-link { min-height: 38px; }
+  .nav-group { margin-top: var(--s2); }
+  .nav-group .overline { padding-bottom: 4px; }
+}
 .nav-count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: var(--r-pill); background: var(--gold-500); color: var(--plum-900); font-size: 12px; font-weight: 800; display: grid; place-items: center; }
 .sidebar-foot { margin-top: auto; display: grid; gap: var(--s2); padding-top: var(--s4); border-top: 1px solid rgba(255,255,255,.1); }
 .user-chip { display: flex; align-items: center; gap: var(--s3); padding: var(--s2); border-radius: var(--r-md); color: #fff; min-width: 0; }
@@ -901,6 +908,21 @@ button.metric:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
 .balance-preview-table { margin: 0; display: grid; gap: 6px; }
 .balance-preview-table figcaption { font-size: 13px; font-weight: 800; }
 .balance-preview-table .table { font-size: 13px; }
+/* Notas explicativas (/notas) */
+.notes-start { display: grid; gap: var(--s3); }
+.notes-option { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s4); border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: transparent; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.notes-option:hover, .notes-option:focus-visible { border-color: var(--wine-100); background: var(--wine-50); }
+.notes-option > svg { flex: none; margin-top: 2px; color: var(--wine-600); }
+.notes-option > span { display: grid; gap: 2px; font-size: 14px; line-height: 1.45; }
+.notes-option .subtle { font-size: 13px; }
+.notes-ready { display: grid; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+.notes-ready li { display: flex; align-items: center; gap: var(--s3); font-size: 14px; }
+.notes-ready li > span { flex: 1 1 auto; min-width: 0; }
+.notes-ready .ok, .review-ok { flex: none; color: var(--success-fg); }
+.notes-ready .warn, .review-atencao { flex: none; color: var(--warning-fg); }
+.review-pendente { flex: none; color: var(--danger-fg); }
+.notes-profile { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.notes-profile .wide { grid-column: 1 / -1; }
 .balance-print { display: none; }
 @media print {
   body * { visibility: hidden; }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
-  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, Home, Inbox, LayoutGrid,
-  ClipboardCheck, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
+  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, FileText, Home, Inbox, LayoutGrid,
+  ClipboardCheck, History, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
 import { useProfile } from "../App.jsx";
@@ -9,59 +9,76 @@ import { Link, useRouter } from "../router.jsx";
 import AlertsMenu from "./AlertsMenu.jsx";
 import { IconButton, RoleBadge, displayName, initials } from "./ui.jsx";
 
+// Menu agrupado pelo ciclo de trabalho: acompanhar, produzir, falar com a equipe e consultar.
+// Grupo sem título (null) fica no topo, sem rótulo.
+const WORK = {
+  carteira: ["Carteira", [
+    ["/carteira", "Minha carteira", Briefcase],
+    ["/licitacoes", "Licitações", FileSearch],
+  ]],
+  producao: ["Produção contábil", [
+    ["/balancos", "Análise de balanços", FileSpreadsheet],
+    ["/notas", "Notas explicativas", FileText],
+  ]],
+  equipe: ["Equipe", [
+    ["/avisos", "Avisos", Megaphone, "notices"],
+    ["/solicitacoes", "Solicitações", Inbox, "requests"],
+  ]],
+  consulta: ["Consulta", [
+    ["/rotinas", "Rotinas e POPs", ListChecks, "routines"],
+    ["/ferramentas", "Ferramentas", Wrench],
+  ]],
+};
+
 const NAV = {
   admin: [
-    ["Gestão", [
-      ["/", "Visão geral", LayoutGrid],
+    [null, [["/", "Visão geral", LayoutGrid]]],
+    ["Pessoas e clientes", [
       ["/gestao/mapa", "Mapa de grupos", Network],
       ["/gestao/pessoas", "Pessoas e acessos", Users],
       ["/gestao/estrutura", "Clientes", Building2],
-      ["/gestao/administradores", "Administradores", ShieldCheck],
+    ]],
+    ["Comunicação", [
+      ["/avisos", "Avisos", Megaphone, "notices"],
       ["/gestao/sugestoes", "Sugestões", Lightbulb, "suggestions"],
+    ]],
+    ["Padrões e operação", [
       ["/gestao/rotinas", "Procedimentos padrão", ClipboardCheck, "routines"],
+      ["/licitacoes", "Licitações", FileSearch],
+      ["/ferramentas", "Ferramentas", Wrench],
+    ]],
+    ["Sistema", [
+      ["/gestao/administradores", "Administradores", ShieldCheck],
+      ["/gestao/atividade", "Log de atividade", History],
       ["/gestao/ia", "Consumo de IA", Cpu],
       ["/gestao/backup", "Backup e restauração", DatabaseBackup],
     ]],
-    ["Operação", [
-      ["/avisos", "Avisos", Megaphone, "notices"],
-      ["/licitacoes", "Licitações", FileSearch],
-      ["/ferramentas", "Ferramentas", Wrench],
-    ]],
   ],
   lider: [
+    [null, [["/", "Painel", Home]]],
+    WORK.carteira,
+    WORK.producao,
+    WORK.equipe,
     ["Liderança", [
-      ["/", "Painel", Home],
       ["/equipe", "Minha equipe", Users],
       ["/relatorios", "Relatórios", BarChart3],
     ]],
-    ["Trabalho", [
-      ["/carteira", "Minha carteira", Briefcase],
-      ["/rotinas", "Rotinas e POPs", ListChecks, "routines"],
-      ["/balancos", "Análise de balanços", FileSpreadsheet],
-      ["/licitacoes", "Licitações", FileSearch],
-      ["/avisos", "Avisos", Megaphone, "notices"],
-      ["/solicitacoes", "Solicitações", Inbox, "requests"],
-      ["/ferramentas", "Ferramentas", Wrench],
-    ]],
+    WORK.consulta,
   ],
   contador: [
-    ["Trabalho", [
-      ["/", "Meu dia", Home],
-      ["/carteira", "Minha carteira", Briefcase],
-      ["/rotinas", "Rotinas e POPs", ListChecks, "routines"],
-      ["/balancos", "Análise de balanços", FileSpreadsheet],
-      ["/licitacoes", "Licitações", FileSearch],
-      ["/avisos", "Avisos", Megaphone, "notices"],
-      ["/solicitacoes", "Solicitações", Inbox, "requests"],
-      ["/ferramentas", "Ferramentas", Wrench],
-    ]],
+    [null, [["/", "Meu dia", Home]]],
+    WORK.carteira,
+    WORK.producao,
+    WORK.equipe,
+    WORK.consulta,
   ],
 };
 
+// Barra inferior do celular (o restante fica em "Menu").
 const TABS = {
-  admin: [["/", "Início", LayoutGrid], ["/gestao/pessoas", "Pessoas", Users], ["/avisos", "Avisos", Megaphone, "notices"]],
-  lider: [["/", "Painel", Home], ["/equipe", "Equipe", Users], ["/avisos", "Avisos", Megaphone, "notices"]],
-  contador: [["/", "Meu dia", Home], ["/carteira", "Carteira", Briefcase], ["/avisos", "Avisos", Megaphone, "notices"]],
+  admin: [["/", "Início", LayoutGrid], ["/gestao/pessoas", "Pessoas", Users], ["/gestao/estrutura", "Clientes", Building2], ["/avisos", "Avisos", Megaphone, "notices"]],
+  lider: [["/", "Painel", Home], ["/equipe", "Equipe", Users], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests"]],
+  contador: [["/", "Meu dia", Home], ["/carteira", "Carteira", Briefcase], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests"]],
 };
 
 export const SEEN_KEY = "naap-avisos-vistos";
@@ -150,9 +167,9 @@ export default function Shell({ title, children }) {
           <span className="brand-name">NAAP <b>Monitor</b></span>
         </Link>
         <nav>
-          {NAV[profile.role].map(([group, links]) => (
-            <div className="nav-group" key={group}>
-              <span className="overline">{group}</span>
+          {NAV[profile.role].map(([group, links], index) => (
+            <div className={`nav-group${group ? "" : " top"}`} key={group ?? index}>
+              {group && <span className="overline">{group}</span>}
               {links.map(([href, label, Icon, badge]) => (
                 <a
                   key={href}

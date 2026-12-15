@@ -1,9 +1,11 @@
-"""Cloudflare Access (Zero Trust) como segunda barreira para a Gestão pelo endereço do túnel.
+"""Cloudflare Access (Zero Trust) conferido pela própria aplicação no endereço do túnel.
 
-Pelo endereço de NAAP_TUNNEL_ORIGIN o administrador geral só entra quando a requisição traz um token
-do Cloudflare Access (cabeçalho Cf-Access-Jwt-Assertion) com assinatura válida da equipe configurada,
-audiência da aplicação e e-mail listado em NAAP_ACCESS_ADMIN_EMAILS. Sem essas três variáveis, nada muda:
-a Gestão continua só no acesso local/SSH. O login e a senha do administrador continuam obrigatórios.
+Com NAAP_ACCESS_TEAM_DOMAIN e NAAP_ACCESS_AUD definidos, toda requisição pelo endereço de NAAP_TUNNEL_ORIGIN
+precisa trazer o token do Cloudflare Access (cabeçalho Cf-Access-Jwt-Assertion) com assinatura da equipe,
+audiência da aplicação e validade em dia; sem ele a resposta é 403 (falha fechada, mesmo que o Access seja
+desligado por engano no painel). O administrador geral e a Gestão pelo túnel exigem ainda o e-mail do token
+em NAAP_ACCESS_ADMIN_EMAILS. Sem essas variáveis nada muda: o túnel fica protegido só pelo login e a Gestão
+continua só no acesso local/SSH. O login e a senha continuam obrigatórios em todos os casos.
 """
 
 import logging
@@ -26,8 +28,11 @@ def _team(value: str) -> str:
 TEAM = _team(os.environ.get("NAAP_ACCESS_TEAM_DOMAIN", ""))
 AUD = os.environ.get("NAAP_ACCESS_AUD", "").strip()
 ADMIN_EMAILS = {item.strip().lower() for item in os.environ.get("NAAP_ACCESS_ADMIN_EMAILS", "").split(",") if item.strip()}
-ENABLED = bool(TEAM and AUD and ADMIN_EMAILS)
-_keys = jwt.PyJWKClient(f"https://{TEAM}/cdn-cgi/access/certs", cache_keys=True, lifespan=3600, timeout=5) if ENABLED else None
+if bool(TEAM) != bool(AUD):
+    raise ValueError("Defina NAAP_ACCESS_TEAM_DOMAIN e NAAP_ACCESS_AUD juntos (ou nenhum dos dois).")
+CONFIGURED = bool(TEAM and AUD)
+ENABLED = CONFIGURED and bool(ADMIN_EMAILS)
+_keys = jwt.PyJWKClient(f"https://{TEAM}/cdn-cgi/access/certs", cache_keys=True, lifespan=3600, timeout=5) if CONFIGURED else None
 
 
 def verified_email(token: str) -> str | None:
@@ -43,12 +48,17 @@ def verified_email(token: str) -> str | None:
     return email or None
 
 
+def tunnel_email(request: Request) -> str | None:
+    """E-mail do token do Access desta requisição (conferido uma vez por requisição), ou None."""
+    if not CONFIGURED:
+        return None
+    if not hasattr(request.state, "access_email"):
+        token = request.headers.get("cf-access-jwt-assertion")
+        request.state.access_email = verified_email(token) if token else None
+    return request.state.access_email
+
+
 def tunnel_admin(request: Request) -> str | None:
     """E-mail autorizado a usar a Gestão pelo túnel nesta requisição, ou None."""
-    if not ENABLED:
-        return None
-    if not hasattr(request.state, "access_admin"):
-        token = request.headers.get("cf-access-jwt-assertion")
-        email = verified_email(token) if token else None
-        request.state.access_admin = email if email in ADMIN_EMAILS else None
-    return request.state.access_admin
+    email = tunnel_email(request) if ENABLED else None
+    return email if email in ADMIN_EMAILS else None

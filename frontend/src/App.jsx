@@ -13,6 +13,7 @@ import Team from "./pages/Team.jsx";
 import Reports from "./pages/Reports.jsx";
 import Tools from "./pages/Tools.jsx";
 import Balances from "./pages/Balances.jsx";
+import Notes from "./pages/Notes.jsx";
 import Suggestions from "./pages/Suggestions.jsx";
 import Routines from "./pages/Routines.jsx";
 import People from "./pages/admin/People.jsx";
@@ -48,6 +49,7 @@ const ROUTES = {
   "/relatorios": { title: "Relatórios", element: Reports, roles: ["lider"] },
   "/ferramentas": { title: "Ferramentas", element: Tools, roles: ["admin", "lider", "contador"], prefix: true },
   "/balancos": { title: "Análise de balanços", element: Balances, roles: ["lider", "contador"], prefix: true },
+  "/notas": { title: "Notas explicativas", element: Notes, roles: ["lider", "contador"], prefix: true },
   "/gestao/mapa": { title: "Mapa de grupos", element: GroupMap, roles: ["admin"] },
   "/gestao/pessoas": { title: "Pessoas e acessos", element: People, roles: ["admin"] },
   "/gestao/estrutura": { title: "Clientes", element: Structure, roles: ["admin"] },

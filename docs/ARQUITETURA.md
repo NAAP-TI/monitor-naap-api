@@ -23,14 +23,14 @@ Um só contêiner (`mvp`) serve a API e a interface. O Dockerfile compila a SPA 
 | Contador-líder | `credential.team_lead` dentro de um grupo | Tudo do contador, mais Equipe (carteiras dos colegas) e Relatórios (exportação em CSV e impressão). |
 | Contador | conta comum de um grupo | Início, Carteira (adiciona e remove clientes e faz anotações), Licitações, Avisos, Solicitações, Ferramentas e Perfil. |
 
-Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O aviso do administrador pode ser global ou de um grupo.
+Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O aviso do administrador pode ser global ou de um grupo. Arquivar só esconde o aviso (`archived_at`); a administração geral vê os arquivados em Avisos > Arquivados e pode restaurar ou excluir de vez, junto com os alertas do sino gerados por ele (migração 0027, `notice_archive.sql`).
 
 ## Pastas
 
 | Caminho | Conteúdo |
 | --- | --- |
 | `backend/mvp/app.py` | App FastAPI, headers de segurança, consulta PNCP com cache e entrega da SPA |
-| `backend/mvp/auth.py`, `accounts.py`, `access.py` | Login, cookies de sessão, conferência de origem, conexões por papel do PostgreSQL, hash scrypt e validação do token do Cloudflare Access para a Gestão pelo túnel |
+| `backend/mvp/auth.py`, `accounts.py`, `access.py` | Login, cookies de sessão, conferência de origem, conexões por papel do PostgreSQL, hash scrypt e validação do token do Cloudflare Access (obrigatório para todos pelo túnel quando configurado; Gestão só para e-mails de administrador) |
 | `backend/mvp/workspace.py` | Avisos, pessoas, solicitações, adição e remoção de clientes, relatório da equipe, ferramentas e visão geral do admin |
 | `backend/mvp/general_admin.py` | Gestão de grupos, contas, liderança e administradores |
 | `backend/mvp/validation.py`, `municipios.py` | Conferência de clientes: tabela oficial dos 5.571 municípios do IBGE e consulta do CNPJ (Receita via BrasilAPI, com PNCP de reserva e cache de 30 dias em `naap_auth.cnpj_directory`) |
@@ -68,12 +68,14 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET /api/licitacoes`, `POST /api/licitacoes/atualizar`, `GET /api/licitacoes/documentos` | Membros |
 | `GET /api/licitacoes/ficha/{cnpj}/{ano}/{sequencial}` | Todos (ficha de pontos de atenção; carteira só define os clientes exibidos) |
 | `GET/POST /api/avisos`, `DELETE /api/avisos/{id}` | Todos (o escopo depende do papel) |
+| `GET/POST /api/gestao/avisos-arquivados` (`restore`, `delete`, `delete-all`) | Administrador geral |
 | `GET /api/pessoas`, `GET/POST /api/solicitacoes`, `POST /api/solicitacoes/{id}/resposta` | Membros |
 | `GET /api/perfil/equipe`, `GET /api/perfil/equipe/relatorio` | Contador-líder |
 | `GET/PUT /api/perfil/notificacoes`, `POST .../telegram`, `POST .../{canal}/teste` | Membros |
 | `GET /api/alertas`, `POST /api/alertas/lidos` | Membros (sino do topo) |
 | `GET /api/ferramentas`, `PUT /api/ferramentas/{chave}` | Todos lêem, só o admin altera |
-| `GET/POST /api/balancos`, `GET/DELETE .../{id}`, `POST .../{id}/arquivos?nome=&tipo=`, `DELETE .../arquivos/{arquivo}`, `PUT .../contexto`, `POST .../analisar`, `PUT .../valores`, `PUT .../notas`, `PUT .../avaliacao`, `GET .../notas/apoio`, `POST .../notas/previa`, `POST .../notas/modelos`, `POST .../notas/anterior`, `GET .../notas/versoes[/{versao}]`, `GET .../notas.docx` | Membros (análise de balanços, só as próprias) |
+| `GET/POST /api/balancos`, `GET/DELETE .../{id}`, `POST .../{id}/arquivos?nome=&tipo=`, `DELETE .../arquivos/{arquivo}`, `PUT .../contexto`, `POST .../analisar`, `PUT .../valores`, `GET .../valores/apoio`, `PUT .../notas` (rascunho da IA), `PUT .../avaliacao` | Membros (análise de balanços, só as próprias) |
+| `GET/POST /api/notas` (POST abre ou cria por cliente e exercício), `GET/DELETE .../{id}`, `PUT .../notas`, `POST .../modelos`, `POST .../partir`, `PUT .../ficha`, `PUT .../valores`, `POST .../valores/importar`, `POST .../previa`, `GET .../versoes[/{versao}]`, `GET .../notas.docx` | Membros (notas explicativas, só as próprias) |
 | `GET/POST /api/gestao`, `POST /api/gestao/grupos` e `/usuarios`, `GET/POST /api/gestao/administradores`, `GET /api/gestao/visao-geral`, `GET /api/gestao/mapa`, `GET /api/gestao/atividade?antes=&grupo=&limite=`, `GET /api/gestao/clientes/impacto?group_id=&ibge=&cnpj=` | Administrador geral (operações de cliente no `POST /api/gestao`: `archive-client`, `restore-client`, `delete-client`) |
 | `GET/POST /api/sugestoes`, `GET/DELETE .../{id}`, `POST .../{id}/comentarios`, `POST .../{id}/arquivos?nome=`, `GET/DELETE .../arquivos/{arquivo}` | Membros (sugestões, só as próprias) |
 | `GET /api/gestao/sugestoes`, `GET/PATCH .../{id}`, `POST .../{id}/comentarios`, `GET .../{id}/arquivos/{arquivo}` | Administrador geral (quadro de sugestões) |
@@ -116,19 +118,25 @@ Níveis: alerta, conferir, conferido e não conferido (faltou dado). A ficha apo
 1. O contador ou líder cria a análise para um cliente da própria carteira e envia até 8 arquivos (PDF, XLSX ou CSV; 20 MB por arquivo, 24 MB por análise).
 2. Ao clicar em Analisar, a análise entra numa fila no banco. Dois workers dentro da API (`backend/mvp/balance.py`, `NAAP_BALANCE_WORKER=0` desliga) fazem duas chamadas com saída em JSON validado: a leitura devolve os valores do BO, BF, BP, DVP, DFC e do exercício anterior, mais os achados vistos nos documentos (`balance_ai.py`); a redação devolve o resumo, as notas explicativas e as pendências. A segunda chamada reaproveita o cache de prompt dos documentos.
 3. Entre as duas, `balance_rules.py` calcula no Python os indicadores (execução da receita e da despesa, resultado orçamentário, liquidez, endividamento, superávit financeiro, resultado patrimonial) e as conferências entre quadros (equação do BP, DVP × PL, BF × BO, restos a pagar, caixa do BF × BP, DFC). A IA lê, o código calcula e confere. Valor não encontrado fica nulo e a conferência aparece como não verificada.
-4. O contador corrige valores lidos (recalcula na hora, sem nova chamada), edita, reordena e copia as notas, e avalia o resultado (útil, útil com ajustes, não ajudou).
+4. O contador corrige valores lidos (recalcula na hora, sem nova chamada) e avalia o resultado (útil, útil com ajustes, não ajudou). O rascunho de notas da IA fica na análise e é aberto pela ferramenta Notas explicativas ("Rascunho da IA").
+
+Sem IA, o contador digita os valores (`PUT .../valores`); a análise passa a concluída com `model = 'regras'` (`balance_rules_save`, migração 0026).
 
 Cada análise só é vista por quem a criou. Limites: 10 rascunhos abertos e 15 envios por conta em 24 h. O admin liga e desliga em Ferramentas (`analise-balancos`). Os arquivos enviados ficam fora das cópias de segurança; o resultado entra. Excluir a análise apaga os arquivos.
 
-### Notas explicativas por modelos, sem IA (migração 0026)
+### Notas explicativas (`/notas`, migrações 0026 e 0028)
 
-A IA é opcional na análise de balanços. Sem arquivos e sem chave, o contador escolhe modelos de notas e digita os valores (exercício e anterior); a análise passa a concluída com `model = 'regras'` (`balance_rules_save`, que substituiu `balance_values`).
+Ferramenta própria, separada da análise de balanços: a análise cuida dos números (valores, indicadores, conferências); as notas cuidam do contexto, dos critérios e das informações qualitativas. Funciona sem IA. Um documento por contador, cliente e exercício (`naap_auth.note_document`, funções `notes_*` em `infrastructure/auth/explanatory_notes.sql`; rotas em `backend/mvp/notes.py`; motor em `backend/mvp/balance_notes.py`). O admin liga e desliga em Ferramentas (`notas-explicativas`).
 
-- **Modelos** (`backend/mvp/balance_notes.py`, `MODELS`): contexto operacional, base de preparação e declaração de conformidade (NBC TSP 11), caixa, créditos, estoques, imobilizado, intangível, passivo circulante, provisões e RPPS, PL, quadro da Lei 4.320 e superávit financeiro, execução orçamentária, restos a pagar, BF, DVP, DFC, indicadores, contingências, partes relacionadas e eventos subsequentes. Ordem e política contábil junto da nota do item seguem o CTSP 02. Cada modelo tem uma regra de sugestão pelos valores informados.
-- **Campos vinculados**: o texto guarda `{{bp.caixa_equivalentes}}`, `{{bp.caixa_equivalentes.anterior|variacao|diferenca}}`, `{{ind.liquidez_corrente}}`, `{{frase.resultado_orcamentario}}`, `{{entidade}}`, `{{exercicio}}` e quadros `[[tabela:bp_ativo]]` numa linha própria. A prévia (`POST .../notas/previa`), o copiar e o `.docx` resolvem os campos no servidor com a mesma função (`render`), então corrigir um valor atualiza todas as notas. Valor ausente vira `[COMPLETAR: ...]`, nunca estimativa.
-- **Exercício anterior**: os valores do ano anterior ficam em `extraction.anteriores` (mesmo formato de `valores`) e alimentam a seção `anterior` usada nas conferências. `balance_previous` acha a análise concluída do mesmo cliente no ano anterior (só entre as do próprio contador) para copiar valores e partir das notas dela.
-- **Histórico**: o gatilho `balance_note_history` guarda a versão anterior a cada troca de notas (edição, modelos, IA), até 30 por análise, em `balance_note_version` (entra no backup).
-- **Exportação**: `.docx` gerado sem dependência (`backend/mvp/docx_writer.py`, estilos Título/Título 1/Legenda, pendências em amarelo) e impressão/PDF pelo navegador (CSS `@media print` só com as notas).
+- **Valores**: ao abrir, o documento puxa os valores da análise de balanços concluída do mesmo cliente e exercício (só as do próprio contador; `notes_sources`). Sem análise, o contador digita os valores ali. "Atualizar da análise" traz de novo; se a análise mudou depois da importação, a tela avisa. Ajustar valores nas notas não altera a análise.
+- **Ficha da entidade** (`profile`, `PROFILE` no motor): natureza jurídica, lei de criação, finalidade, fontes de recursos, abrangência, autorização para emissão, responsável técnico, LOA, exceções às NBC TSP, DMPL, depreciação e vida útil, infraestrutura, perdas de créditos, RPPS, contingências, partes relacionadas, eventos subsequentes. Vira campos `{{info.chave}}` usados pelos modelos. O documento do exercício seguinte copia a ficha.
+- **Modelos** (`MODELS`): contexto operacional, base de preparação e declaração de conformidade (NBC TSP 11), caixa, créditos, estoques, imobilizado, intangível, passivo circulante, provisões e RPPS, PL, quadro da Lei 4.320 e superávit financeiro, execução orçamentária, restos a pagar, BF, DVP, DFC, indicadores, contingências, partes relacionadas e eventos subsequentes. Ordem e política contábil junto da nota do item seguem o CTSP 02; cada modelo tem regra de sugestão pelos valores e cada nota guarda a chave do modelo (`model`).
+- **Campos vinculados**: `{{bp.caixa_equivalentes}}`, `{{bp.caixa_equivalentes.anterior|variacao|diferenca}}`, `{{ind.liquidez_corrente}}`, `{{frase.resultado_orcamentario}}`, `{{frase.conformidade}}`, `{{info.lei_criacao}}`, `{{entidade}}`, `{{exercicio}}` e quadros `[[tabela:bp_ativo]]` numa linha própria. Prévia, copiar e `.docx` resolvem no servidor com a mesma função (`render`). Valor ausente vira `[COMPLETAR: ...]`, nunca estimativa.
+- **Conferência** (`review`, devolvida pela prévia): contexto, declaração de conformidade, itens com saldo sem nota, eventos subsequentes, contingências, comparativo com o exercício anterior e trechos a completar, com botão para incluir o modelo que falta.
+- **Partir de**: modelos, notas do exercício anterior do mesmo cliente ou rascunho que a IA redigiu na análise (`POST .../partir`).
+- **Histórico**: gatilho `note_document_history` guarda a versão anterior a cada troca de notas, até 30 por documento (`note_document_version`, chave uuid; entra no backup).
+- **Exportação**: `.docx` sem dependência (`backend/mvp/docx_writer.py`) e impressão/PDF pelo navegador (`@media print` só com as notas).
+- A migração 0028 levou para documentos as notas montadas na análise sem IA (0026), com o histórico, e removeu `balance_note_version` e as rotas de notas em `/api/balancos`.
 
 ### Consumo de IA (`/gestao/ia`, migração 0025)
 

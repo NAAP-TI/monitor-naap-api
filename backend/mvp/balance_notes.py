@@ -1,26 +1,18 @@
-"""Notas explicativas por modelos e campos vinculados (Análise de balanços > Notas explicativas).
+"""Motor das notas explicativas (ferramenta Notas explicativas, /notas): modelos, campos vinculados e exportação.
 
-Funciona sem IA: o contador escolhe modelos de notas do setor público (NBC TSP, MCASP, Lei 4.320/64 e o CTSP 02),
-o texto traz campos vinculados aos valores dos demonstrativos ({{bp.caixa_equivalentes}}, {{ind.liquidez_corrente}},
-{{frase.resultado_orcamentario}}) e quadros comparativos ([[tabela:bp_ativo]]). Os campos são resolvidos na prévia e
-na exportação, então corrigir um valor ou trazer o exercício anterior atualiza todas as notas sem reescrever nada.
+Sem IA: o contador escolhe modelos de notas do setor público (NBC TSP, MCASP, Lei 4.320/64 e o CTSP 02). O texto traz
+campos vinculados aos valores dos demonstrativos ({{bp.caixa_equivalentes}}, {{ind.liquidez_corrente}},
+{{frase.resultado_orcamentario}}), à ficha qualitativa da entidade ({{info.lei_criacao}}) e quadros comparativos
+([[tabela:bp_ativo]]). Os campos são resolvidos na prévia e na exportação: corrigir um valor ou a ficha atualiza todas
+as notas sem reescrever nada. Os valores vêm da Análise de balanços do mesmo cliente, quando existe, ou são digitados.
 
 Valores ausentes nunca são estimados: viram [COMPLETAR: ...] para o contador preencher.
 """
 import re
 import unicodedata
 from datetime import date
-from typing import Annotated, Literal
-from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from psycopg.types.json import Jsonb
-from pydantic import Field, StringConstraints
-
-from . import auth, balance, balance_rules, docx_writer
-
-router = APIRouter(prefix="/api/balancos")
-Session = Annotated[auth.Session, Depends(auth.require_session)]
+from . import balance_rules, docx_writer
 
 # Prefixo curto usado nos campos ({{bp.ativo_total}}) → seção de balance_rules.FIELDS.
 SECTIONS = {"bo": "orcamentario", "bf": "financeiro", "bp": "patrimonial", "dvp": "dvp", "dfc": "dfc"}
@@ -103,19 +95,60 @@ def variation(current, previous):
     return (current - previous) / abs(previous)
 
 
-# ---------- Contexto: todos os campos de uma análise ----------
+# ---------- Ficha da entidade (informações qualitativas) ----------
+
+# (chave, rótulo, dica, texto longo). Preenchida uma vez e levada para o exercício seguinte.
+PROFILE: list[tuple[str, str, str, bool]] = [
+    ("natureza_juridica", "Natureza jurídica", "Ex.: órgão da administração direta do Município, autarquia, fundação, fundo.", False),
+    ("lei_criacao", "Lei de criação", "Ex.: Lei Municipal nº 1.234/1990.", False),
+    ("endereco", "Endereço da sede", "", False),
+    ("finalidade", "Finalidade e principais atividades", "Missão e serviços prestados à população.", True),
+    ("fontes_recursos", "Principais fontes de financiamento", "Ex.: tributos próprios, FPM, ICMS, FUNDEB, SUS, convênios.", True),
+    ("abrangencia", "Órgãos e entidades abrangidos", "Ex.: somente a própria entidade, ou as entidades consolidadas.", True),
+    ("autoridade_aprovacao", "Quem autoriza a emissão", "Cargo da autoridade que aprova as demonstrações.", False),
+    ("data_aprovacao", "Data de autorização para emissão", "Ex.: 28 de fevereiro de 2026.", False),
+    ("responsavel_tecnico", "Contador responsável", "Nome e CRC.", False),
+    ("sistema_contabil", "Sistema contábil", "Sistema de onde saem os demonstrativos.", False),
+    ("loa", "Lei Orçamentária Anual", "Ex.: Lei Municipal nº 2.345/2024.", False),
+    ("conformidade", "Exigências das NBC TSP não atendidas",
+     "Escreva “Nenhuma” se as demonstrações atendem integralmente às NBC TSP; senão, liste o que não foi atendido e por quê.", True),
+    ("dmpl", "Demonstração das Mutações do PL", "Escreva “sim” se a DMPL foi elaborada.", False),
+    ("metodo_depreciacao", "Método de depreciação", "Ex.: linear.", False),
+    ("vida_util", "Base da vida útil e do valor residual", "Ato normativo ou tabela adotada.", True),
+    ("infraestrutura", "Bens de infraestrutura e de uso comum", "Se já são reconhecidos no ativo e desde quando.", True),
+    ("perdas_creditos", "Critério do ajuste para perdas de créditos", "Ex.: média de recebimento da dívida ativa nos últimos 5 anos.", True),
+    ("rpps", "RPPS e avaliação atuarial", "Data-base, responsável, premissas e plano de amortização; ou “A entidade não possui RPPS”.", True),
+    ("contingencias", "Passivos e ativos contingentes", "Processos com perda possível, valores e fase; ou “Não há passivos ou ativos contingentes relevantes”.", True),
+    ("partes_relacionadas", "Partes relacionadas", "Transações relevantes; ou “Não houve transações relevantes fora das condições normais”.", True),
+    ("eventos_subsequentes", "Eventos subsequentes", "Fatos após o encerramento; ou “Não ocorreram eventos subsequentes que exigissem ajuste ou divulgação”.", True),
+]
+PROFILE_KEYS = {key for key, *_ in PROFILE}
+
+
+def clean_profile(raw) -> dict:
+    raw = raw if isinstance(raw, dict) else {}
+    return {key: str(raw.get(key) or "").replace("\x00", "").strip()[:4000] for key in PROFILE_KEYS
+            if str(raw.get(key) or "").strip()}
+
+
+# ---------- Contexto: todos os campos de uma entidade e exercício ----------
 
 class Context:
-    """Valores, indicadores e frases prontas de uma análise. Cada campo tem rótulo, valor e texto."""
+    """Valores, indicadores, ficha da entidade e frases prontas. Cada campo tem rótulo, valor e texto.
 
-    def __init__(self, analysis: dict):
-        extraction = analysis.get("extraction") or {}
-        self.year = int(analysis.get("year") or date.today().year - 1)
-        self.client = str(analysis.get("client") or "")
-        self.cnpj = analysis.get("cnpj")
-        self.values = balance_rules.clean_values(extraction.get("valores"))
-        self.previous = previous_of(extraction)
-        self.indicators = {item["key"]: item for item in (analysis.get("indicators") or []) if isinstance(item, dict)}
+    values segue o formato de extraction da análise: {"valores": {...}, "anteriores": {...}}.
+    """
+
+    def __init__(self, *, year: int, client: str, cnpj: str | None, values: dict | None, profile: dict | None = None):
+        values = values or {}
+        self.year = int(year or date.today().year - 1)
+        self.client = str(client or "")
+        self.cnpj = cnpj
+        self.values, self.previous = with_previous(balance_rules.clean_values(values.get("valores")),
+                                                   previous_of(values))
+        self.values, indicators, _checks = balance_rules.evaluate(self.values)
+        self.indicators = {item["key"]: item for item in indicators}
+        self.profile = clean_profile(profile)
         self.fields: dict[str, dict] = {}
         self._build()
 
@@ -150,6 +183,11 @@ class Context:
                 self.add(f"{base}.variacao", title, f"{label}: variação {p}→{y}", variation(now, before), "pct")
                 diff = now - before if now is not None and before is not None else None
                 self.add(f"{base}.diferenca", title, f"{label}: diferença {p}→{y}", diff, "money")
+        for key, label, _hint, long in PROFILE:
+            text = self.profile.get(key) or None
+            if text and long and text[-1] not in ".!?:;)\"”":
+                text += "."  # texto longo entra como frase completa no meio da nota
+            self.add(f"info.{key}", "Ficha da entidade", label, text, "text")
         for key, item in self.indicators.items():
             self.add(f"ind.{key}", "Indicadores", item.get("name", key), item.get("value"), item.get("kind", "ratio"))
         for key, (label, builder) in PHRASES.items():
@@ -322,7 +360,35 @@ def phrase_cash_flow(ctx: Context):
             f"{money(total)} no exercício.")
 
 
+def phrase_conformity(ctx: Context):
+    exceptions = ctx.profile.get("conformidade", "")
+    if not exceptions:
+        return None
+    base = (f"As demonstrações contábeis do exercício de {ctx.year} foram elaboradas de acordo com as Normas Brasileiras "
+            f"de Contabilidade Aplicadas ao Setor Público (NBC TSP), com o Manual de Contabilidade Aplicada ao Setor "
+            f"Público (MCASP) editado pela Secretaria do Tesouro Nacional, com a Lei nº 4.320/1964 e com a Lei "
+            f"Complementar nº 101/2000 (LRF)")
+    if re.fullmatch(r"(nenhuma|nenhum|n[aã]o h[aá].*|-+)\.?", exceptions.strip().lower()):
+        return base + ", e estão em conformidade com as NBC TSP."
+    # NBC TSP 11, item 28: sem conformidade integral, não se declara conformidade; informam-se as exigências.
+    return base + f", com exceção das seguintes exigências das NBC TSP, não atendidas: {exceptions.rstrip('.')}."
+
+
+def phrase_statements(ctx: Context):
+    dmpl = ctx.profile.get("dmpl", "").strip().lower()
+    items = ["o Balanço Orçamentário", "o Balanço Financeiro", "o Balanço Patrimonial",
+             "a Demonstração das Variações Patrimoniais", "a Demonstração dos Fluxos de Caixa"]
+    if dmpl.startswith("s"):
+        items.append("a Demonstração das Mutações do Patrimônio Líquido")
+    elif not dmpl:
+        return None
+    return (f"O conjunto compreende {', '.join(items[:-1])} e {items[-1]}, além destas notas explicativas, com valores "
+            f"comparativos de {ctx.year - 1}.")
+
+
 PHRASES = {
+    "conformidade": ("Declaração de conformidade (frase)", phrase_conformity),
+    "demonstracoes": ("Demonstrações apresentadas (frase)", phrase_statements),
     "resultado_orcamentario": ("Resultado orçamentário (frase)", phrase_budget_result),
     "execucao_receita": ("Execução da receita (frase)", phrase_revenue),
     "execucao_despesa": ("Execução da despesa (frase)", phrase_expense),
@@ -514,19 +580,19 @@ def _never(_ctx: Context) -> bool:
 MODELS: list[dict] = [
     {"key": "contexto", "group": "Gerais", "title": "Contexto operacional", "when": _always,
      "hint": "Quem é a entidade, lei de criação, natureza jurídica, finalidade e estrutura.",
-     "text": """{{entidade}}, inscrita no CNPJ {{cnpj}}, é [COMPLETAR: natureza jurídica, ex.: órgão da administração direta do Município / autarquia / fundação / fundo], criada pela [COMPLETAR: lei de criação], com sede em [COMPLETAR: endereço].
+     "text": """{{entidade}}, inscrita no CNPJ {{cnpj}}, é {{info.natureza_juridica}}, criada pela {{info.lei_criacao}}, com sede em {{info.endereco}}.
 
-A entidade tem por finalidade [COMPLETAR: missão e principais atividades/serviços prestados]. Suas atividades são financiadas principalmente por [COMPLETAR: tributos, transferências constitucionais e voluntárias, receitas próprias].
+A entidade tem por finalidade {{info.finalidade}} Suas atividades são financiadas principalmente por {{info.fontes_recursos}}
 
-As demonstrações contábeis abrangem [COMPLETAR: órgãos e entidades incluídos ou "somente a própria entidade"] e foram aprovadas por [COMPLETAR: autoridade responsável] em [COMPLETAR: data de autorização para emissão]."""},
+As demonstrações contábeis abrangem {{info.abrangencia}} Sua emissão foi autorizada por {{info.autoridade_aprovacao}} em {{info.data_aprovacao}}."""},
     {"key": "base_preparacao", "group": "Gerais", "title": "Base de preparação e declaração de conformidade",
      "when": _always,
      "hint": "Declaração de conformidade explícita (NBC TSP 11), normas aplicadas e moeda de apresentação.",
-     "text": """As demonstrações contábeis do exercício de {{exercicio}} foram elaboradas em conformidade com as Normas Brasileiras de Contabilidade Aplicadas ao Setor Público (NBC TSP), com o Manual de Contabilidade Aplicada ao Setor Público (MCASP) editado pela Secretaria do Tesouro Nacional, com a Lei nº 4.320/1964 e com a Lei Complementar nº 101/2000 (LRF). [COMPLETAR: se alguma exigência das NBC TSP não foi atendida, retire a frase anterior e informe quais exigências e por quê (NBC TSP 11, item 28)]
+     "text": """{{frase.conformidade}}
 
-O conjunto compreende o Balanço Orçamentário, o Balanço Financeiro, o Balanço Patrimonial, a Demonstração das Variações Patrimoniais, a Demonstração dos Fluxos de Caixa [COMPLETAR: e a Demonstração das Mutações do Patrimônio Líquido, se elaborada] e estas notas explicativas, com valores comparativos de {{exercicio_anterior}}.
+{{frase.demonstracoes}}
 
-Os valores estão expressos em reais (R$), moeda funcional da entidade, e foram extraídos do sistema [COMPLETAR: sistema contábil utilizado]. A base de mensuração é o custo histórico, exceto quando indicado de outra forma na nota do respectivo item."""},
+Os valores estão expressos em reais (R$), moeda funcional da entidade, e foram extraídos do sistema {{info.sistema_contabil}}. A base de mensuração é o custo histórico, exceto quando indicado de outra forma na nota do respectivo item. Responsável técnico: {{info.responsavel_tecnico}}."""},
     {"key": "caixa", "group": "Balanço Patrimonial", "title": "Caixa e equivalentes de caixa",
      "when": _has(("patrimonial", "caixa_equivalentes")),
      "hint": "Saldo comparativo, composição por tipo de conta e recursos vinculados.",
@@ -540,7 +606,7 @@ Do saldo, [COMPLETAR: valor] corresponde a recursos vinculados (saúde, educaç�
     {"key": "creditos", "group": "Balanço Patrimonial", "title": "Créditos a curto prazo",
      "when": _has(("patrimonial", "creditos_curto_prazo")),
      "hint": "Créditos tributários e não tributários, dívida ativa e ajuste para perdas.",
-     "text": """Política contábil: os créditos tributários e não tributários são reconhecidos pelo regime de competência, quando há o fato gerador e a mensuração confiável, e apresentados líquidos do ajuste para perdas estimadas, calculado com base em [COMPLETAR: metodologia, ex.: média histórica de recebimento dos últimos exercícios].
+     "text": """Política contábil: os créditos tributários e não tributários são reconhecidos pelo regime de competência, quando há o fato gerador e a mensuração confiável, e apresentados líquidos do ajuste para perdas estimadas. Critério do ajuste: {{info.perdas_creditos}}
 
 Os créditos a curto prazo somaram {{bp.creditos_curto_prazo}} em {{data_encerramento}} ({{bp.creditos_curto_prazo.anterior}} em {{exercicio_anterior}}).
 
@@ -556,7 +622,7 @@ O saldo de estoques foi de {{bp.estoques}} em {{data_encerramento}}, variação 
     {"key": "imobilizado", "group": "Balanço Patrimonial", "title": "Imobilizado",
      "when": _has(("patrimonial", "imobilizado")),
      "hint": "Critérios de reconhecimento, depreciação e reavaliação (NBC TSP 07) e movimentação.",
-     "text": """Política contábil: o imobilizado é reconhecido pelo custo de aquisição, construção ou produção, deduzido da depreciação acumulada e das perdas por redução ao valor recuperável (NBC TSP 07). A depreciação é calculada pelo método [COMPLETAR: linear / soma dos dígitos / unidades produzidas], com base na vida útil e no valor residual definidos em [COMPLETAR: ato normativo ou tabela adotada]. Bens de uso comum e de infraestrutura [COMPLETAR: são / ainda não são] reconhecidos no ativo.
+     "text": """Política contábil: o imobilizado é reconhecido pelo custo de aquisição, construção ou produção, deduzido da depreciação acumulada e das perdas por redução ao valor recuperável (NBC TSP 07). A depreciação é calculada pelo método {{info.metodo_depreciacao}}, com vida útil e valor residual definidos conforme {{info.vida_util}} Bens de infraestrutura e de uso comum: {{info.infraestrutura}}
 
 [[tabela:bp_imobilizado]]
 
@@ -586,7 +652,9 @@ O saldo do intangível foi de {{bp.intangivel}} em {{data_encerramento}} ({{bp.i
 
 As provisões de longo prazo totalizaram {{bp.provisoes_longo_prazo}} em {{data_encerramento}} ({{bp.provisoes_longo_prazo.anterior}} em {{exercicio_anterior}}).
 
-[COMPLETAR: data-base e responsável pela avaliação atuarial, principais premissas (taxa de juros, tábua de mortalidade, crescimento salarial), plano de amortização do déficit atuarial e demais provisões (riscos trabalhistas, cíveis)]"""},
+{{info.rpps}}
+
+[COMPLETAR: demais provisões relevantes (riscos trabalhistas, cíveis), se houver]"""},
     {"key": "patrimonio_liquido", "group": "Balanço Patrimonial", "title": "Patrimônio líquido",
      "when": _has(("patrimonial", "patrimonio_liquido")),
      "hint": "Composição do PL, resultado do exercício e ajustes de exercícios anteriores.",
@@ -606,7 +674,7 @@ As provisões de longo prazo totalizaram {{bp.provisoes_longo_prazo}} em {{data_
     {"key": "orcamento", "group": "Balanço Orçamentário", "title": "Execução orçamentária",
      "when": _has(("orcamentario", "receita_realizada"), ("orcamentario", "despesa_empenhada")),
      "hint": "Execução da receita e da despesa, créditos adicionais e resultado orçamentário (NBC TSP 13).",
-     "text": """O orçamento do exercício de {{exercicio}} foi aprovado pela [COMPLETAR: Lei Orçamentária Anual nº/ano], que estimou a receita e fixou a despesa em {{bo.receita_prevista_inicial}}. Ao longo do exercício foram abertos créditos adicionais que elevaram a dotação para {{bo.dotacao_atualizada}}.
+     "text": """O orçamento do exercício de {{exercicio}} foi aprovado pela {{info.loa}}, que estimou a receita e fixou a despesa em {{bo.receita_prevista_inicial}}. Ao longo do exercício foram abertos créditos adicionais que elevaram a dotação para {{bo.dotacao_atualizada}}.
 
 [[tabela:bo_execucao]]
 
@@ -660,13 +728,13 @@ O saldo para o exercício seguinte, de {{bf.saldo_exercicio_seguinte}}, [COMPLET
      "hint": "Processos judiciais e outras incertezas não reconhecidas (NBC TSP 03).",
      "text": """Política contábil: passivos contingentes (obrigações possíveis ou que não atendem aos critérios de reconhecimento) e ativos contingentes prováveis não são reconhecidos no balanço, sendo divulgados nesta nota (NBC TSP 03).
 
-[COMPLETAR: processos judiciais com perda possível, valores estimados, natureza e fase; ou "Não há passivos ou ativos contingentes relevantes a divulgar em {{data_encerramento}}."]"""},
+{{info.contingencias}}"""},
     {"key": "partes_relacionadas", "group": "Outras divulgações", "title": "Partes relacionadas", "when": _never,
      "hint": "Transações com pessoal-chave e entidades relacionadas, quando relevantes (NBC TSP 22).",
-     "text": """[COMPLETAR: transações relevantes com partes relacionadas (pessoal-chave da administração, entidades controladas ou sob controle comum), natureza, valores e condições; ou "Não houve transações relevantes com partes relacionadas fora das condições normais da administração pública."]"""},
+     "text": """{{info.partes_relacionadas}}"""},
     {"key": "eventos_subsequentes", "group": "Outras divulgações", "title": "Eventos subsequentes", "when": _always,
      "hint": "Fatos entre o encerramento e a autorização para emissão (NBC TSP 25).",
-     "text": """[COMPLETAR: eventos ocorridos entre {{data_encerramento}} e a data de autorização para emissão destas demonstrações que exigiram ajuste ou divulgação; ou "Não ocorreram eventos subsequentes que exigissem ajuste ou divulgação nestas demonstrações contábeis."]"""},
+     "text": """Foram avaliados os eventos ocorridos entre {{data_encerramento}} e {{info.data_aprovacao}}, data de autorização para emissão destas demonstrações. {{info.eventos_subsequentes}}"""},
 ]
 MODEL_BY_KEY = {model["key"]: model for model in MODELS}
 
@@ -677,7 +745,7 @@ def model_catalog(ctx: Context) -> list[dict]:
 
 
 def notes_from_models(keys: list[str]) -> list[dict]:
-    return [{"title": MODEL_BY_KEY[key]["title"], "text": MODEL_BY_KEY[key]["text"]} for key in keys]
+    return [{"title": MODEL_BY_KEY[key]["title"], "text": MODEL_BY_KEY[key]["text"], "model": key} for key in keys]
 
 
 def table_catalog() -> list[dict]:
@@ -691,10 +759,10 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")[:60] or "entidade"
 
 
-def export_docx(analysis: dict, rendered: list[dict]) -> bytes:
+def export_docx(client: str, year: int, rendered: list[dict]) -> bytes:
     document = docx_writer.Document()
     document.title("Notas explicativas às demonstrações contábeis")
-    document.subtitle(f"{analysis['client']} · Exercício encerrado em 31 de dezembro de {analysis['year']}")
+    document.subtitle(f"{client} · Exercício encerrado em 31 de dezembro de {year}")
     for number, note in enumerate(rendered, start=1):
         document.heading(f"Nota {number} – {note['title']}")
         for block in note["blocks"]:
@@ -708,138 +776,72 @@ def export_docx(analysis: dict, rendered: list[dict]) -> bytes:
     return document.build()
 
 
-# ---------- Rotas ----------
+# ---------- Conferência das notas (aspectos qualitativos) ----------
 
-ModelKey = Literal[tuple(MODEL_BY_KEY)]  # type: ignore[valid-type]
-
-
-class NoteIn(balance.Strict):
-    title: Annotated[str, StringConstraints(max_length=200)]
-    text: Annotated[str, StringConstraints(max_length=30000)]
+def _norm(text: str) -> str:
+    return unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower().strip()
 
 
-class PreviewIn(balance.Strict):
-    notes: list[NoteIn] = Field(max_length=60)
+def models_present(notes: list[dict]) -> set[str]:
+    by_title = {_norm(model["title"]): model["key"] for model in MODELS}
+    found = set()
+    for note in notes:
+        key = note.get("model")
+        if key in MODEL_BY_KEY:
+            found.add(key)
+        elif _norm(note.get("title", "")) in by_title:
+            found.add(by_title[_norm(note.get("title", ""))])
+    return found
 
 
-class ModelsIn(balance.Strict):
-    models: list[ModelKey] = Field(min_length=1, max_length=len(MODELS))
-    mode: Literal["substituir", "acrescentar"] = "acrescentar"
-    revision: int = Field(ge=0, le=2147483647)
+def review(ctx: Context, notes: list[dict], rendered: list[dict]) -> list[dict]:
+    """O que falta para as notas cumprirem o papel delas: contexto, conformidade, itens relevantes e comparativos.
 
+    status: ok, atencao (recomendado) ou pendente (precisa resolver antes de publicar).
+    """
+    items = []
+    present = models_present(notes)
+    text = _norm(" ".join(note.get("text", "") for note in notes))
 
-class CarryIn(balance.Strict):
-    revision: int = Field(ge=0, le=2147483647)
+    def add(status, title, detail, model=None):
+        items.append({"status": status, "title": title, "detail": detail, "model": model})
 
-
-class ValuesIn(balance.Strict):
-    values: dict[str, dict[str, float | None]]
-    previous: dict[str, dict[str, float | None]] | None = None
-
-
-def load(session: auth.Session, analysis: UUID) -> dict:
-    return balance.call("SELECT naap_auth.balance_get(%s, %s)", session.digest, analysis)
-
-
-def save_values(session: auth.Session, analysis: UUID, item: dict, values, previous) -> dict:
-    """Grava valores e recalcula indicadores e conferências. Uma análise sem IA passa a "concluída" aqui."""
-    values, previous = with_previous(balance_rules.clean_values(values), previous)
-    values, indicators, checks = balance_rules.evaluate(values)
-    base = item.get("extraction") or {"entidade": {}, "demonstrativos": [], "fontes": {}, "observacoes": ""}
-    extraction = {**base, "valores": values, "anteriores": previous, "editado": True}
-    return balance.call("SELECT naap_auth.balance_rules_save(%s, %s, %s, %s, %s)", session.digest, analysis,
-                        Jsonb(extraction), Jsonb(indicators), Jsonb(checks))
-
-
-@router.put("/{analysis}/valores")
-def put_values(analysis: UUID, payload: ValuesIn, session: Session, request: Request):
-    """Contador corrige ou digita valores (atual e anterior): tudo é recalculado sem nova chamada à IA."""
-    balance.writing(request, session)
-    item = save_values(session, analysis, load(session, analysis), payload.values, payload.previous)
-    return {key: item[key] for key in ("extraction", "indicators", "checks", "status")}
-
-
-@router.get("/{analysis}/notas/apoio")
-def support(analysis: UUID, session: Session):
-    """Modelos sugeridos, campos vinculados com o valor atual, quadros e a análise do exercício anterior."""
-    balance.member(session)
-    item = load(session, analysis)
-    ctx = Context(item)
-    previous = balance.call("SELECT naap_auth.balance_previous(%s, %s)", session.digest, analysis)
-    if previous:
-        values = balance_rules.clean_values((previous.get("extraction") or {}).get("valores"))
-        previous = {"id": previous["id"], "year": previous["year"], "notes": len(previous.get("notes") or []),
-                    "values": {section: values[section] for section in SECTIONS.values()}}
-    return {"models": model_catalog(ctx), "fields": ctx.catalog(), "tables": table_catalog(),
-            "previous": ctx.previous, "previous_analysis": previous}
-
-
-@router.post("/{analysis}/notas/previa")
-def preview(analysis: UUID, payload: PreviewIn, session: Session):
-    balance.member(session)
-    ctx = Context(load(session, analysis))
-    rendered = render(ctx, [note.model_dump() for note in payload.notes])
-    return {"notes": rendered, "missing": sum(len(note["missing"]) for note in rendered), "text": plain(rendered)}
-
-
-def ready(session: auth.Session, analysis: UUID, item: dict) -> dict:
-    """Análise ainda sem resultado (sem IA): passa a concluída com os valores que houver."""
-    if item["status"] == "concluida":
-        return item
-    extraction = item.get("extraction") or {}
-    return save_values(session, analysis, item, extraction.get("valores") or {}, previous_of(extraction))
-
-
-def replace_notes(session: auth.Session, analysis: UUID, item: dict, notes: list[dict], revision: int) -> dict:
-    if len(notes) > 60:
-        raise HTTPException(422, "Uma análise pode ter até 60 notas. Remova algumas antes de inserir modelos.")
-    balance.call("SELECT naap_auth.balance_notes(%s, %s, %s, %s)", session.digest, analysis, Jsonb(notes), revision)
-    return load(session, analysis)
-
-
-@router.post("/{analysis}/notas/modelos")
-def apply_models(analysis: UUID, payload: ModelsIn, session: Session, request: Request):
-    """Monta notas a partir dos modelos escolhidos (sem IA). A versão anterior das notas fica no histórico."""
-    balance.writing(request, session)
-    item = ready(session, analysis, load(session, analysis))
-    created = notes_from_models(list(dict.fromkeys(payload.models)))
-    notes = created if payload.mode == "substituir" else [*(item.get("notes") or []), *created]
-    return replace_notes(session, analysis, item, notes, payload.revision)
-
-
-@router.post("/{analysis}/notas/anterior")
-def carry_forward(analysis: UUID, payload: CarryIn, session: Session, request: Request):
-    """Parte das notas do exercício anterior: os campos vinculados passam a mostrar os valores deste exercício."""
-    balance.writing(request, session)
-    item = load(session, analysis)
-    previous = balance.call("SELECT naap_auth.balance_previous(%s, %s)", session.digest, analysis)
-    if not previous or not previous.get("notes"):
-        raise HTTPException(404, "Não há notas do exercício anterior deste cliente nas suas análises.")
-    item = ready(session, analysis, item)
-    notes = [{"title": str(note.get("title", ""))[:200], "text": str(note.get("text", ""))[:30000]}
-             for note in previous["notes"] if isinstance(note, dict)]
-    return replace_notes(session, analysis, item, notes, payload.revision)
-
-
-@router.get("/{analysis}/notas/versoes")
-def versions(analysis: UUID, session: Session):
-    balance.member(session)
-    return balance.call("SELECT naap_auth.balance_note_versions(%s, %s)", session.digest, analysis)
-
-
-@router.get("/{analysis}/notas/versoes/{version}")
-def version(analysis: UUID, version: UUID, session: Session):
-    balance.member(session)
-    return balance.call("SELECT naap_auth.balance_note_version(%s, %s, %s)", session.digest, analysis, version)
-
-
-@router.get("/{analysis}/notas.docx")
-def download_docx(analysis: UUID, session: Session):
-    balance.member(session)
-    item = load(session, analysis)
-    if item["status"] != "concluida" or not item.get("notes"):
-        raise HTTPException(409, "Ainda não há notas para exportar.")
-    content = export_docx(item, render(Context(item), item["notes"]))
-    name = f"notas-explicativas-{slug(item['client'])}-{item['year']}.docx"
-    return Response(content, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+    if "contexto" in present:
+        add("ok", "Contexto operacional", "A entidade, sua finalidade e a abrangência das demonstrações estão descritas.")
+    else:
+        add("pendente", "Contexto operacional", "Inclua a nota de contexto operacional: ela vem primeiro (CTSP 02).",
+            "contexto")
+    if "base_preparacao" in present or "conformidade" in text:
+        add("ok", "Declaração de conformidade", "As notas declaram a base de preparação e a conformidade com as NBC TSP.")
+    else:
+        add("pendente", "Declaração de conformidade",
+            "A NBC TSP 11 exige declarar de forma explícita se as demonstrações atendem às NBC TSP.", "base_preparacao")
+    for model in MODELS:
+        if model["group"] in ("Gerais", "Análise", "Outras divulgações") or not model["when"](ctx):
+            continue
+        if model["key"] not in present:
+            add("atencao", f"{model['title']} sem nota",
+                "Há saldo nos demonstrativos e nenhuma nota explica o item. Se for material, inclua a nota "
+                "(CTSP 02: divulgar o que é relevante, omitir o que não é).", model["key"])
+    if "eventos_subsequentes" not in present:
+        add("atencao", "Eventos subsequentes", "Informe se houve eventos entre o encerramento e a autorização para emissão.",
+            "eventos_subsequentes")
+    if "contingencias" not in present:
+        add("atencao", "Passivos e ativos contingentes", "Informe processos e incertezas não reconhecidos, ou que não há.",
+            "contingencias")
+    has_current = any(value is not None for value in ctx.values["patrimonial"].values())
+    has_previous = any(value is not None for value in ctx.previous["patrimonial"].values())
+    if has_current and not has_previous:
+        add("atencao", "Comparativo com o exercício anterior",
+            f"Sem valores de {ctx.year - 1}: os quadros saem sem a coluna comparativa (NBC TSP 11). "
+            f"Informe-os em Valores.")
+    elif has_current:
+        add("ok", "Comparativo com o exercício anterior", f"Os quadros comparam {ctx.year} com {ctx.year - 1}.")
+    pending = sum(len(note["missing"]) for note in rendered)
+    if pending:
+        notes_with = [str(index + 1) for index, note in enumerate(rendered) if note["missing"]]
+        add("pendente", f"{pending} {'trecho' if pending == 1 else 'trechos'} a completar",
+            f"Notas {', '.join(notes_with)}: preencha a ficha da entidade, os valores ou o texto marcado com [COMPLETAR].")
+    elif rendered:
+        add("ok", "Trechos a completar", "Nenhum [COMPLETAR] nas notas.")
+    return items

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertOctagon, AlertTriangle, Archive, CalendarClock, ExternalLink, Gavel, Info, Megaphone, Plus, RefreshCw, Server, Sparkles, Wrench } from "lucide-react";
+import { AlertOctagon, AlertTriangle, Archive, ArchiveRestore, CalendarClock, ExternalLink, Gavel, Info, Megaphone, Plus, RefreshCw, Server, Sparkles, Trash2, Wrench } from "lucide-react";
 import { api } from "../api.js";
 import { useProfile } from "../App.jsx";
 import { SEEN_KEY } from "../components/Shell.jsx";
@@ -30,7 +30,7 @@ const SEVERITY = {
   critico: { label: "Crítico", tone: "danger", icon: AlertOctagon },
 };
 
-export function NoticeItem({ notice, compact, onArchive }) {
+export function NoticeItem({ notice, compact, onArchive, actions }) {
   const Kind = KINDS[notice.kind]?.icon ?? Megaphone;
   const severity = SEVERITY[notice.severity];
   return (
@@ -40,6 +40,7 @@ export function NoticeItem({ notice, compact, onArchive }) {
         <div className="spread" style={{ alignItems: "flex-start" }}>
           <h3>{notice.title}</h3>
           {onArchive && <IconButton label="Arquivar aviso" icon={Archive} onClick={() => onArchive(notice)} />}
+          {actions && <div className="row" style={{ gap: 6, flexShrink: 0 }}>{actions}</div>}
         </div>
         {!compact && notice.body && <p className="notice-body">{notice.body}</p>}
         <div className="notice-meta">
@@ -48,6 +49,7 @@ export function NoticeItem({ notice, compact, onArchive }) {
           {notice.client && <span>{notice.client}</span>}
           {notice.due_on && <span>{notice.kind === "manutencao" ? "Manutenção" : isSystem(notice) ? "Data" : "Prazo"}: <strong>{formatDate(notice.due_on)}</strong></span>}
           <span>{displayName(notice.author)} · {timeAgo(notice.created_at)}</span>
+          {notice.archived_at && <span>Arquivado {timeAgo(notice.archived_at)}</span>}
           {!compact && <span>{notice.scope}</span>}
           {notice.link && !compact && (
             <a href={notice.link} target="_blank" rel="noopener noreferrer" className="row" style={{ gap: 4 }}>
@@ -162,6 +164,75 @@ function NoticeForm({ onClose, onCreated }) {
   );
 }
 
+/** Gestão: avisos arquivados podem voltar ao mural ou ser excluídos de vez (com os alertas do sino). */
+function ArchivedNotices({ onRestored }) {
+  const toast = useToast();
+  const list = useLoad(() => api("/api/gestao/avisos-arquivados"));
+  const [items, setItems] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [confirm, setConfirm] = useState(null);
+
+  useEffect(() => { if (list.data) setItems(list.data); }, [list.data]);
+
+  const change = async (operation, notice) => {
+    setBusy(notice?.id ?? operation);
+    try {
+      const { count } = await api("/api/gestao/avisos-arquivados", {
+        method: "POST", body: { operation, ...(notice ? { notice_id: notice.id } : {}) },
+      });
+      setItems((current) => (operation === "delete-all" ? [] : current.filter((entry) => entry.id !== notice.id)));
+      if (operation === "restore") onRestored();
+      toast(operation === "restore" ? "Aviso restaurado no mural."
+        : operation === "delete" ? "Aviso excluído definitivamente."
+        : `${count} ${count === 1 ? "aviso excluído" : "avisos excluídos"} definitivamente.`);
+      setConfirm(null);
+    } catch (failure) {
+      toast(failure.message, "error");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  if (list.loading && !items) return <LoadingCard lines={4} />;
+  if (list.error) return <Card><Empty title="Não foi possível carregar os arquivados">{list.error.message}</Empty></Card>;
+  return (
+    <>
+      <Card flush>
+        {(items ?? []).length === 0 ? (
+          <Empty title="Nenhum aviso arquivado">Avisos arquivados por você, líderes ou contadores aparecem aqui para restaurar ou excluir.</Empty>
+        ) : (
+          <>
+            <div className="spread" style={{ padding: "var(--s3) var(--s5)", borderBottom: "1px solid var(--border)" }}>
+              <span className="muted">{items.length} {items.length === 1 ? "aviso arquivado" : "avisos arquivados"}. Eles não aparecem no mural nem no sino.</span>
+              <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setConfirm({ all: true })}>Excluir todos</Button>
+            </div>
+            <div className="enter">
+              {items.map((item) => (
+                <NoticeItem key={item.id} notice={item} actions={<>
+                  <Button size="sm" icon={ArchiveRestore} loading={busy === item.id} onClick={() => change("restore", item)}>Restaurar</Button>
+                  <IconButton label="Excluir definitivamente" icon={Trash2} onClick={() => setConfirm({ notice: item })} />
+                </>} />
+              ))}
+            </div>
+          </>
+        )}
+      </Card>
+      {confirm && (
+        <Dialog title={confirm.all ? "Excluir todos os arquivados?" : "Excluir aviso definitivamente?"} onClose={() => setConfirm(null)}
+          footer={<>
+            <Button onClick={() => setConfirm(null)}>Cancelar</Button>
+            <Button variant="danger" icon={Trash2} loading={Boolean(busy)}
+              onClick={() => (confirm.all ? change("delete-all") : change("delete", confirm.notice))}>Excluir para sempre</Button>
+          </>}>
+          <p>{confirm.all
+            ? `Os ${items.length} avisos arquivados e os alertas do sino gerados por eles serão apagados do banco. Não dá para desfazer.`
+            : <>“{confirm.notice.title}” e os alertas do sino gerados por ele serão apagados do banco. Não dá para desfazer.</>}</p>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 export default function Notices() {
   const profile = useProfile();
   const toast = useToast();
@@ -182,13 +253,14 @@ export default function Notices() {
     try {
       await api(`/api/avisos/${item.id}`, { method: "DELETE" });
       setItems((current) => current.filter((entry) => entry.id !== item.id));
-      toast("Aviso arquivado.");
+      toast(profile.role === "admin" ? "Aviso arquivado. Ele fica na aba Arquivados." : "Aviso arquivado.");
     } catch (failure) {
       toast(failure.message, "error");
     }
   };
 
-  const filters = [["todos", "Todos"], ["sistema", "Sistema"], ["licitacao", "Licitações"], ["prazo", "Prazos"], ["servico", "Serviços"], ["critico", "Críticos"], ["meus", "Publicados por mim"]];
+  const filters = [["todos", "Todos"], ["sistema", "Sistema"], ["licitacao", "Licitações"], ["prazo", "Prazos"], ["servico", "Serviços"], ["critico", "Críticos"], ["meus", "Publicados por mim"],
+    ...(profile.role === "admin" ? [["arquivados", "Arquivados"]] : [])];
 
   return (
     <div className="page">
@@ -207,7 +279,7 @@ export default function Notices() {
         ))}
       </div>
 
-      {list.loading && !items ? <LoadingCard lines={6} /> : list.error ? (
+      {filter === "arquivados" ? <ArchivedNotices onRestored={list.reload} /> : list.loading && !items ? <LoadingCard lines={6} /> : list.error ? (
         <Card><Empty title="Não foi possível carregar os avisos">{list.error.message}</Empty></Card>
       ) : (
         <Card flush>

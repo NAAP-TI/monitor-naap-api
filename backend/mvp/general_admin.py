@@ -322,3 +322,36 @@ def change_administrator(command: AdministratorChange, request: Request):
     except psycopg.errors.NoDataFound as exc:
         raise HTTPException(409, "A conta de administração já está indisponível.") from exc
     return Response(status_code=204)
+
+
+class ArchivedNoticeChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["restore", "delete", "delete-all"]
+    notice_id: UUID | None = None
+
+
+@router.get("/avisos-arquivados")
+def archived_notices(request: Request):
+    digest = session_digest(request, required=True)
+    try:
+        with accounts.connect_general_admin() as db:
+            return db.execute("SELECT naap_auth.general_admin_archived_notices(%s)", (digest,)).fetchone()[0]
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, "A sessão não permite esta operação.") from exc
+
+
+@router.post("/avisos-arquivados")
+def change_archived_notice(command: ArchivedNoticeChange, request: Request):
+    validate_write_origin(request)
+    digest = session_digest(request, required=True)
+    if command.operation != "delete-all" and command.notice_id is None:
+        raise HTTPException(422, "Informe o aviso.")
+    try:
+        with accounts.connect_general_admin() as db:
+            count = db.execute("SELECT naap_auth.general_admin_archived_notice_change(%s, %s, %s)",
+                               (digest, command.operation, command.notice_id)).fetchone()[0]
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, "A sessão não permite esta operação.") from exc
+    except psycopg.errors.NoDataFound as exc:
+        raise HTTPException(404, "Este aviso não está mais entre os arquivados. Atualize a página.") from exc
+    return {"count": count}
