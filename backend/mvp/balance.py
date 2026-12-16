@@ -112,7 +112,8 @@ def call(sql: str, *params):
 def list_analyses(session: Session):
     member(session)
     return {"configured": balance_ai.configured(), "model": balance_ai.MODEL,
-            "usage": call("SELECT naap_auth.ai_own_usage(%s)", session.digest),
+            # Só se o limite mensal acabou: os números de consumo ficam na Gestão > Consumo de IA.
+            "usage": {"blocked": bool(call("SELECT naap_auth.ai_own_usage(%s)", session.digest).get("blocked"))},
             "analyses": call("SELECT naap_auth.balance_list(%s)", session.digest),
             "fields": {section: {"title": title, "fields": [{"key": key, "label": label} for key, label in fields]}
                        for section, (title, fields) in balance_rules.FIELDS.items()}}

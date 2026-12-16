@@ -536,4 +536,15 @@ SELECT EXISTS (
     INSERT INTO naap_portfolio.schema_migration (version) VALUES (38);
 \endif
 
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 39
+) AS auth_v39_applied \gset
+
+\if :auth_v39_applied
+    \echo Migration 0039 already applied.
+\else
+    \ir balance_notes_link.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (39);
+\endif
+
 COMMIT;

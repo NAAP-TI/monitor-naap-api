@@ -1314,6 +1314,9 @@ def verify_balance_notes(settings, tenant, stored, password):
 
         # Análise sem IA: valores digitados concluem a análise (modelo "regras").
         analysis = expect(person.post(analyses, headers=mine, json={"ibge": "0000004", "year": 2025}), 201).json()
+        assert expect(person.get(analyses), 200).json()["usage"] == {"blocked": False}  # sem números de consumo
+        expect(person.post(f"{analyses}/{analysis['id']}/arquivos", headers=mine, params={"nome": "bf.pdf", "tipo": "bf"},
+                           content=synthetic_bf_pdf("PREFEITURA DAS NOTAS")), 201)
         values = {"patrimonial": {"caixa_equivalentes": 1000.0, "ativo_circulante": 1500.0,
                                   "passivo_circulante": 1200.0},
                   "orcamentario": {"receita_realizada": 900.0, "despesa_empenhada": 950.0,
@@ -1335,6 +1338,12 @@ def verify_balance_notes(settings, tenant, stored, password):
         expect(outsider.post(path, headers=browser_headers(outsider), json={"ibge": "0000004", "year": 2025}), 404)
         doc = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2025}), 200).json()
         assert doc["created"] and doc["amounts_source"] == "analise" and doc["source_analysis"] == analysis["id"]
+        # O PDF do Balanço Financeiro enviado na análise já é lido nas notas, e as conferências aparecem dos dois lados.
+        assert doc["has_bf"] and doc["sources"]["bf"]["file_name"] == "bf.pdf", doc.get("sources")
+        linked = doc["support"]["linked"]
+        assert linked["id"] == analysis["id"] and linked["status"] == "concluida" and linked["pdfs"] == 1
+        assert linked["checks"]["total"] == len(saved["checks"])
+        assert len(linked["checks"]["failed"]) == sum(check["status"] == "divergente" for check in saved["checks"])
         assert doc["values"]["valores"]["patrimonial"]["caixa_equivalentes"] == 1000.0
         assert doc["values"]["anteriores"]["patrimonial"]["caixa_equivalentes"] == 800.0
         support = doc["support"]
@@ -1346,6 +1355,11 @@ def verify_balance_notes(settings, tenant, stored, password):
         again = expect(person.post(path, headers=mine, json={"ibge": "0000004", "year": 2025}), 200).json()
         assert again["id"] == doc["id"] and not again["created"]
         base = f"{path}/{doc['id']}"
+        expect(person.delete(f"{base}/bf", headers=mine), 204)
+        expect(outsider.post(f"{base}/bf/analise", headers=browser_headers(outsider)), 404)
+        expect(person.post(f"{base}/bf/analise"), 403)
+        assert expect(person.post(f"{base}/bf/analise", headers=mine), 200).json()["has_bf"]
+        expect(person.delete(f"{base}/bf", headers=mine), 204)
         listed = expect(person.get(path), 200).json()["documents"]
         assert [item["id"] for item in listed] == [doc["id"]]
         assert expect(outsider.get(path), 200).json()["documents"] == []

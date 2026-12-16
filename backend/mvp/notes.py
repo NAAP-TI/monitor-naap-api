@@ -150,12 +150,21 @@ def import_analysis(session: auth.Session, document: UUID, analysis: dict):
          Jsonb(analysis_amounts(analysis)), analysis["id"])
 
 
+def checks_summary(checks) -> dict:
+    """Conferências da análise de balanços em números, com as que não fecham (para mostrar nas notas)."""
+    checks = checks or []
+    failed = [{"title": item.get("title"), "statements": item.get("statements")}
+              for item in checks if item.get("status") == "divergente"]
+    return {"total": len(checks), "ok": sum(item.get("status") == "ok" for item in checks),
+            "attention": sum(item.get("status") == "atencao" for item in checks), "failed": failed}
+
+
 def detail(session: auth.Session, document: UUID) -> dict:
     """Documento com o que a tela precisa: modelos sugeridos, campos, quadros, ficha e origens dos valores."""
     doc = load(session, document)
     ctx = context(doc)
     found = sources(session, document)
-    analysis, previous = found["analysis"], found["previous"]
+    analysis, previous, linked = found["analysis"], found["previous"], found.get("linked")
     return {**doc, "values": {"valores": ctx.values, "anteriores": ctx.previous},
             "support": {
                 "catalog": {section: {"title": title, "fields": [{"key": key, "label": label} for key, label in fields]}
@@ -167,6 +176,8 @@ def detail(session: auth.Session, document: UUID) -> dict:
                 "data_fields": [{"key": key, "label": label} for key, label in engine.DATA],
                 "analysis": analysis and {"id": analysis["id"], "updated_at": analysis["updated_at"],
                                           "ai_notes": len(analysis["notes"]) if analysis.get("model") != "regras" else 0},
+                "linked": linked and {"id": linked["id"], "status": linked["status"], "pdfs": linked["pdfs"],
+                                      "checks": checks_summary(linked.get("checks"))},
                 "previous": previous and {"id": previous["id"], "year": previous["year"],
                                           "notes": len(previous["notes"] or []),
                                           "values": (previous.get("amounts") or {}).get("valores")},
@@ -190,6 +201,10 @@ def open_document(payload: OpenIn, session: Session, request: Request):
         analysis = sources(session, doc["id"])["analysis"]
         if analysis:
             import_analysis(session, doc["id"], analysis)
+    if not doc.get("has_bf"):
+        found, name = bf_from_analysis(session, doc["id"])  # o BF já enviado na análise do mesmo cliente
+        if found:
+            return {**store_bf(session, doc["id"], found, name), "created": doc["created"]}
     return {**detail(session, doc["id"]), "created": doc["created"]}
 
 
@@ -392,6 +407,34 @@ def store_bf(session: auth.Session, document: UUID, found: dict, file_name: str)
     if failed:
         warnings.append(f"{len(failed)} soma(s) do demonstrativo não fecham. Confira com o sistema contábil.")
     return {**detail(session, document), "warnings": warnings, "profile_added": sorted(added)}
+
+
+def bf_from_analysis(session: auth.Session, document: UUID) -> tuple[dict | None, str]:
+    """Lê o Balanço Financeiro dos PDFs enviados na análise de balanços do mesmo cliente e exercício."""
+    from . import bf_reader  # noqa: PLC0415
+    try:
+        with accounts.connect_api() as db:
+            rows = db.execute("SELECT file_name, content FROM naap_auth.notes_analysis_files(%s, %s)",
+                              (session.digest, document)).fetchall()
+    except psycopg.Error:
+        return None, ""  # sem acesso à análise ou documento de outra pessoa: as notas seguem sem o BF dela
+    for name, content in rows:
+        try:
+            return bf_reader.read(bytes(content)), name
+        except bf_reader.NotBalance:
+            continue
+    return None, ""
+
+
+@router.post("/{document}/bf/analise")
+def bf_from_linked_analysis(document: UUID, session: Session, request: Request):
+    """Usa o BF enviado na análise de balanços, sem enviar o arquivo de novo."""
+    writing(request, session)
+    load(session, document)  # 404 para documento de outra pessoa
+    found, name = bf_from_analysis(session, document)
+    if not found:
+        raise HTTPException(422, "A análise de balanços deste cliente não tem um Balanço Financeiro em PDF legível.")
+    return store_bf(session, document, found, name)
 
 
 @router.post("/{document}/bf")

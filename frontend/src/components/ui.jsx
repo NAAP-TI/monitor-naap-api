@@ -1,4 +1,5 @@
 import { cloneElement, createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
 
 export const ROLE = {
@@ -177,6 +178,10 @@ export function Bars({ items, format = (value) => number.format(value), label })
 export function Dialog({ title, onClose, children, footer, drawer, wide }) {
   const panel = useRef(null);
   const headingId = useId();
+  // onClose costuma ser uma função nova a cada render; guardada em ref para o efeito abaixo rodar só ao abrir
+  // (antes ele reiniciava a cada atualização da tela e devolvia o foco e a rolagem ao topo).
+  const close = useRef(onClose);
+  close.current = onClose;
 
   useEffect(() => {
     const previous = document.activeElement;
@@ -185,7 +190,7 @@ export function Dialog({ title, onClose, children, footer, drawer, wide }) {
     ) ?? [];
     (panel.current?.querySelector("[autofocus]") ?? focusables()[1] ?? focusables()[0])?.focus();
     const onKey = (event) => {
-      if (event.key === "Escape") { event.stopPropagation(); onClose(); }
+      if (event.key === "Escape") { event.stopPropagation(); close.current(); }
       if (event.key === "Tab") {
         const items = [...focusables()];
         if (!items.length) return;
@@ -203,9 +208,11 @@ export function Dialog({ title, onClose, children, footer, drawer, wide }) {
       document.body.style.overflow = overflow;
       previous?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
-  return (
+  // Renderizado no .app (fora da página): um ancestral com transform (animação .enter) prendia o modal dentro do cartão.
+  // No .app e não no body, para herdar o tema do perfil (ex.: .app.role-admin).
+  return createPortal(
     <div className={`dialog-backdrop${drawer ? " drawer-backdrop" : ""}`} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div ref={panel} className={`dialog${drawer ? " drawer" : ""}${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={headingId}>
         <div className="dialog-head">
@@ -215,7 +222,8 @@ export function Dialog({ title, onClose, children, footer, drawer, wide }) {
         <div className="dialog-body">{children}</div>
         {footer && <div className="dialog-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.querySelector(".app") ?? document.body,
   );
 }
 

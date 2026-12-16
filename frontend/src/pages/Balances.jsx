@@ -87,33 +87,6 @@ function Privacy() {
 
 const LIMIT_REACHED = "Seu limite mensal de uso da IA acabou. Ele renova no dia 1º; se precisar antes, peça à administração para aumentar o limite.";
 
-function tokens(value) {
-  const compact = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
-  if (value >= 1_000_000) return `${compact.format(value / 1_000_000)} mi`;
-  if (value >= 1_000) return `${compact.format(value / 1_000)} mil`;
-  return number.format(value);
-}
-
-// Consumo de IA do mês (tokens), com o limite definido pela administração.
-function UsageMeter({ usage }) {
-  const share = usage.limit > 0 ? Math.min(100, (usage.used / usage.limit) * 100) : 100;
-  const tone = usage.blocked ? "danger" : share >= 80 ? "warning" : "ok";
-  const resets = new Date(usage.resets_at).toLocaleDateString("pt-BR", { day: "numeric", month: "long" });
-  return (
-    <div className="ai-usage" data-tone={tone}>
-      <div className="ai-usage-text">
-        <strong>Uso de IA neste mês: {tokens(usage.used)} de {tokens(usage.limit)} tokens</strong>
-        <span className="subtle">
-          {usage.blocked ? LIMIT_REACHED : `Renova em ${resets}. Uma análise costuma usar de 200 mil a 1 mi de tokens, conforme o tamanho dos arquivos.`}
-        </span>
-      </div>
-      <div className="ai-meter" role="meter" aria-label="Uso de IA no mês" aria-valuemin={0} aria-valuemax={usage.limit} aria-valuenow={Math.min(usage.used, usage.limit)}>
-        <span style={{ width: `${share}%` }} />
-      </div>
-    </div>
-  );
-}
-
 function List() {
   const toast = useToast();
   const { navigate } = useRouter();
@@ -146,7 +119,7 @@ function List() {
       </header>
 
       {!configured && <Callout tone="warning">A IA ainda não foi configurada no servidor. Você pode preparar as análises e enviar os arquivos; a análise fica disponível quando a administração instalar a chave.</Callout>}
-      {usage && <UsageMeter usage={usage} />}
+      {usage?.blocked && <Callout tone="warning">{LIMIT_REACHED}</Callout>}
       <Privacy />
 
       <Card flush title="Suas análises" description="Cada análise é sua. A equipe e a administração não veem os arquivos nem as notas.">
@@ -269,6 +242,8 @@ function Detail({ id }) {
   const toast = useToast();
   const { navigate } = useRouter();
   const meta = useLoad(() => api(BASE));
+  // Notas explicativas do mesmo cliente e exercício (sem a ferramenta liberada, a lista vem vazia).
+  const notesList = useLoad(() => api(NOTES).catch(() => ({ documents: [] })));
   const [item, setItem] = useState(null);
   const [error, setError] = useState(null);
   const [chosenTab, setTab] = useState(null);
@@ -305,6 +280,8 @@ function Detail({ id }) {
       setOpening(false);
     }
   };
+  const notesDoc = item && (notesList.data?.documents ?? []).find((doc) => !doc.outside && doc.municipality === item.municipality
+    && (doc.cnpj ?? null) === (item.cnpj ?? null) && doc.year === item.year);
   const saveValues = async (values, previous) => {
     const result = await api(`${BASE}/${id}/valores`, { method: "PUT", body: { values, previous } });
     if (item.status === "concluida") setItem({ ...item, ...result, updated_at: new Date().toISOString() });
@@ -353,7 +330,7 @@ function Detail({ id }) {
           </p>
         </div>
         <div className="row">
-          {done && <Button variant="primary" icon={FileText} loading={opening} onClick={openNotes}>Notas explicativas</Button>}
+          {!running && <Button variant={done ? "primary" : "secondary"} icon={FileText} loading={opening} onClick={openNotes}>{notesDoc ? "Abrir notas explicativas" : "Criar notas explicativas"}</Button>}
           <Button variant="ghost" icon={Trash2} disabled={item.status === "processando"} onClick={() => setRemoving(true)}>Excluir</Button>
         </div>
       </header>
@@ -378,7 +355,7 @@ function Detail({ id }) {
             {tabs.map(([key, text]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>{text}</button>)}
           </div>
           {tab === "resumo" && <Summary item={item} counts={counts} onOpen={setTab} onNotes={openNotes} />}
-          {tab === "conferencias" && <Checks item={item} />}
+          {tab === "conferencias" && <Checks item={item} notesDoc={notesDoc} />}
           {tab === "indicadores" && <Indicators item={item} />}
           {tab === "valores" && (support ? <ValuesFor item={item} catalog={meta.data.fields} support={support} onSave={saveValues} /> : <LoadingCard lines={6} />)}
           {tab === "arquivos" && <Prepare item={item} configured={meta.data.configured} usage={meta.data.usage} onChange={load} rerun />}
@@ -572,11 +549,31 @@ function Summary({ item, counts, onOpen, onNotes }) {
   );
 }
 
-function Checks({ item }) {
+// Somas do Balanço Financeiro lidas nas notas explicativas do mesmo cliente e exercício.
+function NotesChecks({ notesDoc }) {
+  const detail = useLoad(() => api(`${NOTES}/${notesDoc.id}`));
+  const bf = detail.data?.sources?.bf;
+  if (!bf) return null;
+  const failed = (bf.checks ?? []).filter((check) => check.status === "divergente");
+  return (
+    <Card title="Somas do Balanço Financeiro nas notas explicativas"
+      description={`Conferidas na leitura de ${bf.file_name}, nas notas deste cliente e exercício.`}
+      action={<Link className="btn sm ghost" to={`/notas/${notesDoc.id}`}>Abrir as notas</Link>}>
+      {failed.length ? (
+        <ul className="team-checks">
+          {failed.map((check) => <li key={`${check.title}-${check.column}`}>{check.title} ({check.column === "atual" ? notesDoc.year : notesDoc.year - 1}): diferença de {money.format(check.difference)}</li>)}
+        </ul>
+      ) : <p className="row subtle" style={{ gap: 6, margin: 0 }}><CircleCheck size={16} className="ok" aria-hidden="true" /> Totais, receita e despesa por fonte, extraorçamentários e saldos fecham.</p>}
+    </Card>
+  );
+}
+
+function Checks({ item, notesDoc }) {
   const order = { divergente: 0, atencao: 1, ok: 2, nao_verificado: 3 };
   const checks = [...item.checks].sort((a, b) => order[a.status] - order[b.status]);
   return (
     <>
+      {notesDoc?.has_bf && <NotesChecks notesDoc={notesDoc} />}
       <Card flush title="Conferências entre demonstrativos" description="Calculadas pelo sistema. Diferença aceita: R$ 1,00 ou 0,001% do valor, para arredondamentos.">
         <ul className="plain-list">
           {checks.map((check) => {

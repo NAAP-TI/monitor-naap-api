@@ -223,7 +223,7 @@ function Detail({ id }) {
             {doc.outside && <Badge tone="neutral">Fora da carteira</Badge>}
           </p>
         </div>
-        {analysis && <Link className="btn" to={`/balancos/${analysis.id}`}><FileSpreadsheet size={16} aria-hidden="true" /> Análise de balanços</Link>}
+        {doc.support.linked && <Link className="btn" to={`/balancos/${doc.support.linked.id}`}><FileSpreadsheet size={16} aria-hidden="true" /> Análise de balanços</Link>}
       </header>
 
       {stale && (

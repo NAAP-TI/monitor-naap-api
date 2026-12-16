@@ -4,7 +4,7 @@
 // curta; o que faltar continua grifado no Word.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Braces, CircleAlert, CircleCheck, Download, FileText, FileUp, FolderCog, PenLine, RotateCcw, Save, Sparkles, Trash2,
+  Braces, CircleAlert, CircleCheck, Download, FileSpreadsheet, FileText, FileUp, FolderCog, PenLine, RotateCcw, Save, Sparkles, Trash2,
   Upload, Wand2,
 } from "lucide-react";
 import { api, download } from "../api.js";
@@ -599,11 +599,14 @@ function ReportLine({ doc, onDoc }) {
       .filter((field) => field.text !== null || field.previous);
   }, [doc.support.fields]);
 
-  const send = async (file) => {
-    if (!file) return;
+  const linked = doc.support.linked;
+  const send = async (file, fromAnalysis = false) => {
+    if (!file && !fromAnalysis) return;
     setBusy(true);
     try {
-      const result = await api(`${NOTES}/${doc.id}/bf?${new URLSearchParams({ arquivo: file.name })}`, { method: "POST", file });
+      const result = fromAnalysis
+        ? await api(`${NOTES}/${doc.id}/bf/analise`, { method: "POST" })
+        : await api(`${NOTES}/${doc.id}/bf?${new URLSearchParams({ arquivo: file.name })}`, { method: "POST", file });
       onDoc(result);
       result.warnings.forEach((text) => toast(text, "error"));
       if (!result.warnings.length) toast("Relatório lido.");
@@ -619,7 +622,11 @@ function ReportLine({ doc, onDoc }) {
     <div className="fill-report">
       <input ref={input} type="file" accept=".pdf,.doc,.docx,.odt,.rtf" hidden onChange={(event) => send(event.target.files[0])} />
       {!bf ? (
-        <Callout tone="info">Este documento ainda não tem relatório. <Button size="sm" icon={FileUp} loading={busy} onClick={() => input.current.click()}>Enviar relatório</Button></Callout>
+        <Callout tone="info">
+          Este documento ainda não tem relatório.{" "}
+          {linked?.pdfs > 0 && <Button size="sm" variant="primary" icon={FileSpreadsheet} loading={busy} onClick={() => send(null, true)}>Usar o PDF da análise de balanços</Button>}{" "}
+          <Button size="sm" icon={FileUp} loading={busy} onClick={() => input.current.click()}>Enviar relatório</Button>
+        </Callout>
       ) : (
         <>
           <p className="row" style={{ gap: 8, margin: 0 }}>
@@ -651,7 +658,29 @@ function ReportLine({ doc, onDoc }) {
           </details>
         </>
       )}
+      {linked && <AnalysisChecks linked={linked} />}
     </div>
+  );
+}
+
+// Conferências entre demonstrativos da análise de balanços do mesmo cliente e exercício.
+function AnalysisChecks({ linked }) {
+  const { checks, status } = linked;
+  const link = <Link to={`/balancos/${linked.id}`}>Abrir a análise</Link>;
+  if (status !== "concluida" || !checks.total) {
+    return <p className="row subtle" style={{ gap: 6, margin: 0 }}><FileSpreadsheet size={16} aria-hidden="true" /> Há uma análise de balanços deste cliente ainda não concluída. {link}</p>;
+  }
+  if (!checks.failed.length) {
+    return <p className="row subtle" style={{ gap: 6, margin: 0 }}><CircleCheck size={16} className="ok" aria-hidden="true" /> Análise de balanços: {checks.ok} de {checks.total} conferências entre demonstrativos fecham{checks.attention ? `, ${checks.attention} pedem atenção` : ""}. {link}</p>;
+  }
+  return (
+    <Callout tone="warning">
+      <strong>Conferências da análise de balanços que não fecham</strong>
+      <ul className="team-checks">
+        {checks.failed.map((item) => <li key={item.title}>{item.title}{item.statements?.length ? ` (${item.statements.join(" × ")})` : ""}</li>)}
+      </ul>
+      Vale explicar a diferença nas notas ou corrigir o demonstrativo. {link}
+    </Callout>
   );
 }
 

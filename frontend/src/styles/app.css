@@ -29,7 +29,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
-.enter > * { animation: enter var(--t-base) var(--ease) both; }
+/* backwards (não both): depois da entrada não sobra transform, que criaria bloco de contenção para position: fixed. */
+.enter > * { animation: enter var(--t-base) var(--ease) backwards; }
 .enter > *:nth-child(2) { animation-delay: 40ms; }
 .enter > *:nth-child(3) { animation-delay: 80ms; }
 .enter > *:nth-child(4) { animation-delay: 120ms; }
@@ -1209,6 +1210,11 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .hero.console p { color: #c9dcd7; }
 .hero-link { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: #fff; font: inherit; font-weight: 700; cursor: pointer; padding: 8px 4px; }
 .hero-link:hover { text-decoration: underline; }
+.hero-link:disabled { cursor: progress; opacity: .85; text-decoration: none; }
+.hero-link .spinning { animation: spin .8s linear infinite; }
+.hero-stamp { transition: color var(--t-base) var(--ease); }
+.hero-stamp.fresh { color: #8ee6cd; }
+@media (prefers-reduced-motion: reduce) { .hero-link .spinning { animation: none; opacity: .6; } }
 .hero-stamp { color: rgba(201, 220, 215, .7); font-size: 12px; }
 
 .status-dot { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; vertical-align: 1px; background: var(--neutral); box-shadow: 0 0 0 3px var(--neutral-bg); }
@@ -1250,3 +1256,5 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .login-bars small { position: absolute; bottom: -20px; font-size: 10.5px; color: var(--text-3); }
 .login-bars li:hover .stack { filter: brightness(1.08); outline: 2px solid var(--surface); }
 .login-chart { padding-bottom: 20px; }
+/* Avisos flutuantes ficam fora do .app: herdam o grafite do admin por :has(). */
+body:has(.app.role-admin) .toast { background: #151b21; }

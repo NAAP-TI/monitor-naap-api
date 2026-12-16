@@ -1,6 +1,6 @@
 // Central técnica: a página inicial do administrador geral (TI). Mostra só o que está gravado no banco e o estado
 // do processo da API (GET /api/gestao/sistema, migração 0038). Sem registro, a tela diz que não há registro.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity, ArrowRight, Bot, CheckCircle2, Clock3, Cpu, Database, DatabaseBackup, FileSpreadsheet, KeyRound, Landmark, Mail,
   RefreshCw, ScrollText, Send, Server, ShieldAlert, TerminalSquare, Users, XCircle,
@@ -167,6 +167,12 @@ function Facts({ rows }) {
   );
 }
 
+function clock(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return `${formatDateTime(value)}:${String(date.getSeconds()).padStart(2, "0")}`;
+}
+
 export default function Console() {
   const profile = useProfile();
   const { navigate } = useRouter();
@@ -178,7 +184,29 @@ export default function Console() {
     return () => clearInterval(timer);
   }, []);
 
-  const data = load.data;
+  // Mantém a última leitura na tela enquanto atualiza (e se uma atualização falhar).
+  const last = useRef(null);
+  if (load.data) last.current = load.data;
+  const data = load.data ?? last.current;
+  const [pressed, setPressed] = useState(false);
+  const [done, setDone] = useState(false);
+  const busy = pressed || (load.loading && Boolean(data));
+  const refresh = () => {
+    if (busy) return;
+    setPressed(true);
+    setDone(false);
+    load.reload();
+    setTimeout(() => setPressed(false), 700);
+  };
+  const failed = load.error && data;
+  useEffect(() => {
+    if (!busy && load.data && !load.loading && pressed === false) {
+      setDone(true);
+      const timer = setTimeout(() => setDone(false), 2500);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [busy, load.data, load.loading, pressed]);
   const jobs = data ? routines(data) : [];
   const notes = data ? findings(data, jobs) : [];
   const serious = notes.filter((item) => item.tone !== "info").length;
@@ -197,8 +225,14 @@ export default function Console() {
           </p>
           <div className="hero-actions">
             <Link to="/gestao/logs" className="btn highlight lg"><ScrollText size={18} aria-hidden="true" /> Logs técnicos</Link>
-            <button type="button" className="hero-link" onClick={load.reload}><RefreshCw size={16} aria-hidden="true" /> Atualizar agora</button>
-            {data && <span className="hero-stamp mono">leitura {formatDateTime(data.generated_at)}</span>}
+            <button type="button" className="hero-link" onClick={refresh} disabled={busy} aria-busy={busy}>
+              <RefreshCw size={16} aria-hidden="true" className={busy ? "spinning" : undefined} /> {busy ? "Atualizando…" : "Atualizar agora"}
+            </button>
+            {data && (
+              <span className={`hero-stamp mono${done ? " fresh" : ""}`} role="status" aria-live="polite">
+                {failed ? "falha ao atualizar · " : done ? "atualizado · " : ""}leitura {clock(data.generated_at)}
+              </span>
+            )}
           </div>
         </section>
         <div className="metrics enter">
