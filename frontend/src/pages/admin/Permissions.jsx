@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   BadgeCheck, Bell, CalendarRange, FileSearch, FileSpreadsheet, FileText, Inbox, ListChecks, Percent, RotateCcw, Scale,
-  Search, SlidersHorizontal, TrendingUp,
+  Search, SlidersHorizontal, TrendingUp, Workflow,
 } from "lucide-react";
 import { api } from "../../api.js";
 import { Link } from "../../router.jsx";
@@ -31,6 +31,7 @@ export const FEATURES = {
   "validador-cnpj": { group: "Produção contábil", name: "Validador de CNPJ", icon: BadgeCheck, summary: "Conferência de dígitos em lote." },
   rotinas: { group: "Equipe e consulta", name: "Rotinas e POPs", icon: ListChecks, summary: "Checklists, procedimentos padrão e base de conhecimento." },
   solicitacoes: { group: "Equipe e consulta", name: "Solicitações", icon: Inbox, summary: "Pedidos entre colegas e os alertas de resposta." },
+  organograma: { group: "Equipe e consulta", name: "Organograma", icon: Workflow, summary: "Diretoria, líderes e equipes com cargo, carteira e quem está online." },
 };
 
 const GROUPS = ["Licitações e contratos", "Produção contábil", "Equipe e consulta"];

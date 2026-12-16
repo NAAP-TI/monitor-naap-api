@@ -387,3 +387,12 @@ WHERE c.enabled AND NOT c.general_admin AND c.temporary_admin_until IS NULL ORDE
 
 SELECT username, feature_key, enabled, updated_by, updated_at FROM naap_auth.account_feature ORDER BY 1, 2;
 ```
+
+## 10. Organograma e presença (migração 0030)
+
+Menu **Organograma** para diretor financeiro, líderes e administração geral (contador só com ajuste em Perfis e permissões). O cargo de cada pessoa é preenchido em **Pessoas e acessos > Perfil e cargo**; sem cargo, aparece o perfil. Online/ausente/offline vem do sinal que o navegador envia a cada minuto: quem fecha a aba fica offline em até 3 minutos, e quem sai do sistema fica offline na hora.
+
+```sql
+SELECT username, job_title, naap_auth.presence_of(c) AS presenca, last_seen_at
+FROM naap_auth.credential AS c WHERE enabled AND NOT general_admin ORDER BY 1;
+```

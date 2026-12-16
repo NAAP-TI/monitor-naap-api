@@ -16,7 +16,7 @@ from .general_admin import session_digest, validate_write_origin
 
 FEATURES = ("consulta-pncp", "alertas-licitacoes", "analise-balancos", "notas-explicativas", "rotinas",
             "solicitacoes", "prazos-licitacao", "limites-dispensa", "reajuste-contratual",
-            "indices-constitucionais", "validador-cnpj")
+            "indices-constitucionais", "validador-cnpj", "organograma")
 Feature = Literal[FEATURES]
 Profile = Literal["contador", "lider", "diretor-financeiro"]
 

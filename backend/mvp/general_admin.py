@@ -59,6 +59,11 @@ class SetRole(UserChange):
     role: Role
 
 
+class SetJobTitle(UserChange):
+    operation: Literal["set-job-title"]
+    job_title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
+
+
 class SetPassword(UserChange):
     operation: Literal["set-password"]
     password: str | None = Field(default=None, min_length=8, max_length=128)
@@ -128,7 +133,7 @@ class DeleteClient(ClientChange):
 
 
 ManagementChange = Annotated[
-    Union[CreateGroup, CreateAccount, SetRole, SetPassword, CreateMunicipality, CreateEntity, Assign, Revoke,
+    Union[CreateGroup, CreateAccount, SetRole, SetJobTitle, SetPassword, CreateMunicipality, CreateEntity, Assign, Revoke,
           DisableAccount, DeleteAccount, ArchiveClient, RestoreClient, DeleteClient],
     Field(discriminator="operation"),
 ]
@@ -249,7 +254,7 @@ def group_map(request: Request):
 @router.post("", status_code=204)
 def change(command: ManagementChange, request: Request):
     validate_write_origin(request)
-    digest = session_digest(request, required=isinstance(command, (SetRole, SetPassword, DeleteAccount, DeleteClient)) or
+    digest = session_digest(request, required=isinstance(command, (SetRole, SetJobTitle, SetPassword, DeleteAccount, DeleteClient)) or
                             isinstance(command, CreateAccount) and command.role != "accountant")
     data = command.model_dump(mode="json", exclude={"operation", "password", "role", "admin_password", "change_on_login",
                                                     "confirm_name"})
@@ -266,6 +271,12 @@ def change(command: ManagementChange, request: Request):
                 confirm_admin_password(db, digest, command.admin_password)
                 db.execute("SELECT naap_auth.general_admin_delete_account(%s, %s, %s)",
                            (digest, command.group_id, command.username))
+                return Response(status_code=204)
+            if isinstance(command, SetJobTitle):
+                if len(command.job_title) == 1:
+                    raise HTTPException(422, "Informe o cargo com pelo menos 2 letras ou deixe em branco.")
+                db.execute("SELECT naap_auth.general_admin_set_job_title(%s, %s, %s, %s)",
+                           (digest, command.group_id, command.username, command.job_title))
                 return Response(status_code=204)
             if isinstance(command, SetPassword):
                 stored = hash_initial_password(db, digest, command.password) if command.password else None

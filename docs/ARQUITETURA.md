@@ -32,6 +32,12 @@ Regra única, em `naap_auth.feature_allowed(usuario, funcao)`: **chave geral da 
 
 Onde a regra é conferida: rotas de licitação (`app.py`, `bid_review.py`), Rotinas (`routines.py`) e Solicitações (`workspace.py`) pela dependência `permissions.require_feature`; análise de balanços e notas explicativas no banco (`balance_actor`, `notes_actor`); `member_tools` devolve só o que a pessoa pode usar; `raise_alert` descarta alertas de licitação e de solicitação de quem não tem a função. `GET /api/minhas-carteiras` devolve `profile` e `features`, usados pela SPA para montar o menu e as rotas (`canUse` em `App.jsx`). A administração geral sempre vê tudo. Contas temporárias de demonstração seguem só a chave geral.
 
+### Organograma (`/organograma`, migração 0030)
+
+Função `organograma` (padrão: líder e diretor financeiro ligados, contador desligado; a administração geral sempre vê). Mostra a diretoria no topo e cada grupo com líderes e contadores, com cargo (`credential.job_title`, definido pela Gestão em Pessoas e acessos > Perfil e cargo, operação `set-job-title`), perfil, número de clientes e presença. A administração geral e as contas temporárias não aparecem. O líder vê todos os grupos.
+
+Presença: a SPA envia `POST /api/presenca` a cada 60 s (`active` = houve uso da tela no último minuto), gravando `last_seen_at`/`last_active_at` com no máximo uma escrita a cada 30 s. `naap_auth.presence_of`: **online** com sinal nos últimos 3 min e atividade nos últimos 5 min; **ausente** com sinal recente sem atividade; **offline** sem sessão válida ou sem sinal há mais de 3 min (só nesse caso mostra o último acesso).
+
 Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O aviso do administrador pode ser global ou de um grupo. Arquivar só esconde o aviso (`archived_at`); a administração geral vê os arquivados em Avisos > Arquivados e pode restaurar ou excluir de vez, junto com os alertas do sino gerados por ele (migração 0027, `notice_archive.sql`).
 
 ## Pastas
@@ -92,6 +98,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET /api/rotinas`, `GET /api/rotinas/resumo`, `POST /api/rotinas/itens`, `GET/PUT/DELETE .../itens/{id}`, `POST .../itens/{id}/proposta`, `GET/POST /api/rotinas/execucoes`, `PATCH/DELETE .../execucoes/{id}`, `GET/POST /api/rotinas/perguntas` | Membros (rotinas, POPs e base de conhecimento; publicar no grupo, atribuir e propor padrão só o contador-líder) |
 | `GET /api/gestao/rotinas`, `POST /api/gestao/rotinas/{id}` (aprovar, recusar, retirar) | Administrador geral (procedimentos padrão) |
 | `GET /api/gestao/permissoes`, `PUT .../perfis/{perfil}/{funcao}` (`{"enabled": bool}`), `PUT .../pessoas/{usuario}/{funcao}` (`{"enabled": true/false/null}`, null volta ao padrão) | Administrador geral (perfis e permissões; perfil da pessoa por `set-role` em `POST /api/gestao` com `accountant`, `team-lead` ou `finance-director`) |
+| `GET /api/organograma`, `POST /api/presenca` (`{"active": bool}`) | Quem tem a função organograma e administração geral (leitura); membros (sinal de presença) |
 | `GET /api/gestao/ia?mes=AAAA-MM`, `PUT /api/gestao/ia/limite`, `PUT /api/gestao/ia/pessoas/{usuario}` | Administrador geral (consumo de IA e limites mensais) |
 | `GET/POST /api/gestao/backups`, `GET .../{id}/arquivo`, `POST .../enviar`, `POST .../{id}/restaurar`, `DELETE .../{id}`, `PUT .../agenda` | Administrador geral (cópias de segurança) |
 | `GET /api/municipios`, `GET /api/cnpj?numero=` | Todos (tabela do IBGE e consulta de CNPJ para os formulários) |

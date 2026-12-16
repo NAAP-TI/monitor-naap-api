@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (access, accounts, ai_usage, auth, backup, balance, bid_review, demo_admin, general_admin,
-               notes, notification_preferences, notifier, permissions, pncp, portfolio_notes, routines, storage, suggestions, validation,
+               notes, notification_preferences, notifier, org_chart, permissions, pncp, portfolio_notes, routines, storage, suggestions, validation,
                workspace)
 
 
@@ -34,7 +34,7 @@ FRONTEND = Path(os.environ.get("NAAP_FRONTEND_DIR", Path(__file__).resolve().par
 SPA_ROUTES = {
     "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil", "/balancos", "/sugestoes", "/rotinas", "/notas",
     "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores", "/gestao/backup",
-    "/gestao/sugestoes", "/gestao/rotinas", "/gestao/ia", "/gestao/permissoes",
+    "/gestao/sugestoes", "/gestao/rotinas", "/gestao/ia", "/gestao/permissoes", "/organograma",
 }
 # Rotas com parâmetros no caminho (ex.: ficha de pontos de atenção /licitacoes/ficha/CNPJ/ANO/SEQUENCIAL).
 SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/", "/notas/")
@@ -65,6 +65,7 @@ app.include_router(notes.router)
 app.include_router(bid_review.router)
 app.include_router(suggestions.router)
 app.include_router(routines.router)
+app.include_router(org_chart.router)
 if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(backup.router, dependencies=[Depends(auth.require_local_access)])

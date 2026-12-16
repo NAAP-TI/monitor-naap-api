@@ -101,7 +101,7 @@ def verify_demo_admin(settings, foreign_group, stored, password):
         expect(member.post("/api/sessao", json={"username": payload["username"], "password": password}), 204)
         assert expect(member.get("/api/minhas-carteiras"), 200).json() == {
             "account": "Contador", "group": "Grupo Novo", "municipalities": [], "profile": "contador",
-            "features": [feature for feature in FEATURES if feature not in ("consulta-pncp", "alertas-licitacoes")],
+            "features": [feature for feature in FEATURES if feature not in ("consulta-pncp", "alertas-licitacoes", "organograma")],
         }
         expect(member.get(path), 403)
         expect(member.post(path + "/grupos", headers=origin, json={"name": "Grupo indevido"}), 403)
@@ -214,7 +214,7 @@ def verify_general_admin(settings, foreign_group, stored, password):
         assigned = expect(admin.get(path, params={"group_id": group}), 200).json()
         assignment = assigned["assignments"][0]["id"]
         assert assigned["users"] == [{"username": user["username"], "name": "Conta", "enabled": True,
-                                     "change_on_login": True, "exceptions": 0}]
+                                     "change_on_login": True, "exceptions": 0, "job_title": None}]
         assert len(assigned["entities"]) == 2
         expect(member.post("/api/sessao", json={"username": user["username"], "password": password}), 204)
         expect(member.get("/api/gestao/visao-geral"), 403)
@@ -1431,6 +1431,71 @@ def verify_access_profiles(settings, group, password):
     print("PASS: perfil de diretor financeiro, permissões por perfil e por pessoa, chave geral e alertas de licitação.")
 
 
+def verify_org_chart(settings, group, password):
+    """Organograma: diretoria no topo, grupos com líderes e equipe, cargo, presença e permissão (migração 0030)."""
+    director, plain = "fixture-director", "fixture-plain"
+    with httpx.Client(**settings) as admin, httpx.Client(**settings) as boss, httpx.Client(**settings) as accountant:
+        def login(client, name):
+            expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
+
+        def find(chart, name):
+            people = chart["directors"] + [p for g in chart["groups"] for p in g["leads"] + g["members"]]
+            return next(person for person in people if person["username"] == name)
+
+        expect(admin.get("/api/organograma"), 401)
+        login(admin, "fixture-general")
+        login(boss, director)
+        login(accountant, plain)
+        spa(boss, "/organograma")
+        expect(accountant.get("/api/organograma"), 403)
+        expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
+            "operation": "set-job-title", "group_id": group, "username": director, "job_title": "x"}), 422)
+        expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
+            "operation": "set-job-title", "group_id": group, "username": director, "job_title": "y" * 81}), 422)
+        expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
+            "operation": "set-job-title", "group_id": group, "username": director, "job_title": "  Diretor financeiro  "}), 204)
+        expect(accountant.post("/api/gestao", headers=browser_headers(accountant), json={
+            "operation": "set-job-title", "group_id": group, "username": plain, "job_title": "Chefe"}), 403)
+        users = {row["username"]: row for row in expect(admin.get("/api/gestao", params={"group_id": group}), 200).json()["users"]}
+        assert users[director]["job_title"] == "Diretor financeiro"
+
+        # Presença: offline até o primeiro sinal; ativo = online; aberto sem uso = ausente; logout = offline.
+        chart = expect(boss.get("/api/organograma"), 200).json()
+        assert find(chart, plain)["presence"] == "offline" and find(chart, plain)["last_seen_at"] is None
+        assert [p["username"] for p in chart["directors"]] == [director]
+        assert find(chart, director)["job_title"] == "Diretor financeiro"
+        assert all("fixture-general" != p["username"] for g in chart["groups"] for p in g["leads"] + g["members"])
+        expect(accountant.post("/api/presenca", json={"active": True}), 403)
+        expect(accountant.post("/api/presenca", headers=browser_headers(accountant), json={"active": "sim"}), 422)
+        expect(accountant.post("/api/presenca", headers=browser_headers(accountant), json={"active": True}), 204)
+        assert find(expect(boss.get("/api/organograma"), 200).json(), plain)["presence"] == "online"
+        with operator() as db:
+            db.execute("UPDATE naap_auth.credential SET last_active_at = now() - interval '10 minutes', "
+                       "last_seen_at = now() - interval '1 minute' WHERE username = %s", (plain,))
+        expect(accountant.post("/api/presenca", headers=browser_headers(accountant), json={"active": False}), 204)
+        assert find(expect(boss.get("/api/organograma"), 200).json(), plain)["presence"] == "ausente"
+        expect(accountant.delete("/api/sessao", headers=ORIGIN), 204)
+        with operator() as db:  # Sessões abertas em outros testes (outros "aparelhos") também terminam.
+            db.execute("DELETE FROM naap_auth.session WHERE username = %s", (plain,))
+        gone = find(expect(boss.get("/api/organograma"), 200).json(), plain)
+        assert gone["presence"] == "offline" and gone["last_seen_at"]
+        expect(admin.post("/api/presenca", headers=browser_headers(admin), json={"active": True}), 204)
+        assert expect(admin.get("/api/organograma"), 200).json()["directors"]
+
+        # A função "organograma" segue as regras de perfil e de ajuste por pessoa.
+        login(accountant, plain)
+        expect(admin.put(f"/api/gestao/permissoes/pessoas/{plain}/organograma", headers=browser_headers(admin),
+                         json={"enabled": True}), 204)
+        expect(accountant.get("/api/organograma"), 200)
+        expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/organograma", headers=browser_headers(admin),
+                         json={"enabled": False}), 204)
+        expect(boss.get("/api/organograma"), 403)
+        expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/organograma", headers=browser_headers(admin),
+                         json={"enabled": None}), 204)
+        expect(boss.get("/api/organograma"), 200)
+    print("PASS: organograma (diretoria, grupos, cargo, presença online/ausente/offline e permissão).")
+
+
 def main():
     assert normalize_origin("https://Portal.example.invalid:443") == "https://portal.example.invalid"
     for origin in ("http://example.invalid", "https://example.invalid:99999", "https://example.invalid/path"):
@@ -1562,6 +1627,7 @@ def main():
     verify_clients(settings, stored, password)
     verify_balance_notes(settings, a, stored, password)
     verify_access_profiles(settings, a, password)
+    verify_org_chart(settings, a, password)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, FileText, Home, Inbox, LayoutGrid,
-  ClipboardCheck, History, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, SlidersHorizontal, Users, Wrench,
+  ClipboardCheck, History, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, SlidersHorizontal, Users, Workflow, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
 import { canUse, useProfile } from "../App.jsx";
@@ -14,6 +14,7 @@ import { IconButton, RoleBadge, displayName, initials } from "./ui.jsx";
 // Links cuja função não está liberada para a pessoa somem; grupo sem links também.
 const CARTEIRA = ["/carteira", "Minha carteira", Briefcase];
 const BIDS = ["/licitacoes", "Licitações", FileSearch, null, "consulta-pncp"];
+const ORG = ["/organograma", "Organograma", Workflow, null, "organograma"];
 const WORK = {
   producao: ["Produção contábil", [
     ["/balancos", "Análise de balanços", FileSpreadsheet, null, "analise-balancos"],
@@ -23,6 +24,7 @@ const WORK = {
   equipe: ["Equipe", [
     ["/avisos", "Avisos", Megaphone, "notices"],
     ["/solicitacoes", "Solicitações", Inbox, "requests", "solicitacoes"],
+    ORG,
   ]],
   consulta: ["Consulta", [
     ["/rotinas", "Rotinas e POPs", ListChecks, "routines", "rotinas"],
@@ -37,6 +39,7 @@ const NAV = {
       ["/gestao/mapa", "Mapa de grupos", Network],
       ["/gestao/pessoas", "Pessoas e acessos", Users],
       ["/gestao/permissoes", "Perfis e permissões", SlidersHorizontal],
+      ["/organograma", "Organograma", Workflow],
       ["/gestao/estrutura", "Clientes", Building2],
     ]],
     ["Comunicação", [
@@ -58,9 +61,10 @@ const NAV = {
   lider: [
     [null, [["/", "Painel", Home], CARTEIRA]],
     WORK.producao,
-    WORK.equipe,
+    ["Equipe", WORK.equipe[1].filter((link) => link !== ORG)],
     ["Liderança", [
       ["/equipe", "Minha equipe", Users],
+      ORG,
       ["/relatorios", "Relatórios", BarChart3],
     ]],
     WORK.consulta,
@@ -90,6 +94,30 @@ const TABS = {
 };
 
 export const SEEN_KEY = "naap-avisos-vistos";
+
+// Presença para o organograma: um sinal por minuto com a aba aberta; "ativo" = uso nos últimos 5 minutos.
+function usePresence(role) {
+  useEffect(() => {
+    if (role === "admin") return undefined;
+    let lastInput = Date.now();
+    const touch = () => { lastInput = Date.now(); };
+    const events = ["pointerdown", "keydown", "scroll", "pointermove"];
+    events.forEach((name) => window.addEventListener(name, touch, { passive: true }));
+    const send = () => {
+      const active = document.visibilityState === "visible" && Date.now() - lastInput < 5 * 60000;
+      api("/api/presenca", { method: "POST", body: { active } }).catch(() => {});
+    };
+    send();
+    const timer = setInterval(send, 60000);
+    const onVisible = () => { if (document.visibilityState === "visible") { touch(); send(); } };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      events.forEach((name) => window.removeEventListener(name, touch));
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [role]);
+}
 
 function useCounts(profile, path) {
   const { role } = profile;
@@ -139,6 +167,7 @@ export default function Shell({ title, children }) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const counts = useCounts(profile, path);
+  usePresence(profile.role);
   const visible = (links) => links.filter((link) => canUse(profile, link[4]));
   const nav = NAV[profile.role].map(([group, links]) => [group, visible(links)]).filter(([, links]) => links.length);
   const isCurrent = (href) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));

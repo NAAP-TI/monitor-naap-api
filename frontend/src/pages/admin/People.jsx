@@ -118,13 +118,16 @@ function ProfileChoice({ group, person, onClose, onDone }) {
   const toast = useToast();
   const current = person.role ?? "accountant";
   const [role, setRole] = useState(current);
+  const [title, setTitle] = useState(person.job_title ?? "");
   const [busy, setBusy] = useState(false);
-  const submit = async () => {
+  const titleChanged = title.trim() !== (person.job_title ?? "");
+  const submit = async (event) => {
+    event.preventDefault();
     setBusy(true);
     try {
-      await change({ operation: "set-role", group_id: group.id, username: person.username, role });
-      const label = ROLE_OPTIONS.find(([key]) => key === role)[1].toLowerCase();
-      toast(`${displayName(person.name)} agora tem o perfil de ${label}.`);
+      if (titleChanged) await change({ operation: "set-job-title", group_id: group.id, username: person.username, job_title: title.trim() });
+      if (role !== current) await change({ operation: "set-role", group_id: group.id, username: person.username, role });
+      toast(`Perfil e cargo de ${displayName(person.name)} atualizados.`);
       onDone();
     } catch (failure) {
       toast(failure.message, "error");
@@ -132,20 +135,26 @@ function ProfileChoice({ group, person, onClose, onDone }) {
     }
   };
   return (
-    <Dialog title={`Perfil · ${displayName(person.name)}`} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon={IdCard} loading={busy} disabled={role === current} onClick={submit}>Salvar perfil</Button></>}>
-      <div className="stack" role="radiogroup" aria-label="Perfil">
-        {ROLE_OPTIONS.map(([key, label, , summary]) => (
-          <label key={key} className="check-card">
-            <input type="radio" name="profile" checked={role === key} onChange={() => setRole(key)} />
-            <span><strong>{label}</strong><small>{summary}</small></span>
-          </label>
-        ))}
+    <Dialog title={`Perfil e cargo · ${displayName(person.name)}`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit" form="profile-form" icon={IdCard} loading={busy} disabled={role === current && !titleChanged}>Salvar</Button></>}>
+      <form id="profile-form" className="stack" onSubmit={submit}>
+        <Field label="Cargo" hint="Aparece no organograma. Ex.: Contador sênior, Analista fiscal, Diretor financeiro. Não muda o acesso.">
+          <input className="input" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} placeholder="Cargo ou função" />
+        </Field>
+        <div className="stack" role="radiogroup" aria-label="Perfil de acesso" style={{ gap: 8 }}>
+          <span className="overline">Perfil de acesso</span>
+          {ROLE_OPTIONS.map(([key, label, , summary]) => (
+            <label key={key} className="check-card">
+              <input type="radio" name="profile" checked={role === key} onChange={() => setRole(key)} />
+              <span><strong>{label}</strong><small>{summary}</small></span>
+            </label>
+          ))}
+        </div>
         <p className="subtle" style={{ fontSize: 13 }}>
           As funções de cada perfil e os ajustes por pessoa ficam em <Link to={`/gestao/permissoes?pessoa=${person.username}`}>Perfis e permissões</Link>.
           {person.exceptions > 0 && ` ${displayName(person.name)} tem ${person.exceptions} ${person.exceptions === 1 ? "ajuste próprio, que continua valendo" : "ajustes próprios, que continuam valendo"}.`}
         </p>
-      </div>
+      </form>
     </Dialog>
   );
 }
@@ -263,6 +272,7 @@ export default function People() {
                   <span className={`avatar ${role === "lider" ? "" : "plum"}`} aria-hidden="true">{initials(person.name)}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <h3>{displayName(person.name)}</h3>
+                    {person.job_title && <p className="subtle" style={{ fontSize: 13.5, marginTop: 2 }}>{person.job_title}</p>}
                     <div className="row" style={{ gap: 8, marginTop: 4 }}>
                       <span className="subtle mono">{person.username}</span>
                       {person.enabled ? <Badge tone={role}>{ROLE_OPTIONS.find(([, , tone]) => tone === role)[1].replace("Contador-líder", "Líder")}</Badge> : <Badge tone="neutral">Desativada</Badge>}
@@ -297,7 +307,7 @@ export default function People() {
                 {person.enabled && (
                   <div className="row" style={{ marginTop: "auto" }}>
                     <Button size="sm" variant="secondary" icon={Link2} onClick={() => setAssigning(person)}>Atribuir cliente</Button>
-                    <Button size="sm" variant="ghost" icon={IdCard} onClick={() => setProfiling(person)}>Perfil</Button>
+                    <Button size="sm" variant="ghost" icon={IdCard} onClick={() => setProfiling(person)}>Perfil e cargo</Button>
                     <Link className="btn ghost sm" to={`/gestao/permissoes?pessoa=${person.username}`}><SlidersHorizontal size={16} aria-hidden="true" /> Permissões</Link>
                   </div>
                 )}
