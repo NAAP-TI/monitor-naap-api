@@ -3,7 +3,7 @@
 // Cada notificação controlada é uma chave própria (tipo "notificacao"), descrita pelo catálogo do servidor.
 import { useMemo, useState } from "react";
 import {
-  BadgeCheck, Bell, CalendarRange, FileSearch, FileSpreadsheet, FileText, Inbox, ListChecks, Percent, RotateCcw, Scale,
+  BadgeCheck, Bell, CalendarRange, Landmark, FileSearch, FileSpreadsheet, FileText, Inbox, ListChecks, Percent, RotateCcw, Scale,
   Search, SlidersHorizontal, TrendingUp, Workflow,
 } from "lucide-react";
 import { api } from "../../api.js";
@@ -32,6 +32,7 @@ export const FEATURES = {
   rotinas: { group: "Equipe e consulta", name: "Rotinas e POPs", icon: ListChecks, summary: "Checklists, procedimentos padrão e base de conhecimento." },
   solicitacoes: { group: "Equipe e consulta", name: "Solicitações", icon: Inbox, summary: "Pedidos entre colegas e os alertas de resposta." },
   organograma: { group: "Equipe e consulta", name: "Organograma", icon: Workflow, summary: "Diretoria, líderes e equipes com cargo, carteira e quem está online." },
+  "situacao-fiscal": { group: "Equipe e consulta", name: "Situação fiscal", icon: Landmark, summary: "CAUC e entregas no Siconfi dos municípios da carteira (diretor: todos os clientes)." },
 };
 
 const GROUPS = ["Licitações e contratos", "Produção contábil", "Equipe e consulta", "Notificações"];

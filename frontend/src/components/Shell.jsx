@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Bell, BarChart3, Briefcase, Building2, Calculator, CalendarClock, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, FileText, Home, Inbox, LayoutGrid,
-  ClipboardCheck, History, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, SlidersHorizontal, Users, Workflow, Wrench,
+  ClipboardCheck, History, Landmark, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, SlidersHorizontal, Users, Workflow, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
 import { canUse, useProfile } from "../App.jsx";
@@ -15,6 +15,7 @@ import { IconButton, RoleBadge, displayName, initials } from "./ui.jsx";
 const CARTEIRA = ["/carteira", "Minha carteira", Briefcase];
 const BIDS = ["/licitacoes", "Licitações", FileSearch, null, "consulta-pncp"];
 const ORG = ["/organograma", "Organograma", Workflow, null, "organograma"];
+const FISCAL = ["/situacao-fiscal", "Situação fiscal", Landmark, null, "situacao-fiscal"];
 const WORK = {
   producao: ["Produção contábil", [
     ["/balancos", "Análise de balanços", FileSpreadsheet, null, "analise-balancos"],
@@ -41,6 +42,7 @@ const NAV = {
       ["/gestao/permissoes", "Perfis e permissões", SlidersHorizontal],
       ["/organograma", "Organograma", Workflow],
       ["/gestao/estrutura", "Clientes", Building2],
+      ["/situacao-fiscal", "Situação fiscal", Landmark],
     ]],
     ["Comunicação", [
       ["/avisos", "Avisos", Megaphone, "notices"],
@@ -59,7 +61,7 @@ const NAV = {
     ]],
   ],
   lider: [
-    [null, [["/", "Painel", Home], CARTEIRA]],
+    [null, [["/", "Painel", Home], CARTEIRA, FISCAL]],
     WORK.producao,
     ["Equipe", WORK.equipe[1].filter((link) => link !== ORG)],
     ["Liderança", [
@@ -70,14 +72,14 @@ const NAV = {
     WORK.consulta,
   ],
   contador: [
-    [null, [["/", "Meu dia", Home], CARTEIRA]],
+    [null, [["/", "Meu dia", Home], CARTEIRA, FISCAL]],
     WORK.producao,
     WORK.equipe,
     WORK.consulta,
   ],
   // Diretor financeiro: sem carteira; licitações e contratos de todos os clientes da empresa.
   diretor: [
-    [null, [["/", "Painel da diretoria", LayoutGrid]]],
+    [null, [["/", "Painel da diretoria", LayoutGrid], FISCAL]],
     ["Licitações e contratos", [
       ["/diretoria/prazos", "Prazos e contratos", CalendarClock],
       BIDS,

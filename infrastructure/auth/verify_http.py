@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 
 from backend.mvp.accounts import connect_api, connection, hash_password, session_digest
 from backend.mvp.auth import GENERAL_COOKIE, normalize_origin
+from backend.mvp.fiscal import compact_deliveries, parse_cauc
 from backend.mvp.permissions import FEATURES
 from backend.mvp.provision import manage
 
@@ -180,7 +181,7 @@ def verify_general_admin(settings, foreign_group, stored, password):
         expect(admin.get("/api/gestao/visao-geral", headers=browser_headers(admin)), 200)
         expect(admin.get(NOTE_A, headers=browser_headers(admin)), 403)
         assert {group["name"] for group in expect(admin.get(path), 200).json()} == {
-            "Grupo A de teste", "Grupo B de teste"
+            "Diretoria", "Grupo A de teste", "Grupo B de teste"
         }
         expect(admin.post(path, json={"operation": "create-group", "name": "Origem ausente"}), 403)
         expect(admin.post(path, headers={"Origin": "https://example.invalid"},
@@ -602,7 +603,7 @@ def verify_portfolio_notes(owner, colleague, other_group):
         raise AssertionError("O papel da API leu a tabela de anotações diretamente.")
     print("PASS: anotações isoladas, escopo municipal e por entidade, proteção contra conflito de edição.")
 DEFAULT_PREFERENCES = {"publications": True, "changes": True, "deadlines": True, "contracts": False,
-                       "notices": True, "requests": True, "deadline_days": 2, "paused": False}
+                       "notices": True, "requests": True, "fiscal": True, "deadline_days": 2, "paused": False}
 ALL_TOPICS = ["publications", "changes", "deadlines", "contracts", "notices", "requests"]
 
 
@@ -1164,9 +1165,9 @@ def verify_clients(settings, stored, password):
     print("PASS: arquivar, reativar e excluir clientes com impacto, senha do administrador e auditoria.")
 
 
-def synthetic_bf_pdf():
+def synthetic_bf_pdf(entity="MUNICIPIO DE TESTE"):
     """Balanço Financeiro mínimo (texto posicionado), para testar a leitura sem o PDF real de um cliente."""
-    items = [(60, 560, "MUNICIPIO DE TESTE"), (60, 545, "EXERCICIO 2025"), (60, 530, "BALANCO FINANCEIRO"),
+    items = [(60, 560, entity), (60, 545, "EXERCICIO 2025"), (60, 530, "BALANCO FINANCEIRO"),
              (60, 500, "ESPECIFICACAO"), (230, 500, "Nota"), (270, 500, "Exercicio Atual"),
              (350, 500, "Exercicio Anterior"),
              (440, 500, "ESPECIFICACAO"), (610, 500, "Nota"), (650, 500, "Exercicio Atual"),
@@ -1427,14 +1428,34 @@ def verify_team_templates(settings, tenant, stored, password):
         assert saved["pending"] == 0 and saved["fields"][2]["content"] == "Saldo final {{bfa.saldo_seguinte}}"
         assert saved["fields"][2]["placeholder"] == "trecho sem regra ....."
 
-        # Documento: ficha já sabe o município e a UF; PDF do Balanço Financeiro lido e assinaturas na ficha.
+        # Fluxo direto: o relatório identifica cliente e exercício e abre as notas já com os valores lidos.
+        report = {"arquivo": "bf.pdf"}
+        expect(author.post(f"{path}/ler", params=report, content=synthetic_bf_pdf("MUNICIPIO DE VILA TESTE")), 403)
+        unknown = expect(author.post(f"{path}/ler", headers=mine, params=report,
+                                     content=synthetic_bf_pdf("CAMARA MUNICIPAL DE OUTRA CIDADE")), 200).json()
+        assert not unknown["identified"] and unknown["header"]["exercicio"] == 2025 and unknown["reason"]
+        expect(author.post(f"{path}/ler", headers=mine, params={**report, "cliente": "0000004"},
+                           content=synthetic_bf_pdf()), 404)
+        expect(outsider.post(f"{path}/ler", headers=browser_headers(outsider), params=report,
+                             content=synthetic_bf_pdf("MUNICIPIO DE VILA TESTE")), 200)
+        opened = expect(author.post(f"{path}/ler", headers=mine, params=report,
+                                    content=synthetic_bf_pdf("PREFEITURA DO MUNICIPIO DE VILA TESTE")), 200).json()
+        assert opened["identified"] and opened["created"] and opened["municipality"] == "2699901"
+        assert opened["year"] == 2025 and opened["has_bf"] and opened["cnpj"] is None
+        assert set(opened["profile_added"]) == {"gestor_nome", "gestor_cargo", "contador_nome", "contador_crc"}
+        chosen = expect(author.post(f"{path}/ler", headers=mine, params={**report, "cliente": "2699901"},
+                                    content=synthetic_bf_pdf("CAMARA MUNICIPAL DE OUTRA CIDADE")), 200).json()
+        assert chosen["id"] == opened["id"] and not chosen["created"]
+        expect(author.delete(f"{path}/{opened['id']}/bf", headers=mine), 204)
         doc = expect(author.post(path, headers=mine, json={"ibge": "2699901", "year": 2025}), 200).json()
+        assert doc["id"] == opened["id"] and not doc["has_bf"]
         base = f"{path}/{doc['id']}"
         assert doc["support"]["profile_defaults"] == {"municipio": "Vila Teste", "uf": "PE",
                                                       "nome_oficial": "Município de Vila Teste - PE"}
         fill = f"{base}/preencher/{created['id']}"
         before = expect(author.get(fill), 200).json()
         assert before["count"] == {"ok": 1, "completar": 2, "conferir": 0}, before["count"]
+        assert [item["source"] for item in before["needs"]] == ["pdf", "pdf"], before["needs"]
         expect(author.post(f"{base}/bf", headers=mine, params={"arquivo": "bf.pdf"}, content=b"nada"), 415)
         expect(author.post(f"{base}/bf", headers=mine, params={"arquivo": "bf.pdf"}, content=b"%PDF-1.4\nlixo"), 422)
         expect(outsider.post(f"{base}/bf", headers=browser_headers(outsider), params={"arquivo": "bf.pdf"},
@@ -1444,12 +1465,11 @@ def verify_team_templates(settings, tenant, stored, password):
         assert read["has_bf"] and read["sources"]["bf"]["values"]["receita_orcamentaria"]["atual"] == 1000.0
         assert read["profile"]["gestor_nome"] == "Fulano de Tal" and read["profile"]["contador_crc"] == "012345/O-1"
         assert "documento" not in read["sources"]["bf"]["signatures"]["gestor"]
-        assert read["warnings"] == [] and set(read["profile_added"]) == {"gestor_nome", "gestor_cargo",
-                                                                          "contador_nome", "contador_crc"}
+        assert read["warnings"] == [] and read["profile_added"] == []  # a ficha já veio do primeiro relatório
         shown = expect(author.get(fill), 200).json()
         texts = {field["id"]: field["text"] for field in shown["fields"]}
         assert texts == {"c1": "Município de Vila Teste - PE", "c2": "R$ 1.000,00.", "c3": "Saldo final R$ 260,00"}, texts
-        assert shown["count"]["ok"] == 3
+        assert shown["count"]["ok"] == 3 and shown["needs"] == []
 
         # Dados informados (FUNDEB) e ajuste por documento.
         data = expect(author.put(f"{base}/dados", headers=mine,
@@ -1470,12 +1490,26 @@ def verify_team_templates(settings, tenant, stored, password):
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             document = archive.read("word/document.xml").decode()
         assert "Câmara de Vila Teste" in document and "R$ 1.000,00." in document and "highlight" not in document
+        pdf = expect(author.get(f"{fill}/pdf"), 200)
+        assert pdf.content.startswith(b"%PDF") and 'filename="NE-BF-vila-teste-2025.pdf"' in pdf.headers["content-disposition"]
+        expect(outsider.get(f"{fill}/pdf"), 404)
 
         # Sem o PDF, os valores voltam a faltar e continuam grifados no Word.
         expect(author.delete(f"{base}/bf", headers=mine), 204)
         with zipfile.ZipFile(io.BytesIO(expect(author.get(f"{fill}/docx"), 200).content)) as archive:
             document = archive.read("word/document.xml").decode()
         assert "highlight" in document and "[COMPLETAR" in document
+        batch = {"template": created["id"], "documents": [doc["id"]]}
+        expect(author.post(f"{path}/lote", json=batch), 403)
+        expect(outsider.post(f"{path}/lote", headers=browser_headers(outsider), json=batch), 404)
+        response = expect(author.post(f"{path}/lote", headers=mine, json=batch), 200)
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert sorted(archive.namelist()) == ["NE-BF-vila-teste-2025.docx", "PENDENCIAS.txt"], archive.namelist()
+            assert "Vila Teste (2025)" in archive.read("PENDENCIAS.txt").decode()
+        response = expect(author.post(f"{path}/lote", headers=mine, json={**batch, "format": "pdf"}), 200)
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert sorted(archive.namelist()) == ["NE-BF-vila-teste-2025.pdf", "PENDENCIAS.txt"], archive.namelist()
+            assert archive.read("NE-BF-vila-teste-2025.pdf").startswith(b"%PDF")
         expect(author.delete(item, headers=mine), 204)
         expect(author.get(fill), 404)
         expect(author.delete(base, headers=mine), 204)
@@ -1508,8 +1542,23 @@ def verify_access_profiles(settings, group, password):
         expect(admin.post(management, headers=browser_headers(admin), json={
             "operation": "create-account", "group_id": group, "username": "fixture-bad-role", "name": "Inválida",
             "password": password, "role": "gerente", "change_on_login": False}), 422)
+        # O diretor sai do grupo do cadastro e vai para a Diretoria, que não é grupo de trabalho (migração 0036).
+        groups = expect(admin.get(management), 200).json()
+        directorate = next(item["id"] for item in groups if item["directorate"])
         users = {row["username"]: row for row in expect(admin.get(management, params={"group_id": group}), 200).json()["users"]}
-        assert users[director]["role"] == "finance-director" and "role" not in users[plain]
+        assert director not in users and "role" not in users[plain]
+        board = {row["username"]: row for row in expect(admin.get(management, params={"group_id": directorate}), 200).json()["users"]}
+        assert set(board) == {director} and board[director]["role"] == "finance-director"
+        mapped = {item["id"]: item for item in expect(admin.get("/api/gestao/mapa"), 200).json()}
+        assert mapped[directorate]["directorate"] and [m["username"] for m in mapped[directorate]["members"]] == [director]
+        assert director not in [m["username"] for m in mapped[group]["members"]]
+        assert directorate not in {item["id"] for item in expect(admin.get("/api/gestao/visao-geral"), 200).json()["groups"]}
+        # Diretoria não recebe clientes nem contadores.
+        expect(admin.post(management, headers=browser_headers(admin), json={
+            "operation": "create-municipality", "group_id": directorate, "ibge": "2611606", "name": "Recife"}), 409)
+        expect(admin.post(management, headers=browser_headers(admin), json={
+            "operation": "create-account", "group_id": directorate, "username": "fixture-board-accountant",
+            "name": "Contador na diretoria", "password": password, "role": "accountant", "change_on_login": False}), 409)
         login(boss, director)
         login(accountant, plain)
 
@@ -1522,7 +1571,7 @@ def verify_access_profiles(settings, group, password):
         assert {"publications", "changes", "deadlines", "contracts", "requests", "notices", "suggestions"} <= set(boss_catalog)
         assert "routines" not in boss_catalog and "test" not in boss_catalog
         assert boss_catalog["publications"]["source"].startswith("PNCP") and not boss_catalog["publications"]["mandatory"]
-        assert plain_catalog == ["requests", "routines", "notices", "suggestions"], plain_catalog
+        assert plain_catalog == ["fiscal", "requests", "routines", "notices", "suggestions"], plain_catalog
         assert not {"analise-balancos", "notas-explicativas", "rotinas"} & set(profile["features"])
         assert expect(accountant.get("/api/minhas-carteiras"), 200).json()["profile"] == "contador"
         assert "consulta-pncp" not in features(accountant) and "analise-balancos" in features(accountant)
@@ -1543,7 +1592,7 @@ def verify_access_profiles(settings, group, password):
         assert data["features"] == list(FEATURES)
         assert data["kinds"]["notif-contrato"] == "notificacao" and data["kinds"]["rotinas"] == "funcao"
         assert [item["topic"] for item in data["notifications"]] == [
-            "publications", "changes", "deadlines", "contracts", "requests", "routines", "notices", "suggestions"]
+            "publications", "changes", "deadlines", "contracts", "fiscal", "requests", "routines", "notices", "suggestions"]
         assert data["profiles"]["diretor-financeiro"]["notif-licitacao-nova"] and not data["profiles"]["contador"]["notif-contrato"]
         assert data["profiles"]["diretor-financeiro"]["consulta-pncp"] and not data["profiles"]["contador"]["consulta-pncp"]
         people = {row["username"]: row for row in data["people"]}
@@ -1562,7 +1611,7 @@ def verify_access_profiles(settings, group, password):
         expect(boss.get("/api/licitacoes", params=SEARCH), 200)
         people = {row["username"]: row for row in expect(admin.get(matrix), 200).json()["people"]}
         assert people[plain]["overrides"] == {"consulta-pncp": True} and people[director]["overrides"] == {}
-        assert expect(admin.get(management, params={"group_id": group}), 200).json()["users"][-1]["exceptions"] in (0, 1)
+        assert {row["username"]: row for row in expect(admin.get(management, params={"group_id": group}), 200).json()["users"]}[plain]["exceptions"] == 1
         put(admin, f"{matrix}/pessoas/{plain}/inexistente", 422, enabled=True)
         put(admin, f"{matrix}/pessoas/{plain}/rotinas", 422, enabled="sim")
         put(admin, f"{matrix}/pessoas/ninguem-aqui/rotinas", 404, enabled=True)
@@ -1589,14 +1638,23 @@ def verify_access_profiles(settings, group, password):
             assert alert(director, "publications") and not alert(plain, "publications") and alert(plain, "notices")
             assert not alert(plain, "deadlines")
 
-        # Troca de perfil pela Gestão: diretor vira líder e volta; líder e diretor não acumulam.
-        for role, expected in (("team-lead", "lider"), ("finance-director", "diretor-financeiro"), ("accountant", "contador")):
+        # Troca de perfil pela Gestão: sair da diretoria exige o grupo de destino; voltar leva de novo à Diretoria.
+        def set_role(current, role, status=204, **extra):
             expect(admin.post(management, headers=browser_headers(admin), json={
-                "operation": "set-role", "group_id": group, "username": director, "role": role}), 204)
-            assert expect(boss.get("/api/minhas-carteiras"), 200).json()["profile"] == expected
+                "operation": "set-role", "group_id": current, "username": director, "role": role, **extra}), status)
+
+        set_role(directorate, "team-lead", 409)
+        set_role(directorate, "team-lead", 409, destination_group_id=directorate)
+        set_role(directorate, "team-lead", destination_group_id=group)
+        mine = expect(boss.get("/api/minhas-carteiras"), 200).json()
+        assert mine["profile"] == "lider" and mine["group"] == "Grupo A de teste"
+        set_role(group, "finance-director")
+        mine = expect(boss.get("/api/minhas-carteiras"), 200).json()
+        assert mine["profile"] == "diretor-financeiro" and mine["group"] == "Diretoria"
+        set_role(directorate, "accountant", destination_group_id=group)
+        assert expect(boss.get("/api/minhas-carteiras"), 200).json()["profile"] == "contador"
         expect(boss.get("/api/licitacoes", params=SEARCH), 403)
-        expect(admin.post(management, headers=browser_headers(admin), json={
-            "operation": "set-role", "group_id": group, "username": director, "role": "finance-director"}), 204)
+        set_role(group, "finance-director")
         with operator() as db:
             try:
                 db.execute("UPDATE naap_auth.credential SET team_lead = true WHERE username = %s", (director,))
@@ -1618,6 +1676,8 @@ def verify_access_profiles(settings, group, password):
 def verify_org_chart(settings, group, password):
     """Organograma: diretoria no topo, grupos com líderes e equipe, cargo, presença e permissão (migração 0030)."""
     director, plain = "fixture-director", "fixture-plain"
+    with operator() as db:
+        board = db.execute("SELECT naap_auth.directorate_tenant()").fetchone()[0]
     with httpx.Client(**settings) as admin, httpx.Client(**settings) as boss, httpx.Client(**settings) as accountant:
         def login(client, name):
             expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
@@ -1633,14 +1693,14 @@ def verify_org_chart(settings, group, password):
         spa(boss, "/organograma")
         expect(accountant.get("/api/organograma"), 403)
         expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
-            "operation": "set-job-title", "group_id": group, "username": director, "job_title": "x"}), 422)
+            "operation": "set-job-title", "group_id": str(board), "username": director, "job_title": "x"}), 422)
         expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
-            "operation": "set-job-title", "group_id": group, "username": director, "job_title": "y" * 81}), 422)
+            "operation": "set-job-title", "group_id": str(board), "username": director, "job_title": "y" * 81}), 422)
         expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
-            "operation": "set-job-title", "group_id": group, "username": director, "job_title": "  Diretor financeiro  "}), 204)
+            "operation": "set-job-title", "group_id": str(board), "username": director, "job_title": "  Diretor financeiro  "}), 204)
         expect(accountant.post("/api/gestao", headers=browser_headers(accountant), json={
             "operation": "set-job-title", "group_id": group, "username": plain, "job_title": "Chefe"}), 403)
-        users = {row["username"]: row for row in expect(admin.get("/api/gestao", params={"group_id": group}), 200).json()["users"]}
+        users = {row["username"]: row for row in expect(admin.get("/api/gestao", params={"group_id": str(board)}), 200).json()["users"]}
         assert users[director]["job_title"] == "Diretor financeiro"
 
         # Presença: o login já conta como acesso (migração 0032, ausente até o primeiro sinal de uso);
@@ -1746,6 +1806,118 @@ def verify_director_scope(settings, group_b, password):
         expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/notif-licitacao-nova", headers=browser_headers(admin),
                          json={"enabled": None}), 204)
     print("PASS: diretor financeiro sem carteira (alertas e panorama de todos os grupos, ficha e permissão).")
+
+
+
+CAUC_ITEMS = ("1.1", "1.2", "1.3", "3.3", "4.2")
+
+
+def cauc_csv(searched, rows):
+    """CSV no formato do Tesouro (ISO-8859-1, ';', datas dd/mm/aa, '!' = sem comprovação, legenda no fim)."""
+    lines = [f'"Data da Pesquisa: {searched:%d/%m/%Y}"', '"Tipo de Ente: Municípios"',
+             '"Abrangência: CNPJ principal dos Entes Federados"',
+             ";".join(f'"{name}"' for name in ("UF", "Nome do Ente Federado", "Código IBGE", "Código SIAFI", "Região",
+                                               "População", "Fonte", *CAUC_ITEMS))]
+    for code, name, values in rows:
+        cells = [f'"{value:%d/%m/%y}"' if isinstance(value, datetime) else f'"{value}"' for value in values]
+        lines.append(f'"PE";"{name}";"{code}";"2305";"NE";"22680";;' + ";".join(cells))
+    lines += ['"Código do Itens";"Exigência"', '"I";"Obrigações de Adimplência Financeira"',
+              '"1.1";"Regularidade quanto a Tributos, a Contribuições Previdenciárias Federais e à Dívida Ativa da União"',
+              '"1.4";"Item fora das colunas"', '"IV";"Adimplemento de Obrigações Constitucionais ou Legais"',
+              '"4.2";"Regularidade Previdenciária"']
+    return parse_cauc("\r\n".join(lines).encode("latin-1"))
+
+
+def verify_fiscal_monitor(settings, group, password):
+    """Situação fiscal (migração 0035): CAUC diário, alertas de pendência, tela por carteira e Siconfi."""
+    owner, outsider, director, city = "fixture-fiscal", "fixture-fiscal-off", "fixture-director", "0000071"
+    day1, day2, day3 = (datetime(2026, 12, day) for day in (10, 11, 12))
+    far = datetime(2027, 6, 30)
+
+    def ingest(parsed):
+        with operator() as db:
+            db.execute("SELECT naap_auth.fiscal_cauc_legend(%s)", (Jsonb(parsed["legend"]),))
+            return db.execute("SELECT naap_auth.fiscal_cauc_ingest(%s, %s)",
+                              (parsed["searched"], Jsonb(parsed["rows"]))).fetchone()[0]
+
+    def alerts(key):
+        with operator() as db:
+            return dict(db.execute("SELECT username, title FROM naap_auth.alert WHERE dedupe_key = %s", (key,)).fetchall())
+
+    parsed = cauc_csv(day1, [(city, "Água Fiscal", (far, day1, "!", far, far)),
+                             ("0000072", "Sem Carteira", ("!", "!", "!", "!", "!"))])
+    assert parsed["searched"].isoformat() == "2026-12-10" and len(parsed["rows"]) == 2
+    assert parsed["rows"][0]["items"] == {"1.1": "2027-06-30", "1.2": "2026-12-10", "1.3": "!", "3.3": "2027-06-30",
+                                          "4.2": "2027-06-30"}
+    assert parsed["rows"][0]["name"] == "Água Fiscal" and parsed["rows"][0]["population"] == "22680"
+    assert [entry["code"] for entry in parsed["legend"]] == ["1.1", "4.2"]
+    with operator() as db:
+        as_operator(db, "account", hash_password(password), tenant=group, username=owner, name="Contadora Fiscal")
+        as_operator(db, "account", hash_password(password), tenant=group, username=outsider, name="Sem município")
+        as_operator(db, "municipality", tenant=group, ibge=city, name="Prefeitura Fiscal")
+        as_operator(db, "entity", tenant=group, ibge=city, cnpj="00000000000771", name="Câmara Fiscal")
+        as_operator(db, "assign", username=owner, ibge=city, cnpj="00000000000771")  # entidade do município basta
+        assert city in db.execute("SELECT naap_auth.fiscal_targets()").fetchone()[0]
+    assert ingest(parsed) == 0  # Primeira carga só registra.
+    # Dia 2: 1.1 perde a comprovação, 1.3 regulariza, 3.3 passa a vencer em 10 dias.
+    raised = ingest(cauc_csv(day2, [(city, "Água Fiscal", ("!", day2, far, datetime(2026, 12, 21), far)),
+                                    ("0000072", "Sem Carteira", (far, far, far, far, far))]))
+    got = alerts(f"cauc:{city}:2026-12-11")
+    assert raised >= 2 and set(got) >= {owner, director} and outsider not in got, got
+    assert got[owner] == "CAUC · Água Fiscal-PE: 1 nova pendência, 1 regularizada, 1 vence em até 15 dias", got[owner]
+    assert not alerts("cauc:0000072:2026-12-11")  # Município sem carteira: guarda a situação, sem alerta.
+    assert ingest(cauc_csv(day2, [(city, "Água Fiscal", ("!", "!", "!", "!", "!"))])) == 0  # Mesmo dia: ignora.
+    with operator() as db:
+        db.execute("SELECT naap_auth.fiscal_siconfi_store(%s, 2026, %s)", (city, Jsonb(compact_deliveries([{
+            "instituicao": "Prefeitura Municipal de Água Fiscal - PE", "entregavel": "Relatório de Gestão Fiscal",
+            "periodo": 2, "periodicidade": "Q", "status_relatorio": "HO", "data_status": "2026-09-24T16:25:30Z",
+            "forma_envio": "M"}])),))
+        db.execute("SELECT naap_auth.fiscal_source_report('cauc', true, 'marcador', '2026-12-11', NULL)")
+
+    with httpx.Client(**settings) as accountant, httpx.Client(**settings) as other, httpx.Client(**settings) as boss, \
+            httpx.Client(**settings) as admin:
+        expect(accountant.get("/api/situacao-fiscal"), 401)
+        for client, name in ((accountant, owner), (other, outsider), (boss, director), (admin, "fixture-general")):
+            expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
+        spa(accountant, "/situacao-fiscal")
+        data = expect(accountant.get("/api/situacao-fiscal"), 200).json()
+        assert data["scope"] == "carteira" and [row["code"] for row in data["municipalities"]] == [city]
+        row = data["municipalities"][0]
+        assert row["name"] == "Água Fiscal" and row["uf"] == "PE" and row["searched_on"] == "2026-12-11"
+        assert row["items"]["1.1"] == {"value": "!", "state": "pendente"}
+        assert row["items"]["1.2"]["state"] == "regular" and row["items"]["3.3"]["state"] == "vencendo"
+        assert row["counts"] == {"pendente": 1, "vencendo": 1, "regular": 3}
+        assert {(change["item"], change["kind"]) for change in row["changes"]} == {("1.1", "pendente"), ("1.3", "regularizado")}
+        assert row["siconfi"][0]["year"] == 2026 and row["siconfi"][0]["deliveries"][0]["status"] == "HO"
+        assert data["sources"]["cauc"]["searched_on"] == "2026-12-11" and "marker" not in data["sources"]["cauc"]
+        labels = {item["code"]: item for item in data["items"]}
+        assert labels["4.2"]["section"] == "Adimplemento de Obrigações Constitucionais ou Legais"
+        assert expect(other.get("/api/situacao-fiscal"), 200).json()["municipalities"] == []
+        company = expect(boss.get("/api/situacao-fiscal"), 200).json()
+        assert company["scope"] == "empresa" and city in {row["code"] for row in company["municipalities"]}
+        assert "0000072" not in {row["code"] for row in company["municipalities"]}
+        assert city in {row["code"] for row in expect(admin.get("/api/situacao-fiscal"), 200).json()["municipalities"]}
+        settings_data = expect(accountant.get(PREFERENCES), 200).json()
+        assert settings_data["preferences"]["fiscal"] is True and "fiscal" in {i["topic"] for i in settings_data["catalog"]}
+
+        # Função desligada para a pessoa: some a tela; notificação desligada: some o alerta (o diretor segue).
+        base = "/api/gestao/permissoes/pessoas"
+        expect(admin.put(f"{base}/{owner}/situacao-fiscal", headers=browser_headers(admin), json={"enabled": False}), 204)
+        expect(accountant.get("/api/situacao-fiscal"), 403)
+        expect(admin.put(f"{base}/{owner}/situacao-fiscal", headers=browser_headers(admin), json={"enabled": None}), 204)
+        expect(accountant.get("/api/situacao-fiscal"), 200)
+        expect(admin.put(f"{base}/{owner}/notif-situacao-fiscal", headers=browser_headers(admin), json={"enabled": False}), 204)
+        assert "fiscal" not in {i["topic"] for i in expect(accountant.get(PREFERENCES), 200).json()["catalog"]}
+        ingest(cauc_csv(day3, [(city, "Água Fiscal", ("!", "!", far, datetime(2026, 12, 21), far))]))
+        got = alerts(f"cauc:{city}:2026-12-12")
+        assert director in got and owner not in got, got
+        expect(admin.put(f"{base}/{owner}/notif-situacao-fiscal", headers=browser_headers(admin), json={"enabled": None}), 204)
+        # Preferência da pessoa: desligar "Situação fiscal" no perfil também silencia.
+        prefs = {**DEFAULT_PREFERENCES, "fiscal": False}
+        expect(accountant.put(PREFERENCES, headers=browser_headers(accountant), json={"preferences": prefs}), 200)
+        ingest(cauc_csv(datetime(2026, 12, 14), [(city, "Água Fiscal", ("!", "!", "!", datetime(2026, 12, 21), far))]))
+        assert owner not in alerts(f"cauc:{city}:2026-12-14")
+    print("PASS: situação fiscal (CAUC diário com alertas, carteira, diretor, Siconfi, permissões e preferência).")
 
 
 def main():
@@ -1882,6 +2054,7 @@ def main():
     verify_access_profiles(settings, a, password)
     verify_org_chart(settings, a, password)
     verify_director_scope(settings, b, password)
+    verify_fiscal_monitor(settings, a, password)
 
 
 if __name__ == "__main__":

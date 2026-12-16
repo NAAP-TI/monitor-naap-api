@@ -929,6 +929,53 @@ button.metric:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
 
 /* Modelo do time (Word com campos grifados) */
 .team-sources { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); align-items: start; }
+/* Fluxo direto: relatório + modelo do time */
+.quick-slots { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.quick-slot { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); min-height: 84px; border: 1.5px dashed var(--border); border-radius: var(--r-md); background: var(--sunken); font: inherit; text-align: left; color: inherit; cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast); }
+.quick-slot:hover, .quick-slot:focus-visible { border-color: var(--wine-600); background: var(--wine-50); }
+.quick-slot.ready { border-style: solid; border-color: var(--wine-100); background: var(--surface); }
+.quick-slot > svg:first-child { flex: none; color: var(--wine-600); }
+.quick-slot > span { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; font-size: 14px; }
+.quick-slot .subtle { font-size: 13px; overflow-wrap: anywhere; }
+.quick-slot .ok { flex: none; color: var(--success-fg); }
+.quick-run { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: var(--s4); font-size: 13px; }
+.quick-pending { display: grid; gap: var(--s3); margin-top: var(--s4); }
+.quick-choose { display: grid; gap: var(--s3); grid-template-columns: 2fr 1fr auto; align-items: end; }
+.quick-slot.as-box { cursor: default; }
+.quick-slot .link { justify-self: start; font-size: 13px; }
+.quick-select { min-height: 36px; padding: 6px 10px; font-size: 13px; }
+.batch { display: grid; gap: var(--s3); margin-top: var(--s4); }
+.batch-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
+.batch-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+.batch-main > span.grow { flex: 1 1 auto; }
+.batch-row { padding: var(--s3) var(--s4); border-top: 1px solid var(--border-subtle); }
+.batch-row:first-child { border-top: 0; }
+.batch-main { display: flex; align-items: center; gap: var(--s3); }
+.batch-main > span { display: grid; gap: 2px; min-width: 0; }
+.batch-main .meta { overflow-wrap: anywhere; }
+.batch-main .ok { flex: none; color: var(--success-fg); }
+.batch-main .warn { flex: none; color: var(--warning-fg); }
+.batch-main .bad { flex: none; color: var(--danger-fg); }
+.quick-note { display: flex; align-items: center; gap: 6px; margin: var(--s3) 0 0; font-size: 13px; }
+.link { padding: 0; border: 0; background: none; font: inherit; color: var(--wine-600); text-decoration: underline; cursor: pointer; }
+.link-row { display: grid; gap: 2px; padding: 0; border: 0; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.fill-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4); }
+.fill-status { display: flex; align-items: center; gap: var(--s3); }
+.fill-status > div { display: grid; gap: 2px; }
+.fill-status strong { font-size: 18px; }
+.fill-status .ok { color: var(--success-fg); }
+.fill-status .warn { color: var(--warning-fg); }
+.fill-report { display: grid; gap: var(--s3); margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border-subtle); }
+.fill-details > summary { padding: 2px 0; }
+.fill-details[open] > summary { margin-bottom: var(--s3); }
+.needs-grid { display: grid; gap: var(--s3) var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); margin-bottom: var(--s3); }
+.needs-grid .wide { grid-column: 1 / -1; }
+.needs-grid.values { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+.needs-section { display: grid; gap: var(--s2); }
+.needs-section + .needs-section { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border-subtle); }
+.needs-section h3 { margin: 0; font-size: 15px; }
+.needs-section > p { margin: 0 0 var(--s2); font-size: 13px; }
+@media (max-width: 640px) { .quick-choose { grid-template-columns: 1fr; } }
 .team-form { display: grid; gap: var(--s4); grid-template-columns: 2fr 1fr; }
 .team-fields { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
 .team-heading { margin-top: var(--s3); padding-bottom: 4px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
@@ -979,6 +1026,8 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .permission-row .grow { cursor: default; }
 .permission-row .badge, .permission-row span.badge { display: inline-flex; }
 .permission-row .metric-icon { display: grid; flex: none; }
+.table .primary-cell .metric-icon { display: grid; place-items: center; flex: none; margin-top: 0; font-size: inherit; color: var(--wine-600); }
+.app.role-diretor .table .primary-cell .metric-icon { color: #1d5c66; }
 .permission-row small { display: block; margin-top: 6px; padding-left: 48px; }
 @media (max-width: 720px) {
   .permission-matrix .matrix-group { display: block; padding: var(--s4) var(--s4) 0; }
@@ -1072,3 +1121,44 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .table td.person-cell strong { display: block; font-weight: 700; line-height: 1.35; }
 .table td.person-cell .meta { font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .table.responsive td.person-cell { display: block; text-align: left; } .table.responsive td.person-cell::before { display: none; } }
+
+/* ---------- Situação fiscal dos municípios (migração 0035) ---------- */
+.fiscal-city { border-top: 1px solid var(--border-subtle); }
+.fiscal-city:first-child { border-top: 0; }
+.fiscal-city-head { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 64px; padding: var(--s3) var(--s5); border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.fiscal-city-head:hover { background: var(--sunken); }
+.fiscal-city-head .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fiscal-counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.fiscal-chevron { color: var(--text-3); transition: transform var(--t-fast); flex: none; }
+.fiscal-city.open .fiscal-chevron { transform: rotate(180deg); }
+.fiscal-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--neutral-border); }
+.fiscal-dot.danger { background: var(--danger); }
+.fiscal-dot.warning { background: var(--warning); }
+.fiscal-dot.success { background: var(--success); }
+.fiscal-body { display: flex; flex-direction: column; gap: var(--s4); padding: 0 var(--s5) var(--s5); }
+.fiscal-sections { display: grid; gap: var(--s4); }
+.fiscal-sections h4 { margin-bottom: var(--s2); }
+.fiscal-items, .fiscal-history { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-subtle); border-radius: var(--r-md); overflow: hidden; }
+.fiscal-item, .fiscal-history li { display: flex; align-items: center; gap: var(--s3); padding: 10px var(--s4); border-top: 1px solid var(--border-subtle); font-size: 14px; }
+.fiscal-item:first-child, .fiscal-history li:first-child { border-top: 0; }
+.fiscal-item.pendente { background: var(--danger-bg); }
+.fiscal-item.vencendo { background: var(--warning-bg); }
+.fiscal-code { flex: none; min-width: 44px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.fiscal-siconfi { display: flex; flex-direction: column; gap: var(--s2); overflow-x: auto; }
+.fiscal-siconfi .table td { height: auto; padding: 8px var(--s4); }
+@media (max-width: 720px) {
+  .fiscal-city-head { flex-wrap: wrap; padding: var(--s3) var(--s4); }
+  .fiscal-counts { width: 100%; justify-content: flex-start; padding-left: 22px; }
+  .fiscal-item { flex-wrap: wrap; }
+  .fiscal-body { padding: 0 var(--s4) var(--s4); }
+}
+.fiscal-city-head .grow, .fiscal-item .grow, .fiscal-history .grow { flex: 1 1 auto; }
+
+/* Mapa de grupos: Diretoria fora dos grupos de trabalho */
+.map-directorate { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s6); padding: var(--s5) var(--s6); border-left: 4px solid var(--gold-500); }
+.map-directorate > div:first-child { flex: 1 1 260px; }
+.map-directorate .map-label { margin-bottom: 2px; }
+.map-directors { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s3); }
+.map-directors li { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s4) var(--s2) var(--s2); border-radius: var(--r-pill); background: var(--gold-100); }
+.map-directors li.hit { outline: 2px solid var(--gold-600); }
+.map-directors .map-member-name { display: grid; }

@@ -350,7 +350,7 @@ Custo: cada análise faz duas chamadas ao `claude-opus-5-5` (US$ 4 por milhão d
 SELECT client_name, fiscal_year, status, feedback, feedback_comment, usage FROM naap_auth.balance_analysis ORDER BY created_at DESC;
 ```
 
-Sem a chave, a análise continua útil: **Digitar os valores** conclui a análise sem IA (`model = 'regras'`), sem nada sair do servidor. As notas explicativas ficam na ferramenta própria **Notas explicativas** (`/notas`, migração 0028, chave `notas-explicativas` em Ferramentas), que puxa os valores da análise do mesmo cliente e exercício, ou recebe os valores digitados, e não usa IA. Exportam para Word (`.docx`) e imprimem em PDF pelo navegador. Na aba **Modelo do time** (migração 0033), o contador preenche o Word padrão do grupo (campos grifados) a partir do Balanço Financeiro em PDF, lido sem IA; o PDF não fica guardado. Esta versão acrescentou `pypdf` em `backend/mvp/requirements.txt` (a imagem é refeita no deploy; Dockerfile e compose não mudaram). Para ver o uso:
+Sem a chave, a análise continua útil: **Digitar os valores** conclui a análise sem IA (`model = 'regras'`), sem nada sair do servidor. As notas explicativas ficam na ferramenta própria **Notas explicativas** (`/notas`, migração 0028, chave `notas-explicativas` em Ferramentas), que puxa os valores da análise do mesmo cliente e exercício, ou recebe os valores digitados, e não usa IA. Exportam para Word (`.docx`) e imprimem em PDF pelo navegador. Na aba **Modelo do time** (migração 0033), o contador preenche o Word padrão do grupo (campos grifados) a partir do Balanço Financeiro em PDF, lido sem IA; o PDF não fica guardado. Esta versão acrescentou `pypdf` em `backend/mvp/requirements.txt`. O botão **Baixar PDF** (e o lote em PDF) converte o mesmo Word com o LibreOffice sem interface instalado na imagem (`backend/mvp/pdf_export.py`, até 2 conversões ao mesmo tempo, área temporária `tmpfs /tmp` no `compose.mvp.yaml`). Como o Dockerfile e o compose mudaram, rode `pwsh -File .\infrastructure\homolog\setup-runner.ps1` antes do push (§3). Sem o LibreOffice, o PDF responde 503 e o Word continua funcionando. Para ver o uso:
 
 ```sql
 SELECT coalesce(model, '—') AS modo, count(*) FROM naap_auth.balance_analysis WHERE status = 'concluida' GROUP BY 1;
@@ -393,6 +393,8 @@ SELECT username, feature_key, enabled, updated_by, updated_at FROM naap_auth.acc
 
 Desde a migração 0031 o diretor financeiro não usa carteira: recebe os alertas e vê no painel as licitações de todos os clientes cadastrados nas carteiras dos grupos. Não é preciso atribuir clientes a ele; para tirar os alertas, bloqueie para ele as notificações de licitação (seção Notificações) em Perfis e permissões.
 
+Desde a migração 0036 os diretores ficam na **Diretoria**, que não é grupo: aparece no topo do Mapa de grupos e não entra nas contagens. Diretores cadastrados antes dentro de um grupo são movidos sozinhos no deploy. Ao mudar o perfil para diretor (Pessoas e acessos > Perfil e cargo) a pessoa vai para a Diretoria; ao voltar para contador ou líder, escolha o grupo de trabalho na mesma janela. A Diretoria não recebe clientes nem contadores.
+
 ## 10. Organograma e presença (migração 0030)
 
 Menu **Organograma** para diretor financeiro, líderes e administração geral (contador só com ajuste em Perfis e permissões). O cargo de cada pessoa é preenchido em **Pessoas e acessos > Perfil e cargo**; sem cargo, aparece o perfil. Online/ausente/offline vem do sinal que o navegador envia a cada minuto: quem fecha a aba fica offline em até 3 minutos, e quem sai do sistema fica offline na hora.
@@ -401,3 +403,25 @@ Menu **Organograma** para diretor financeiro, líderes e administração geral (
 SELECT username, job_title, naap_auth.presence_of(c) AS presenca, last_seen_at
 FROM naap_auth.credential AS c WHERE enabled AND NOT general_admin ORDER BY 1;
 ```
+
+## 11. Situação fiscal dos municípios (migração 0035)
+
+Menu **Situação fiscal** (contador, líder, diretor e administração). Mostra, para cada município da carteira (ou de toda a empresa, para o diretor), as exigências do CAUC e as entregas no Siconfi, e avisa no sino e nos canais quando surge uma pendência, quando uma é regularizada ou quando uma comprovação vence em até 15 dias. As duas fontes são dados abertos do Tesouro Nacional, sem custo e sem certificado digital.
+
+**Saída de rede.** O servidor precisa alcançar `www.tesourotransparente.gov.br` (CSV diário do CAUC, cerca de 2 MB) e `apidatalake.tesouro.gov.br` (Siconfi). A primeira coleta acontece 30 s depois da API subir; depois, a cada 3 horas, só baixa o CSV quando o Tesouro publica um novo (dias úteis, de manhã). Para desligar: `NAAP_FISCAL_MONITOR=0` no ambiente do contêiner.
+
+**Conferir no servidor:**
+
+```sql
+SELECT source, searched_on, last_ok_at, last_error, last_error_at FROM naap_fiscal.fiscal_source_run;
+SELECT count(*), max(searched_on) FROM naap_fiscal.cauc_status;
+SELECT ibge, item, kind, searched_on FROM naap_fiscal.cauc_change ORDER BY created_at DESC LIMIT 20;
+SELECT username, title, created_at FROM naap_auth.alert WHERE topic = 'fiscal' ORDER BY created_at DESC LIMIT 20;
+```
+
+A primeira carga não gera alertas (é a linha de base); os alertas começam no próximo relatório do Tesouro. Se `last_error` mostrar falha de rede, confira a saída do servidor para os dois endereços acima. A tela continua mostrando o último relatório carregado, com a data da pesquisa.
+
+**Permissões.** Em Perfis e permissões: função **Situação fiscal** e notificação **Situação fiscal do município (CAUC)**, ligadas por padrão para os três perfis. Cada pessoa pode desligar a notificação ou escolher os canais em Meu perfil > Notificações.
+
+**Fora desta versão (pago):** caixa postal do e-CAC, situação fiscal na Receita/PGFN e certidões pela API do Integra Contador (Serpro), que exige contrato, e-CNPJ A1 do escritório e autorização de cada município no e-CAC. A CND federal pelo site público tem captcha e não pode ser automatizada.
+

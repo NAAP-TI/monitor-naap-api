@@ -15,7 +15,7 @@ from . import accounts, auth, notifier
 router = APIRouter(prefix="/api")
 ActiveSession = Annotated[auth.Session, Depends(auth.require_session)]
 Channel = Literal["email", "telegram", "slack", "whatsapp"]
-Topic = Literal["publications", "changes", "deadlines", "contracts", "notices", "requests"]
+Topic = Literal["publications", "changes", "deadlines", "contracts", "notices", "requests", "fiscal"]
 EMAIL = re.compile(r"[^@\s]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}\Z")
 SLACK = re.compile(r"[UWCGD][A-Z0-9]{6,20}\Z")
 LABELS = {"email": "e-mail", "telegram": "Telegram", "slack": "Slack", "whatsapp": "WhatsApp"}
@@ -32,6 +32,7 @@ class Preferences(Strict):
     contracts: bool
     notices: bool
     requests: bool
+    fiscal: bool = True  # Situação fiscal (CAUC), migração 0035.
     deadline_days: Annotated[int, Field(ge=1, le=7)]
     paused: bool
 
@@ -39,7 +40,7 @@ class Preferences(Strict):
 class ChannelIn(Strict):
     address: Annotated[str, Field(max_length=254)] = ""
     enabled: bool
-    topics: Annotated[list[Topic], Field(max_length=6)]
+    topics: Annotated[list[Topic], Field(max_length=7)]
 
     @field_validator("topics")
     @classmethod

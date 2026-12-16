@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import (access, accounts, ai_usage, auth, backup, balance, bid_review, demo_admin, director,
+from . import (access, accounts, ai_usage, auth, backup, balance, bid_review, demo_admin, director, fiscal,
                general_admin, note_templates, notes, notification_preferences, notifier, org_chart, permissions, pncp, portfolio_notes, routines, storage, suggestions, validation,
                workspace)
 
@@ -35,6 +35,7 @@ SPA_ROUTES = {
     "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil", "/balancos", "/sugestoes", "/rotinas", "/notas",
     "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores", "/gestao/backup",
     "/gestao/sugestoes", "/gestao/rotinas", "/gestao/ia", "/gestao/permissoes", "/organograma", "/diretoria/prazos",
+    "/situacao-fiscal",
 }
 # Rotas com parâmetros no caminho (ex.: ficha de pontos de atenção /licitacoes/ficha/CNPJ/ANO/SEQUENCIAL).
 SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/", "/notas/")
@@ -46,7 +47,8 @@ async def lifespan(_app: FastAPI):
     # Monitor das carteiras e fila de notificações (NAAP_NOTIFIER=0 desliga).
     # Cópia de segurança automática diária (NAAP_BACKUP_SCHEDULER=0 desliga).
     # Fila da análise de balanços com IA (NAAP_BALANCE_WORKER=0 desliga).
-    tasks = notifier.start() + backup.start() + balance.start()
+    # Situação fiscal dos municípios: CAUC e Siconfi (NAAP_FISCAL_MONITOR=0 desliga).
+    tasks = notifier.start() + backup.start() + balance.start() + fiscal.start()
     yield
     for task in tasks:
         task.cancel()
@@ -68,6 +70,7 @@ app.include_router(suggestions.router)
 app.include_router(routines.router)
 app.include_router(org_chart.router)
 app.include_router(director.router)
+app.include_router(fiscal.router)
 if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(backup.router, dependencies=[Depends(auth.require_local_access)])

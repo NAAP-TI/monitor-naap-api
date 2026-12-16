@@ -7,9 +7,9 @@ import { useProfile } from "../App.jsx";
 import { Badge, Button, Callout, Card, LoadingCard, timeAgo, useToast } from "./ui.jsx";
 
 // Tipos com escolha da pessoa (liga/desliga e canais externos). Os demais tipos liberados chegam sempre ao sino.
-const CHOICES = ["publications", "changes", "deadlines", "contracts", "notices", "requests"];
+const CHOICES = ["publications", "changes", "deadlines", "contracts", "fiscal", "notices", "requests"];
 const BID_TOPICS = ["publications", "changes", "deadlines", "contracts"];
-const SHORT = { publications: "Licitações", changes: "Alterações", deadlines: "Prazos", contracts: "Contratos", notices: "Avisos", requests: "Solicitações" };
+const SHORT = { publications: "Licitações", changes: "Alterações", deadlines: "Prazos", contracts: "Contratos", fiscal: "Situação fiscal", notices: "Avisos", requests: "Solicitações" };
 
 const CHANNELS = [
   { key: "email", label: "E-mail", icon: Mail, type: "email", placeholder: "voce@naap.com.br", hint: "Resumo com todos os alertas do momento." },
@@ -32,6 +32,7 @@ function formOf(data) {
 const COMPANY_HINTS = {
   publications: "Toda licitação publicada no PNCP pelos municípios e órgãos atendidos pela empresa, em todos os grupos.",
   contracts: "Novos contratos dos órgãos atendidos pela empresa: fornecedor, valor e vigência.",
+  fiscal: "Nova pendência, regularização ou comprovação vencendo no CAUC de qualquer município atendido pela empresa.",
 };
 
 export default function NotificationSettings() {

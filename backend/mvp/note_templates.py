@@ -105,6 +105,9 @@ async def upload_template(request: Request, session: Session,
     content = bytes(body)
     if not content.startswith(b"PK"):
         raise HTTPException(415, "O arquivo não é um documento do Word (.docx).")
+    same = await run_in_threadpool(existing, session, content)
+    if same:
+        return same  # o mesmo arquivo já é um modelo do grupo: reaproveita a conferência feita
     try:
         fields = await run_in_threadpool(team_template.detect, content)
     except team_template.InvalidTemplate as exc:
@@ -116,6 +119,13 @@ async def upload_template(request: Request, session: Session,
     return await run_in_threadpool(call, "SELECT naap_auth.note_template_create(%s, %s, %s, %s, %s, %s)",
                                    session.digest, nome.strip(), demonstrativo, file_name, content,
                                    Jsonb(clean_fields(fields)))
+
+
+def existing(session: auth.Session, content: bytes) -> dict | None:
+    for item in call("SELECT naap_auth.note_templates(%s)", session.digest):
+        if item["size"] == len(content) and content_of(session, UUID(item["id"])) == content:
+            return load(session, UUID(item["id"]))
+    return None
 
 
 @router.get("/{template}")
@@ -166,6 +176,8 @@ def filled_fields(ctx: engine.Context, template: dict, overrides: dict) -> list[
         override = overrides.get(field["id"])
         source = override if isinstance(override, str) else field.get("content") or ""
         text, missing = engine.render_text(ctx, source)
+        keys = [found.group(1) for found in engine.TOKEN.finditer(source)
+                if (ctx.fields.get(found.group(1)) or {}).get("text") is None]
         text = team_template.punctuate(field, text)
         unchecked = override is None and field.get("suggested") is False and not field.get("reviewed")
         status = "completar" if missing else "conferir" if unchecked else "ok"
@@ -173,10 +185,40 @@ def filled_fields(ctx: engine.Context, template: dict, overrides: dict) -> list[
                        "after": field.get("after", ""), "row": field.get("row", ""), "column": field.get("column", ""),
                        "placeholder": field.get("placeholder", ""), "kind": field.get("kind", "texto"),
                        "content": field.get("content", ""), "override": override if isinstance(override, str) else None,
-                       "text": text, "missing": missing, "status": status})
+                       "text": text, "missing": missing, "missing_keys": keys, "status": status})
     return result
 
 
 def filled_docx(content: bytes, fields: list[dict]) -> bytes:
     """O que está completo e conferido sai sem grifo; o resto continua grifado para o contador ver no Word."""
     return team_template.fill(content, {field["id"]: (field["text"], field["status"] == "ok") for field in fields})
+
+
+def needs(fields: list[dict]) -> list[dict]:
+    """O que falta para completar o Word, já como campos para o contador informar (sem repetir)."""
+    labels = {key: label for key, label in engine.DATA}
+    profile = {key: (label, hint, long) for key, label, hint, long in engine.PROFILE}
+    result, seen = [], set()
+
+    def add(item):
+        if item["key"] not in seen:
+            seen.add(item["key"])
+            result.append(item)
+
+    for field in fields:
+        for key in field.get("missing_keys", []):
+            base = key.removesuffix(".numero")
+            if base.startswith("dado.fundeb_"):
+                for part in engine.FUNDEB_PARTS:
+                    add({"key": part, "source": "dados", "label": labels[part], "kind": "valor"})
+            elif base.startswith("dado.") and base[5:] in labels:
+                add({"key": base[5:], "source": "dados", "label": labels[base[5:]], "kind": "valor"})
+            elif base.startswith("info.") and base[5:] in profile or base == "cnpj":
+                name = "cnpj" if base == "cnpj" else base[5:]
+                label, hint, long = profile[name]
+                add({"key": name, "source": "ficha", "label": label, "hint": hint,
+                     "kind": "lista" if long == "lista" else "texto"})
+            elif base.startswith("bfa."):
+                add({"key": base, "source": "pdf", "label": "Não encontrado no PDF: " + base[4:].replace("_", " "),
+                     "kind": "aviso"})
+    return result

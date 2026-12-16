@@ -5,6 +5,7 @@ qualitativas (ficha da entidade); os números vêm da análise de balanços do m
 ou são digitados aqui. O motor (modelos, campos vinculados, renderização, conferência e .docx) fica em balance_notes.
 Acesso pelas funções SECURITY DEFINER de infrastructure/auth/explanatory_notes.sql (migração 0028).
 """
+import re
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID
@@ -322,49 +323,154 @@ BF_PROFILE = {"gestor_nome": ("gestor", "nome"), "gestor_cargo": ("gestor", "car
               "contador_nome": ("contador", "nome"), "contador_crc": ("contador", "crc")}
 
 
-@router.post("/{document}/bf")
-async def upload_bf(document: UUID, request: Request, session: Session,
-                    arquivo: Annotated[str, Query(min_length=1, max_length=200)]):
-    """Lê o Balanço Financeiro (Anexo 13) em PDF, sem IA. Só o resultado da leitura fica guardado, não o PDF.
-
-    Gestor e contador das assinaturas entram na ficha quando ela ainda não os tem.
-    """
+async def read_pdf(request: Request):
+    """Corpo da requisição (PDF) lido como Balanço Financeiro, sem IA."""
     from . import bf_reader  # noqa: PLC0415 (pypdf só quando usado)
-    writing(request, session)
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
         if len(body) > MAX_PDF:
             raise HTTPException(413, "O PDF pode ter até 20 MB.")
     if not bytes(body[:1024]).lstrip().startswith(b"%PDF"):
-        raise HTTPException(415, "Envie o Balanço Financeiro em PDF, como sai do sistema contábil.")
+        raise HTTPException(415, "Envie o relatório em PDF, como sai do sistema contábil.")
     try:
-        found = await run_in_threadpool(bf_reader.read, bytes(body))
+        return await run_in_threadpool(bf_reader.read, bytes(body))
     except bf_reader.NotBalance as exc:
         raise HTTPException(422, str(exc)) from exc
-    doc = await run_in_threadpool(load, session, document)
+
+
+def store_bf(session: auth.Session, document: UUID, found: dict, file_name: str) -> dict:
+    """Guarda o resultado da leitura (não o PDF) e leva gestor e contador das assinaturas para a ficha vazia."""
+    doc = load(session, document)
     signatures = found["signatures"]
     for person in signatures.values():
         person.pop("documento", None)  # CPF do gestor e CRC por extenso não são necessários
-    stored = {**found, "file_name": arquivo.strip().replace("\x00", "")[:200],
+    stored = {**found, "file_name": file_name.strip().replace("\x00", "")[:200],
               "read_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    await run_in_threadpool(call, "SELECT naap_auth.notes_source_set(%s, %s, 'bf', %s)::text", session.digest,
-                            document, Jsonb(stored))
+    call("SELECT naap_auth.notes_source_set(%s, %s, 'bf', %s)::text", session.digest, document, Jsonb(stored))
     profile = dict(doc.get("profile") or {})
     added = {key: (signatures.get(who) or {}).get(part) for key, (who, part) in BF_PROFILE.items()
              if not profile.get(key) and (signatures.get(who) or {}).get(part)}
     if added:
-        await run_in_threadpool(call, "SELECT naap_auth.notes_profile(%s, %s, %s)::text", session.digest, document,
-                                Jsonb(engine.clean_profile({**profile, **added})))
+        call("SELECT naap_auth.notes_profile(%s, %s, %s)::text", session.digest, document,
+             Jsonb(engine.clean_profile({**profile, **added})))
     warnings = []
     year = found["header"].get("exercicio")
     if year and year != doc["year"]:
         warnings.append(f"O PDF é do exercício {year}, mas estas notas são de {doc['year']}.")
     failed = [item for item in found["checks"] if item["status"] == "divergente"]
     if failed:
-        warnings.append(f"{len(failed)} conferência(s) de soma do demonstrativo não fecharam. Veja abaixo.")
-    return {**await run_in_threadpool(detail, session, document), "warnings": warnings,
-            "profile_added": sorted(added)}
+        warnings.append(f"{len(failed)} soma(s) do demonstrativo não fecham. Confira com o sistema contábil.")
+    return {**detail(session, document), "warnings": warnings, "profile_added": sorted(added)}
+
+
+@router.post("/{document}/bf")
+async def upload_bf(document: UUID, request: Request, session: Session,
+                    arquivo: Annotated[str, Query(min_length=1, max_length=200)]):
+    """Troca o Balanço Financeiro em PDF de um documento já aberto."""
+    writing(request, session)
+    found = await read_pdf(request)
+    return await run_in_threadpool(store_bf, session, document, found, arquivo)
+
+
+# ---------- Identificação do cliente pelo cabeçalho do relatório ----------
+
+ENTITY_WORDS = ("CAMARA", "FUNDO", "INSTITUTO", "AUTARQUIA", "FUNDACAO", "SECRETARIA", "SERVICO", "EMPRESA",
+                "CONSORCIO", "AGENCIA", "COMPANHIA", "HOSPITAL", "PREVIDENCIA")
+STOP = {"DE", "DA", "DO", "DAS", "DOS", "E", "MUNICIPAL", "MUNICIPIO", "PREFEITURA"}
+
+
+def plain(text: str) -> str:
+    from . import bf_reader  # noqa: PLC0415
+    return re.sub(r"[^A-Z0-9 ]", " ", bf_reader.norm(text or "")).strip()
+
+
+def city_names(city: dict) -> set[str]:
+    from .municipios import MUNICIPIOS  # noqa: PLC0415
+    names = {plain(city["name"])}
+    official = MUNICIPIOS.get(city["code"])
+    if official:
+        names.add(plain(official[0]))
+    stripped = re.sub(r"^(PREFEITURA( MUNICIPAL)?|MUNICIPIO) (DE|DA|DO|DOS|DAS) ", "", plain(city["name"]))
+    names.add(stripped)
+    return {" ".join(name.split()) for name in names if name}
+
+
+def identify(header: dict, cities: list[dict]) -> tuple[dict | None, str]:
+    """(cliente, motivo). cliente = {ibge, cnpj, name}; None quando não deu para saber com segurança."""
+    from .municipios import MUNICIPIOS  # noqa: PLC0415
+    title = " " + " ".join(plain(header.get("entidade", "")).split()) + " "
+    if not title.strip():
+        return None, "O relatório não traz o nome da entidade no cabeçalho."
+    found = []
+    for city in cities:
+        size = max((len(name) for name in city_names(city) if f" {name} " in title), default=0)
+        if size:
+            found.append((size, city))
+    if not found:
+        known = [f"{name} - {uf}" for code, (name, uf) in MUNICIPIOS.items() if f" {plain(name)} " in title]
+        hint = f" ({', '.join(sorted(set(known))[:3])})" if known else ""
+        return None, f"O município do relatório{hint} não está na sua carteira. Escolha o cliente ou peça a inclusão."
+    best = max(size for size, _city in found)
+    matches = [city for size, city in found if size == best]
+    if len(matches) > 1:
+        return None, "Mais de um município da sua carteira combina com o relatório. Escolha o cliente."
+    city = matches[0]
+    entities = city["entities"]
+    kind = next((word for word in ENTITY_WORDS if f" {word} " in title), None)
+    if kind is None:  # prefeitura ou município (consolidado)
+        if city["municipal_scope"]:
+            return {"ibge": city["code"], "cnpj": None, "name": city["name"]}, ""
+        own = [item for item in entities if re.search(r"PREFEITURA|MUNICIPIO", plain(item["name"]))]
+        if len(own) == 1:
+            return {"ibge": city["code"], "cnpj": own[0]["cnpj"], "name": own[0]["name"]}, ""
+        return None, f"{city['name']}: escolha a entidade do relatório."
+    words = set(title.split()) - STOP - {word for name in city_names(city) for word in name.split()}
+    scored = sorted(((len(words & set(plain(item["name"]).split())), item) for item in entities
+                     if kind in plain(item["name"]).split()), key=lambda pair: -pair[0])
+    if scored and scored[0][0] > 0 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+        item = scored[0][1]
+        return {"ibge": city["code"], "cnpj": item["cnpj"], "name": item["name"]}, ""
+    return None, f"{city['name']}: não achei a entidade “{header.get('entidade')}” na sua carteira. Escolha o cliente."
+
+
+@router.post("/ler")
+async def read_report(request: Request, session: Session,
+                      arquivo: Annotated[str, Query(min_length=1, max_length=200)],
+                      cliente: Annotated[str | None, Query(pattern=r"^[0-9]{7}(\|[A-Z0-9]{12}[0-9]{2})?$")] = None,
+                      ano: Annotated[int | None, Query(ge=2000, le=2100)] = None):
+    """Fluxo direto: lê o relatório em PDF, identifica cliente e exercício e abre (ou cria) as notas dele.
+
+    Sem identificação segura, devolve identified = false com o que foi lido, e a tela pede o cliente.
+    """
+    writing(request, session)
+    found = await read_pdf(request)
+    cities = (await run_in_threadpool(auth.portfolios, request))["municipalities"]
+    header = found["header"]
+    year = ano or header.get("exercicio")
+    if cliente:
+        ibge, _, cnpj = cliente.partition("|")
+        city = next((item for item in cities if item["code"] == ibge), None)
+        valid = city and ((not cnpj and city["municipal_scope"]) or any(item["cnpj"] == cnpj for item in city["entities"]))
+        if not valid:
+            raise HTTPException(404, "Este cliente não está na sua carteira.")
+        client, reason = {"ibge": ibge, "cnpj": cnpj or None}, ""
+    else:
+        client, reason = identify(header, cities)
+    if not year:
+        reason = reason or "O relatório não informa o exercício. Escolha o ano."
+    if not client or not year:
+        return {"identified": False, "reason": reason, "header": header, "year": year}
+    if year > date.today().year:
+        raise HTTPException(422, "O exercício do relatório não pode ser futuro.")
+    doc = await run_in_threadpool(call, "SELECT naap_auth.notes_open(%s, %s, %s, %s)", session.digest, client["ibge"],
+                                  client["cnpj"], year)
+    if doc["created"]:
+        analysis = (await run_in_threadpool(sources, session, doc["id"]))["analysis"]
+        if analysis:
+            await run_in_threadpool(import_analysis, session, doc["id"], analysis)
+    result = await run_in_threadpool(store_bf, session, doc["id"], found, arquivo)
+    return {**result, "identified": True, "created": doc["created"]}
 
 
 @router.delete("/{document}/bf", status_code=204)
@@ -393,9 +499,10 @@ def fill_view(session: auth.Session, document: UUID, template: UUID) -> tuple[di
 
 
 def fill_summary(item: dict, fields: list[dict]) -> dict:
+    from . import note_templates  # noqa: PLC0415
     count = {status: sum(1 for field in fields if field["status"] == status) for status in ("ok", "completar", "conferir")}
     return {"template": {key: item[key] for key in ("id", "name", "statement", "file_name", "updated_at")},
-            "fields": fields, "count": count}
+            "fields": fields, "count": count, "needs": note_templates.needs(fields)}
 
 
 @router.get("/{document}/preencher/{template}")
@@ -417,6 +524,26 @@ def save_fill(document: UUID, template: UUID, payload: FillIn, session: Session,
     return fill_summary(item, fields)
 
 
+def to_pdf(files: dict[str, bytes]) -> dict[str, bytes]:
+    from . import pdf_export  # noqa: PLC0415
+    try:
+        return pdf_export.convert(files)
+    except pdf_export.Unavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@router.get("/{document}/preencher/{template}/pdf")
+def download_fill_pdf(document: UUID, template: UUID, session: Session):
+    """O mesmo Word preenchido, convertido em PDF (o que falta sai grifado também no PDF)."""
+    from . import note_templates  # noqa: PLC0415
+    member(session)
+    doc, item, fields = fill_view(session, document, template)
+    name = f"NE-{item['statement'].upper()}-{engine.slug(doc['client'])}-{doc['year']}"
+    pdf = to_pdf({f"{name}.docx": note_templates.filled_docx(note_templates.content_of(session, template), fields)})
+    return Response(pdf[f"{name}.pdf"], media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.pdf"', "Cache-Control": "no-store"})
+
+
 @router.get("/{document}/preencher/{template}/docx")
 def download_fill(document: UUID, template: UUID, session: Session):
     """O Word do time preenchido. O que falta ou não foi conferido continua grifado."""
@@ -427,3 +554,42 @@ def download_fill(document: UUID, template: UUID, session: Session):
     name = f"NE-{item['statement'].upper()}-{engine.slug(doc['client'])}-{doc['year']}.docx"
     return Response(content, media_type=note_templates.DOCX,
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+class BatchIn(Strict):
+    template: UUID
+    documents: list[UUID] = Field(min_length=1, max_length=60)
+    format: Literal["docx", "pdf"] = "docx"
+
+
+@router.post("/lote")
+def download_batch(payload: BatchIn, session: Session, request: Request):
+    """Vários clientes de uma vez: um .zip com o Word de cada um no mesmo modelo e a lista do que ficou faltando."""
+    import io  # noqa: PLC0415
+    import zipfile  # noqa: PLC0415
+    from . import note_templates  # noqa: PLC0415
+    writing(request, session)
+    content = note_templates.content_of(session, payload.template)
+    out, pending, names, files = io.BytesIO(), [], set(), {}
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for document in dict.fromkeys(payload.documents):
+            doc, item, fields = fill_view(session, document, payload.template)
+            name = f"NE-{item['statement'].upper()}-{engine.slug(doc['client'])}-{doc['year']}"
+            while f"{name}.docx" in names:
+                name += "-2"
+            names.add(f"{name}.docx")
+            files[f"{name}.docx"] = note_templates.filled_docx(content, fields)
+            missing = list(dict.fromkeys("Deduções do FUNDEB" if need["key"].startswith("fundeb_") else need["label"]
+                                         for need in note_templates.needs(fields)))
+            if missing:
+                pending.append(f"{doc['client']} ({doc['year']}): " + "; ".join(missing))
+        if payload.format == "pdf":
+            files = to_pdf(files)
+        for name, data in files.items():
+            archive.writestr(name, data)
+        if pending:
+            archive.writestr("PENDENCIAS.txt", "Campos que ficaram grifados (a completar):\r\n\r\n" + "\r\n".join(pending) + "\r\n")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    return Response(out.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="notas-explicativas-lote-{stamp}.zip"',
+                             "Cache-Control": "no-store"})

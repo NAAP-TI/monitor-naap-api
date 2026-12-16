@@ -41,18 +41,22 @@ export function NewGroup({ onClose, onDone }) {
  */
 export function NewPerson({ group, groups, onClose, onDone }) {
   const toast = useToast();
-  const [groupId, setGroupId] = useState(group?.id ?? groups?.[0]?.id ?? "");
+  // A Diretoria não é grupo de trabalho: só recebe diretores, e o diretor vai para lá sozinho.
+  const teams = (groups ?? []).filter((item) => !item.directorate);
+  const board = (groups ?? []).find((item) => item.directorate);
+  const [groupId, setGroupId] = useState(group?.id ?? teams[0]?.id ?? "");
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [typed, setTyped] = useState(false);
-  const [role, setRole] = useState("accountant");
+  const [role, setRole] = useState(group?.directorate ? "finance-director" : "accountant");
   const [password, setPassword] = useState(generatePassword);
   const [visible, setVisible] = useState(true);
   const [changeOnLogin, setChangeOnLogin] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState(null);
-  const target = group ?? groups?.find((item) => item.id === groupId);
+  const director = role === "finance-director";
+  const target = group ?? (director && board) ?? teams.find((item) => item.id === groupId);
   const login = typed ? username : name.trim() ? usernameFor(name) : "";
 
   const submit = async (event) => {
@@ -61,7 +65,7 @@ export function NewPerson({ group, groups, onClose, onDone }) {
     setError("");
     try {
       await change({ operation: "create-account", group_id: target.id, username: login, name: name.trim(), password, role, change_on_login: changeOnLogin });
-      setCreated({ name: name.trim(), username: login, password, group: target.name, role, provisional: changeOnLogin });
+      setCreated({ name: name.trim(), username: login, password, group: director ? "Diretoria" : target.name, role, provisional: changeOnLogin });
     } catch (failure) {
       setError(failure.message);
       setBusy(false);
@@ -83,7 +87,7 @@ export function NewPerson({ group, groups, onClose, onDone }) {
       <Dialog title="Acesso criado" onClose={onDone}
         footer={<><Button icon={Copy} onClick={copy}>Copiar acesso</Button><Button variant="primary" onClick={onDone}>Concluir</Button></>}>
         <div className="stack">
-          <p>{created.name} entrou no {created.group} como <strong>{{ "team-lead": "contador-líder", "finance-director": "diretor financeiro" }[created.role] ?? "contador"}</strong>.</p>
+          <p>{created.name} entrou {created.group === "Diretoria" ? "na Diretoria" : `no ${created.group}`} como <strong>{{ "team-lead": "contador-líder", "finance-director": "diretor financeiro" }[created.role] ?? "contador"}</strong>.</p>
           <dl className="access-sheet">
             <dt>Login</dt><dd className="mono">{created.username}</dd>
             <dt>{label}</dt><dd className="mono">{created.password}</dd>
@@ -101,20 +105,24 @@ export function NewPerson({ group, groups, onClose, onDone }) {
         {error && <div className="callout danger" role="alert">{error}</div>}
         <Field label="Nome completo"><input className="input" required maxLength={100} autoFocus value={name} onChange={(event) => setName(event.target.value)} /></Field>
         <div className="form-grid">
-          {!group && (
-            <Field label="Grupo">
-              <select className="select" required value={groupId} onChange={(event) => setGroupId(event.target.value)}>
-                {(groups ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-            </Field>
-          )}
           <Field label="Perfil">
-            <select className="select" value={role} onChange={(event) => setRole(event.target.value)}>
+            <select className="select" value={role} disabled={Boolean(group?.directorate)} onChange={(event) => setRole(event.target.value)}>
               <option value="accountant">Contador</option>
               <option value="team-lead">Contador-líder</option>
               <option value="finance-director">Diretor financeiro</option>
             </select>
           </Field>
+          {!group && (director ? (
+            <Field label="Grupo" hint="O diretor fica na Diretoria, fora dos grupos de trabalho.">
+              <input className="input" value="Diretoria" readOnly />
+            </Field>
+          ) : (
+            <Field label="Grupo">
+              <select className="select" required value={groupId} onChange={(event) => setGroupId(event.target.value)}>
+                {teams.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </Field>
+          ))}
           <Field label="Login" hint="Sugerido pelo nome; pode ser qualquer login. Minúsculas, números, ponto ou hífen.">
             <input className="input mono" required minLength={3} maxLength={64} pattern="[a-z0-9][a-z0-9._\-]{2,63}" autoCapitalize="none" spellCheck={false}
               placeholder="login" value={login} onChange={(event) => { setTyped(true); setUsername(event.target.value.trim().toLowerCase()); }} />

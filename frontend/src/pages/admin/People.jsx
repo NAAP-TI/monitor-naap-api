@@ -3,7 +3,7 @@ import { Ban, Briefcase, Eye, EyeOff, IdCard, KeyRound, Lightbulb, Link2, Plus, 
 import { api } from "../../api.js";
 import { Link } from "../../router.jsx";
 import {
-  Badge, Button, Card, Dialog, Empty, Field, IconButton, LoadingCard, displayName, formatCnpj, initials, useLoad, useToast,
+  Badge, Button, Callout, Card, Dialog, Empty, Field, IconButton, LoadingCard, displayName, formatCnpj, initials, useLoad, useToast,
 } from "../../components/ui.jsx";
 import { GroupPicker, change, useGroups, useSelectedGroup } from "./shared.jsx";
 import { StrengthMeter, generatePassword } from "../../components/PasswordForm.jsx";
@@ -114,10 +114,14 @@ export const ROLE_OPTIONS = [
 ];
 export const roleKey = (person) => (person.role === "team-lead" ? "lider" : person.role === "finance-director" ? "diretor" : "contador");
 
-function ProfileChoice({ group, person, onClose, onDone }) {
+function ProfileChoice({ group, groups, person, onClose, onDone }) {
   const toast = useToast();
   const current = person.role ?? "accountant";
   const [role, setRole] = useState(current);
+  // Sair da Diretoria exige escolher o grupo de trabalho de destino.
+  const teams = (groups ?? []).filter((item) => !item.directorate);
+  const leaving = group.directorate && role !== "finance-director";
+  const [destination, setDestination] = useState(teams[0]?.id ?? "");
   const [title, setTitle] = useState(person.job_title ?? "");
   const [busy, setBusy] = useState(false);
   const titleChanged = title.trim() !== (person.job_title ?? "");
@@ -126,7 +130,10 @@ function ProfileChoice({ group, person, onClose, onDone }) {
     setBusy(true);
     try {
       if (titleChanged) await change({ operation: "set-job-title", group_id: group.id, username: person.username, job_title: title.trim() });
-      if (role !== current) await change({ operation: "set-role", group_id: group.id, username: person.username, role });
+      if (role !== current) {
+        await change({ operation: "set-role", group_id: group.id, username: person.username, role,
+          ...(leaving ? { destination_group_id: destination } : {}) });
+      }
       toast(`Perfil e cargo de ${displayName(person.name)} atualizados.`);
       onDone();
     } catch (failure) {
@@ -150,6 +157,16 @@ function ProfileChoice({ group, person, onClose, onDone }) {
             </label>
           ))}
         </div>
+        {leaving && (
+          <Field label="Grupo de trabalho" hint="Ao deixar a diretoria, a pessoa entra neste grupo, sem carteira, e passa a aparecer nele.">
+            <select className="select" required value={destination} onChange={(event) => setDestination(event.target.value)}>
+              {teams.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </Field>
+        )}
+        {!group.directorate && role === "finance-director" && current !== "finance-director" && (
+          <Callout tone="info">A pessoa sai de {group.name} e vai para a Diretoria. As carteiras dela neste grupo são encerradas.</Callout>
+        )}
         <p className="subtle" style={{ fontSize: 13 }}>
           As funções de cada perfil e os ajustes por pessoa ficam em <Link to={`/gestao/permissoes?pessoa=${person.username}`}>Perfis e permissões</Link>.
           {person.exceptions > 0 && ` ${displayName(person.name)} tem ${person.exceptions} ${person.exceptions === 1 ? "ajuste próprio, que continua valendo" : "ajustes próprios, que continuam valendo"}.`}
@@ -292,7 +309,8 @@ export default function People() {
                   </div>
                 </header>
                 {assignments.length === 0 ? (
-                  <p className="subtle" style={{ fontSize: 14 }}>{person.enabled ? "Sem carteira atribuída." : "Conta sem acesso. Use a lixeira para excluir a conta e os dados dela."}</p>
+                  <p className="subtle" style={{ fontSize: 14 }}>{!person.enabled ? "Conta sem acesso. Use a lixeira para excluir a conta e os dados dela."
+                    : group.directorate ? "Sem carteira: acompanha as licitações de todos os clientes da empresa." : "Sem carteira atribuída."}</p>
                 ) : (
                   <ul className="entity-list">
                     {assignments.map((item) => (
@@ -306,7 +324,7 @@ export default function People() {
                 )}
                 {person.enabled && (
                   <div className="row" style={{ marginTop: "auto" }}>
-                    <Button size="sm" variant="secondary" icon={Link2} onClick={() => setAssigning(person)}>Atribuir cliente</Button>
+                    {!group.directorate && <Button size="sm" variant="secondary" icon={Link2} onClick={() => setAssigning(person)}>Atribuir cliente</Button>}
                     <Button size="sm" variant="ghost" icon={IdCard} onClick={() => setProfiling(person)}>Perfil e cargo</Button>
                     <Link className="btn ghost sm" to={`/gestao/permissoes?pessoa=${person.username}`}><SlidersHorizontal size={16} aria-hidden="true" /> Permissões</Link>
                   </div>
@@ -319,7 +337,7 @@ export default function People() {
 
       {creating && group && <NewPerson group={group} onClose={() => setCreating(false)} onDone={() => { setCreating(false); directory.reload(); }} />}
       {assigning && <Assign group={group} directory={data} person={assigning} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); directory.reload(); }} />}
-      {profiling && <ProfileChoice group={group} person={profiling} onClose={() => setProfiling(null)} onDone={() => { setProfiling(null); directory.reload(); }} />}
+      {profiling && <ProfileChoice group={group} groups={groups} person={profiling} onClose={() => setProfiling(null)} onDone={() => { setProfiling(null); directory.reload(); }} />}
       {access && <Access group={group} person={access} onClose={() => setAccess(null)} onDone={() => { setAccess(null); directory.reload(); }} />}
       {removing && <RemoveAccount group={group} person={removing} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); directory.reload(); }} />}
       {confirm && (

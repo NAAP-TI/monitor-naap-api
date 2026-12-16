@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Briefcase, Building2, Copy, Crown, FileUp, FolderPlus, Search, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, Briefcase, Building2, Copy, Crown, FileUp, FolderPlus, Landmark, Search, UserPlus, Users } from "lucide-react";
 import { api } from "../../api.js";
 import { Link } from "../../router.jsx";
 import {
@@ -296,6 +296,30 @@ function GroupColumn({ group, index, query }) {
   );
 }
 
+// Diretoria: fora dos grupos de trabalho, sem carteira nem clientes.
+function Directorate({ group, query }) {
+  const members = [...group.members].sort((a, b) => byName.compare(a.name, b.name));
+  return (
+    <section className="card map-directorate" aria-label="Diretoria">
+      <div>
+        <p className="map-label"><Landmark size={14} aria-hidden="true" /> Diretoria</p>
+        <p className="subtle">Fora dos grupos de trabalho. Acompanha as licitações de todos os clientes da empresa, sem carteira.</p>
+      </div>
+      {members.length ? (
+        <ul className="map-directors">
+          {members.map((member) => (
+            <li key={member.username} className={query && fold(`${member.name} ${member.username}`).includes(query) ? "hit" : ""}>
+              <span className="avatar sm" aria-hidden="true">{initials(member.name)}</span>
+              <span className="map-member-name"><strong>{displayName(member.name)}</strong><span className="subtle mono">{member.username}</span></span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="subtle">Nenhum diretor cadastrado. Use Nova pessoa com o perfil Diretor financeiro.</p>}
+      <Link to={`/gestao/pessoas?grupo=${group.id}`} className="btn ghost sm">Pessoas e acessos</Link>
+    </section>
+  );
+}
+
 export default function GroupMap() {
   const toast = useToast();
   const map = useLoad(() => api("/api/gestao/mapa"), []);
@@ -306,7 +330,9 @@ export default function GroupMap() {
     setCreating(null);
     map.reload();
   };
-  const groups = map.data ?? [];
+  const all = map.data ?? [];
+  const board = all.find((group) => group.directorate);
+  const groups = all.filter((group) => !group.directorate);
   const needle = fold(query);
 
   const visible = needle
@@ -327,7 +353,7 @@ export default function GroupMap() {
         </div>
         <div className="row">
           <Button icon={FolderPlus} disabled={!map.data} onClick={() => setCreating("group")}>Novo grupo</Button>
-          <Button icon={UserPlus} disabled={!groups.length} onClick={() => setCreating("person")}>Nova pessoa</Button>
+          <Button icon={UserPlus} disabled={!all.length} onClick={() => setCreating("person")}>Nova pessoa</Button>
           <Button variant="primary" icon={FileUp} disabled={!map.data} onClick={() => setImporting(true)}>Importar estrutura</Button>
         </div>
       </header>
@@ -350,6 +376,8 @@ export default function GroupMap() {
             <input className="input" type="search" placeholder="Encontrar colaborador ou grupo" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Encontrar colaborador ou grupo" />
           </div>
 
+          {board && (!needle || board.members.some((member) => fold(`${member.name} ${member.username}`).includes(needle))) && <Directorate group={board} query={needle} />}
+
           {visible.length ? (
             <div className="map-board enter">
               {visible.map((group) => <GroupColumn key={group.id} group={group} index={groups.indexOf(group)} query={needle} />)}
@@ -359,7 +387,7 @@ export default function GroupMap() {
       )}
 
       {creating === "group" && <NewGroup onClose={() => setCreating(null)} onDone={finish} />}
-      {creating === "person" && <NewPerson groups={groups} onClose={() => setCreating(null)} onDone={finish} />}
+      {creating === "person" && <NewPerson groups={all} onClose={() => setCreating(null)} onDone={finish} />}
       {importing && map.data && (
         <ImportDialog map={map.data} onClose={() => setImporting(false)} onDone={() => { map.reload(); toast("Mapa atualizado."); }} />
       )}

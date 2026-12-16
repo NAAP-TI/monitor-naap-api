@@ -14,7 +14,7 @@ import {
   useLoad, useToast,
 } from "../components/ui.jsx";
 import { ModelsDialog, NOTES, NotesEditor, StartDialog, Values } from "./BalanceNotes.jsx";
-import { TeamFill, TemplatesCard } from "./TeamTemplates.jsx";
+import { QuickFill, TeamFill } from "./TeamTemplates.jsx";
 
 const SOURCE = { analise: ["Da análise de balanços", "info"], manual: ["Digitados nas notas", "neutral"] };
 const REVIEW = {
@@ -55,18 +55,16 @@ function List() {
         <div>
           <p className="overline"><FileText size={14} aria-hidden="true" /> Setor público · NBC TSP, MCASP e CTSP 02</p>
           <h1>Notas explicativas</h1>
-          <p>O contexto, os critérios e as informações qualitativas por trás dos números. Preencha a ficha da entidade, escolha
-            os modelos e as notas se completam com os valores do exercício e do anterior. Se houver uma{" "}
-            <Link to="/balancos">análise de balanços</Link> do mesmo cliente e exercício, os valores vêm dela.</p>
+          <p>Envie o relatório e o modelo do time: o sistema identifica o cliente, faz as contas e devolve o Word preenchido.</p>
         </div>
-        <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>Novas notas</Button>
       </header>
 
-      <Card flush title="Suas notas" description="Cada documento é seu. A equipe e a administração não veem as notas.">
+      <QuickFill />
+
+      <Card flush title="Notas já preenchidas" description="Abra para ajustar e baixar de novo. Cada documento é seu: a equipe e a administração não veem."
+        action={<Button size="sm" variant="ghost" icon={Plus} onClick={() => setCreating(true)}>Notas sem relatório</Button>}>
         {documents.length === 0 ? (
-          <Empty title="Nenhuma nota ainda" action={<Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>Novas notas</Button>}>
-            Comece por um cliente da sua carteira e o exercício que vai fechar.
-          </Empty>
+          <p className="subtle" style={{ padding: "0 var(--s5) var(--s5)" }}>As notas preenchidas aparecem aqui.</p>
         ) : (
           <div className="table-wrap">
             <table className="table responsive">
@@ -94,8 +92,6 @@ function List() {
           </div>
         )}
       </Card>
-
-      <TemplatesCard />
 
       {creating && <CreateDialog onClose={() => setCreating(false)} onDone={(doc) => navigate(`/notas/${doc.id}`)} />}
       {removing && <DeleteDialog doc={removing} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); list.reload(); toast("Notas excluídas."); }} />}
@@ -203,11 +199,11 @@ function Detail({ id }) {
   const { analysis, previous } = doc.support;
   const profileCount = Object.keys(doc.profile).length;
   const hasValues = Object.values(doc.values.valores).some((section) => Object.values(section).some((value) => value !== null));
-  const tab = chosenTab ?? (doc.notes.length ? "notas" : "inicio");
+  const tab = chosenTab ?? (doc.has_bf ? "time" : doc.notes.length ? "notas" : "inicio");
   const tabs = [
-    ...(doc.notes.length ? [] : [["inicio", "Começar"]]),
+    ["time", "Word do time"],
+    ...(doc.notes.length || doc.has_bf ? [] : [["inicio", "Começar"]]),
     ["notas", `Notas${doc.notes.length ? ` (${doc.notes.length})` : ""}`],
-    ["time", "Modelo do time"],
     ["ficha", `Ficha da entidade${profileCount ? ` (${profileCount})` : ""}`],
     ["valores", "Valores"],
     ["conferencia", "Conferência"],

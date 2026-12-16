@@ -28,6 +28,7 @@ import RoutineStandards from "./pages/admin/RoutineStandards.jsx";
 import Permissions from "./pages/admin/Permissions.jsx";
 import BidAgenda from "./pages/BidAgenda.jsx";
 import OrgChart from "./pages/OrgChart.jsx";
+import FiscalStatus from "./pages/FiscalStatus.jsx";
 import Profile from "./pages/Profile.jsx";
 import FirstAccess from "./pages/FirstAccess.jsx";
 import { Empty, Button } from "./components/ui.jsx";
@@ -61,6 +62,7 @@ const ROUTES = {
   "/solicitacoes": { title: "Solicitações", element: Requests, roles: MEMBERS, feature: "solicitacoes" },
   "/equipe": { title: "Minha equipe", element: Team, roles: ["lider"] },
   "/organograma": { title: "Organograma", element: OrgChart, roles: EVERYONE, feature: "organograma" },
+  "/situacao-fiscal": { title: "Situação fiscal", element: FiscalStatus, roles: EVERYONE, feature: "situacao-fiscal" },
   "/relatorios": { title: "Relatórios", element: Reports, roles: ["lider"] },
   "/ferramentas": { title: "Ferramentas", element: Tools, roles: EVERYONE, prefix: true },
   "/balancos": { title: "Análise de balanços", element: Balances, roles: MEMBERS, feature: "analise-balancos", prefix: true },

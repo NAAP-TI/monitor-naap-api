@@ -258,7 +258,9 @@ function ArchivedList({ data, onAction }) {
 
 export default function Structure() {
   const toast = useToast();
-  const { groups } = useGroups();
+  // Clientes só nos grupos de trabalho; a Diretoria não tem carteira.
+  const { groups: all } = useGroups();
+  const groups = all?.filter((item) => !item.directorate);
   const [selected, select] = useSelectedGroup(groups);
   const group = groups?.find((item) => item.id === selected);
   const directory = useLoad(() => (selected ? api(`/api/gestao?group_id=${selected}`) : new Promise(() => {})), [selected]);

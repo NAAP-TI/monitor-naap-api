@@ -57,6 +57,8 @@ class CreateAccount(UserChange):
 class SetRole(UserChange):
     operation: Literal["set-role"]
     role: Role
+    # Obrigatório para tirar alguém da diretoria: o grupo para onde a pessoa volta.
+    destination_group_id: UUID | None = None
 
 
 class SetJobTitle(UserChange):
@@ -203,6 +205,9 @@ CLIENT_STATE_MESSAGES = {
     "Municipality archived": "O município desta entidade está arquivado. Reative o município primeiro.",
     "Client status unchanged": "O cliente já está nessa situação. Atualize a página.",
     "Archive the client before deleting it": "Arquive o cliente antes de excluí-lo.",
+    "Choose the destination group": "Escolha o grupo para onde a pessoa vai ao sair da diretoria.",
+    "The directorate has no clients": "A Diretoria não tem clientes nem carteiras. Escolha um grupo de trabalho.",
+    "Directorate holds only finance directors": "Na Diretoria ficam só diretores. Cadastre a pessoa em um grupo ou com o perfil de diretor financeiro.",
 }
 
 
@@ -293,8 +298,9 @@ def change(command: ManagementChange, request: Request):
                 db.execute("SELECT naap_auth.general_admin_require_password_change(%s, %s, %s)",
                            (digest, command.group_id, command.username))
             if isinstance(command, SetRole) or isinstance(command, CreateAccount) and command.role != "accountant":
-                db.execute("SELECT naap_auth.general_admin_set_profile(%s, %s, %s, %s)",
-                           (digest, command.group_id, command.username, PROFILE_OF_ROLE[command.role]))
+                db.execute("SELECT naap_auth.general_admin_set_profile(%s, %s, %s, %s, %s)",
+                           (digest, command.group_id, command.username, PROFILE_OF_ROLE[command.role],
+                            getattr(command, "destination_group_id", None)))
     except psycopg.errors.InsufficientPrivilege as exc:
         raise HTTPException(403, "A sessão ou o grupo não permite esta operação.") from exc
     except psycopg.errors.ObjectNotInPrerequisiteState as exc:
