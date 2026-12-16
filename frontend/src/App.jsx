@@ -26,6 +26,7 @@ import Backups from "./pages/admin/Backups.jsx";
 import SuggestionBoard from "./pages/admin/SuggestionBoard.jsx";
 import RoutineStandards from "./pages/admin/RoutineStandards.jsx";
 import Permissions from "./pages/admin/Permissions.jsx";
+import BidAgenda from "./pages/BidAgenda.jsx";
 import OrgChart from "./pages/OrgChart.jsx";
 import Profile from "./pages/Profile.jsx";
 import FirstAccess from "./pages/FirstAccess.jsx";
@@ -52,7 +53,8 @@ const EVERYONE = ["admin", ...MEMBERS];
 // Rotas da SPA por papel; `feature` exige também a função liberada para a pessoa.
 const ROUTES = {
   "/": { title: "Início", element: Home, roles: EVERYONE },
-  "/carteira": { title: "Minha carteira", element: Portfolio, roles: MEMBERS },
+  "/carteira": { title: "Minha carteira", element: Portfolio, roles: ["lider", "contador"] },
+  "/diretoria/prazos": { title: "Prazos e contratos", element: BidAgenda, roles: ["diretor"] },
   "/licitacoes": { title: "Licitações", element: Bids, roles: EVERYONE, feature: "consulta-pncp" },
   "/licitacoes/ficha": { title: "Pontos de atenção", element: BidReview, roles: EVERYONE, feature: "consulta-pncp", prefix: true },
   "/avisos": { title: "Avisos", element: Notices, roles: EVERYONE },

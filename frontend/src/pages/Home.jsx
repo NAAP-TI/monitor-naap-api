@@ -1,16 +1,17 @@
 import {
-  AlertTriangle, ArrowRight, BellRing, Briefcase, Building2, CalendarClock, FileSearch, Inbox, Landmark, Megaphone,
-  Network, Plus, Users, Wrench,
+  AlertTriangle, ArrowRight, BellRing, Briefcase, Building2, CalendarClock, FileSearch, Handshake, Inbox, Landmark, Megaphone,
+  Network, Newspaper, Plus, Users, Wrench,
 } from "lucide-react";
 import { api } from "../api.js";
 import { canUse, useProfile } from "../App.jsx";
 import { Link, useRouter } from "../router.jsx";
 import {
-  Badge, Bars, Button, Card, Empty, LoadingCard, Metric, ROLE, displayName, formatDate, number, useLoad,
+  Badge, Bars, Button, Card, Empty, LoadingCard, Metric, ROLE, displayName, formatDate, number, timeAgo, useLoad,
 } from "../components/ui.jsx";
 import { NoticeItem, activeSystem, isSystem } from "./Notices.jsx";
 import { TOOL_LIST } from "./Tools.jsx";
 import { ActivityItem } from "./admin/Activity.jsx";
+import { BidRow } from "./BidAgenda.jsx";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const greeting = () => {
@@ -19,9 +20,9 @@ const greeting = () => {
 };
 const longDate = () => new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
-function Hero({ overline, title, children, actions }) {
+function Hero({ overline, title, children, actions, className = "" }) {
   return (
-    <section className="hero">
+    <section className={`hero ${className}`}>
       <p className="overline">{overline}</p>
       <h1>{title}</h1>
       {children && <p>{children}</p>}
@@ -297,6 +298,97 @@ function AdminHome() {
   );
 }
 
+// Diretor financeiro: sem carteira. Panorama das licitações de todos os clientes da empresa.
+function DirectorHome() {
+  const profile = useProfile();
+  const { navigate } = useRouter();
+  const bids = canUse(profile, "consulta-pncp");
+  const data = useLoad(async () => {
+    const [panorama, notices] = await Promise.all([api("/api/diretoria/panorama"), api("/api/avisos")]);
+    return { panorama, notices };
+  });
+  const panorama = data.data?.panorama;
+  const scope = panorama?.scope;
+  const kpis = panorama?.kpis;
+  const plural = (count, one, many) => `${number.format(count)} ${count === 1 ? one : many}`;
+  const value = (key) => (kpis ? number.format(kpis[key]) : "—");
+
+  return (
+    <div className="page">
+      <div>
+        <Hero
+          className="director"
+          overline={`Diretoria financeira · ${longDate()}`}
+          title={`${greeting()}, ${displayName(profile.account).split(" ")[0]}.`}
+          actions={<>
+            <Link to="/diretoria/prazos" className="btn highlight lg"><CalendarClock size={18} aria-hidden="true" /> Prazos e contratos</Link>
+            {bids && <Link to="/licitacoes">Consultar o PNCP</Link>}
+          </>}
+        >
+          {!scope ? null
+            : scope.municipalities === 0
+              ? "Nenhum cliente nas carteiras dos grupos ainda. Quando contadores e líderes cadastrarem prefeituras e entidades, as licitações delas aparecem aqui e nos seus alertas."
+              : `Licitações e contratos de ${plural(scope.municipalities, "município", "municípios")}${scope.entities ? ` e ${plural(scope.entities, "entidade", "entidades")}` : ""} atendidos por ${plural(scope.groups, "grupo", "grupos")}. ${panorama.monitor.last_seen_at ? `Monitor do PNCP atualizado ${timeAgo(panorama.monitor.last_seen_at)}.` : "O monitor do PNCP ainda não gravou registros."}`}
+        </Hero>
+        <div className="metrics enter">
+          <Metric icon={CalendarClock} tone="gold" label="Prazos em 7 dias" value={value("closing_7d")} hint="Fim do recebimento de propostas" onClick={() => navigate("/diretoria/prazos")} />
+          <Metric icon={FileSearch} label="Licitações abertas" value={value("open")} hint="Com prazo de proposta em aberto" onClick={() => navigate("/diretoria/prazos")} />
+          <Metric icon={Newspaper} tone="info" label="Publicadas em 7 dias" value={value("published_7d")} onClick={() => navigate("/diretoria/prazos")} />
+          <Metric icon={Handshake} tone="success" label="Contratos em 30 dias" value={value("contracts_30d")} onClick={() => navigate("/diretoria/prazos")} />
+        </div>
+      </div>
+
+      {data.loading ? <div className="grid grid-main"><LoadingCard lines={6} /><LoadingCard lines={5} /></div> : data.error ? (
+        <Card><Empty title="Não foi possível carregar o painel">{data.error.message}</Empty></Card>
+      ) : (
+        <div className="grid grid-main enter">
+          <div className="grid" style={{ alignContent: "start" }}>
+            <SystemNotices notices={data.data.notices} />
+            <Card title="Prazos se encerrando" description="Licitações dos clientes da empresa com proposta em aberto." flush
+              action={panorama.closing.length > 0 && <Link to="/diretoria/prazos" className="btn ghost sm">Todos <ArrowRight size={16} aria-hidden="true" /></Link>}>
+              {panorama.closing.length === 0
+                ? <Empty title="Nenhum prazo em aberto">{scope.municipalities === 0 ? "Ainda não há clientes nas carteiras dos grupos." : "Nenhuma licitação dos clientes da empresa está recebendo propostas agora."}</Empty>
+                : <ul className="list">{panorama.closing.slice(0, 6).map((item) => <BidRow key={item.control} item={item} />)}</ul>}
+            </Card>
+            <Card title="Publicadas recentemente" description="Novas licitações dos últimos 30 dias." flush>
+              {panorama.recent.length === 0
+                ? <Empty title="Nenhuma publicação recente">Nenhuma licitação nova dos clientes da empresa nos últimos 30 dias.</Empty>
+                : <ul className="list">{panorama.recent.slice(0, 6).map((item) => <BidRow key={item.control} item={item} mode="published" />)}</ul>}
+            </Card>
+          </div>
+          <div className="grid" style={{ alignContent: "start" }}>
+            <Card title="Municípios atendidos" description="Licitações por município e grupo responsável." flush>
+              {panorama.cities.length === 0 ? <Empty title="Nenhum município nas carteiras" /> : (
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead><tr><th>Município</th><th className="r">Abertas</th><th className="r">30 dias</th></tr></thead>
+                    <tbody>
+                      {panorama.cities.slice(0, 12).map((city) => (
+                        <tr key={city.code}>
+                          <td className="primary-cell"><strong>{city.name}</strong><span>{city.groups.join(", ")}{city.whole_city ? "" : ` · ${plural(city.entities, "entidade", "entidades")}`}</span></td>
+                          <td className="r">{city.open ? <Badge tone="warning">{number.format(city.open)}</Badge> : <span className="subtle">0</span>}</td>
+                          <td className="r">{number.format(city.purchases_30d)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {panorama.cities.length > 12 && <p className="subtle" style={{ fontSize: 13, padding: "12px 20px" }}>E mais {number.format(panorama.cities.length - 12)} municípios.</p>}
+            </Card>
+            <Card title="Contratos recentes" description="Contratos publicados nos últimos 30 dias." flush>
+              {panorama.contracts.length === 0
+                ? <Empty title="Nenhum contrato recente">Nenhum contrato dos clientes da empresa nos últimos 30 dias.</Empty>
+                : <ul className="list">{panorama.contracts.slice(0, 5).map((item) => <BidRow key={item.control} item={item} mode="published" />)}</ul>}
+            </Card>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Home() {
-  return useProfile().role === "admin" ? <AdminHome /> : <MemberHome />;
+  const { role } = useProfile();
+  return role === "admin" ? <AdminHome /> : role === "diretor" ? <DirectorHome /> : <MemberHome />;
 }

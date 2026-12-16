@@ -34,12 +34,19 @@ function formOf(data) {
 
 // Alertas de licitação dependem da função "alertas-licitacoes"; solicitações, da função "solicitacoes".
 const BID_TOPICS = ["publications", "changes", "deadlines", "contracts"];
+// O diretor financeiro não tem carteira: acompanha todos os clientes atendidos pelos grupos.
+const COMPANY_HINTS = {
+  publications: "Toda licitação publicada no PNCP pelos municípios e órgãos atendidos pela empresa, em todos os grupos.",
+  contracts: "Novos contratos dos órgãos atendidos pela empresa: fornecedor, valor e vigência.",
+};
 
 export default function NotificationSettings() {
   const toast = useToast();
   const profile = useProfile();
+  const company = profile.role === "diretor";
   const topics = TOPICS.filter(([key]) => (BID_TOPICS.includes(key) ? canUse(profile, "alertas-licitacoes")
-    : key === "requests" ? canUse(profile, "solicitacoes") : true));
+    : key === "requests" ? canUse(profile, "solicitacoes") : true))
+    .map(([key, label, hint]) => [key, label, (company && COMPANY_HINTS[key]) || hint]);
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
   const [error, setError] = useState("");
@@ -128,15 +135,17 @@ export default function NotificationSettings() {
 
   return (
     <Card
-      title="Notificações da carteira"
-      description="Receba as novidades dos seus clientes assim que saírem no PNCP, sem precisar consultar o portal."
+      title={company ? "Notificações de licitações" : "Notificações da carteira"}
+      description={company
+        ? "Receba as licitações e os contratos de todos os clientes da empresa assim que saírem no PNCP."
+        : "Receba as novidades dos seus clientes assim que saírem no PNCP, sem precisar consultar o portal."}
       action={<BellRing size={20} className="subtle" aria-hidden="true" />}
     >
       <div className="stack" style={{ gap: 24 }}>
         <p className="subtle" style={{ fontSize: 13 }}>
           {monitor.running ? "Verificando o PNCP agora…"
             : monitor.last_collect_at ? `Última verificação no PNCP ${timeAgo(monitor.last_collect_at)}. O portal é consultado a cada 20 minutos.`
-              : "O monitor consulta o PNCP a cada 20 minutos para os municípios e órgãos da sua carteira."}
+              : `O monitor consulta o PNCP a cada 20 minutos para os municípios e órgãos ${company ? "atendidos pela empresa" : "da sua carteira"}.`}
         </p>
 
         <section aria-labelledby="notify-what">

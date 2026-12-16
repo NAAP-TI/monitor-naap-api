@@ -6,7 +6,7 @@ import subprocess
 import sys
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import psycopg
@@ -671,17 +671,19 @@ def verify_preferences(client, other):
 def verify_bid_review(client, colleague, outsider):
     """Ficha de pontos de atenção da licitação gravada pelo monitor em verify_preferences."""
     path = "/api/licitacoes/ficha/00000000000101/2026/1"
+    # A ficha consulta o PNCP ao vivo (teto de 15 s no servidor); com o PNCP lento ou fora, sai só com os dados do monitor.
+    slow = 30
     spa(client, "/licitacoes/ficha/00000000000101/2026/1")
     expect(client.get("/api/licitacoes/ficha/0000000000010/2026/1"), 422)
     expect(client.get("/api/licitacoes/ficha/00000000000101/1999/1"), 422)
-    data = expect(client.get(path), 200).json()
+    data = expect(client.get(path, timeout=slow), 200).json()
     assert data["purchase"]["control"] == "00000000000101-1-000001/2026" and data["sources"]["monitor"] is True
     assert data["clients"] == ["Entidade A"] and set(data["counts"]) == {"alerta", "atencao", "indisponivel", "ok"}
     assert any(item["title"] == "Valor estimado não informado" for item in data["points"])
     assert data["purchase"]["portal_url"] == "https://pncp.gov.br/app/editais/00000000000101/2026/1"
     # Os dados do PNCP são públicos: quem não atende o órgão vê a ficha, sem clientes da carteira.
-    assert expect(colleague.get(path), 200).json()["clients"] == ["Entidade A"]
-    assert expect(outsider.get(path), 200).json()["clients"] == []
+    assert expect(colleague.get(path, timeout=slow), 200).json()["clients"] == ["Entidade A"]
+    assert expect(outsider.get(path, timeout=slow), 200).json()["clients"] == []
     print("PASS: ficha de pontos de atenção da licitação (rota, validação e carteira).")
 
 
@@ -1496,6 +1498,73 @@ def verify_org_chart(settings, group, password):
     print("PASS: organograma (diretoria, grupos, cargo, presença online/ausente/offline e permissão).")
 
 
+def verify_director_scope(settings, group_b, password):
+    """Diretor financeiro sem carteira: alertas e panorama de todos os clientes da empresa (migração 0031)."""
+    director, plain, owner = "fixture-director", "fixture-plain", "fixture-scope-b"
+    now = datetime.now(UTC)
+
+    def record(control, cnpj, ibge, **extra):
+        return {"kind": "compra", "control": control, "cnpj": cnpj, "ibge": ibge, "title": f"Compra {control}",
+                "status": "Divulgada no PNCP", "published": now.isoformat(), "updated": now.isoformat(),
+                "deadline": (now + timedelta(days=3)).isoformat(), "summary": "Pregão eletrônico",
+                "link": None, "snapshot": {"organization": "Fundo Municipal de Saúde", "modality": "Pregão eletrônico",
+                                           "value": "15000.50"}, **extra}
+
+    with operator() as db:
+        # Cliente novo no grupo B (o diretor é do grupo A): município inteiro na carteira de um contador do B.
+        as_operator(db, "account", hash_password(password), tenant=group_b, username=owner, name="Contador B2")
+        grant_bids(db, owner)
+        as_operator(db, "municipality", tenant=group_b, ibge="0000009", name="Prefeitura Diretoria")
+        as_operator(db, "assign", username=owner, ibge="0000009", cnpj=None)
+        assert "0000009" in db.execute("SELECT naap_auth.notifier_targets()").fetchone()[0]["cities"]
+        db.execute("SELECT naap_auth.notifier_ingest(%s)", (Jsonb([
+            record("00000000000909-1-000001/2026", "00000000000909", "0000009"),
+            record("00000000000303-1-000001/2026", "00000000000303", "0000003"),  # município sem carteira
+        ]),))
+        alerts = dict(db.execute("SELECT username, title FROM naap_auth.alert WHERE dedupe_key = %s",
+                                 ("pub:00000000000909-1-000001/2026",)).fetchall())
+        assert set(alerts) >= {director, owner} and plain not in alerts, alerts
+        assert alerts[director] == "Nova licitação · Fundo Municipal de Saúde · Prefeitura Diretoria"
+        assert not db.execute("SELECT 1 FROM naap_auth.alert WHERE dedupe_key = %s AND username = %s",
+                              ("pub:00000000000303-1-000001/2026", director)).fetchone()
+
+    with httpx.Client(**settings) as boss, httpx.Client(**settings) as accountant, httpx.Client(**settings) as admin:
+        expect(boss.get("/api/diretoria/panorama"), 401)
+        for client, name in ((boss, director), (accountant, plain), (admin, "fixture-general")):
+            expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
+        spa(boss, "/diretoria/prazos")
+        expect(accountant.get("/api/diretoria/panorama"), 403)
+        expect(admin.get("/api/diretoria/panorama"), 403)
+        expect(boss.get("/api/diretoria/panorama", params={"itens": 0}), 422)
+        data = expect(boss.get("/api/diretoria/panorama"), 200).json()
+        assert data["scope"]["groups"] >= 2 and data["scope"]["municipalities"] >= 2
+        assert data["kpis"]["closing_7d"] >= 1 and data["kpis"]["published_7d"] >= 1
+        item = next(row for row in data["closing"] if row["control"] == "00000000000909-1-000001/2026")
+        assert item["groups"] == ["Grupo B de teste"] and item["city"] == "Prefeitura Diretoria"
+        assert item["value"] == 15000.5 and item["organization"] == "Fundo Municipal de Saúde"
+        listed = {row["control"] for key in ("closing", "recent", "contracts") for row in data[key]}
+        assert "00000000000303-1-000001/2026" not in listed
+        city = next(row for row in data["cities"] if row["code"] == "0000009")
+        assert city["open"] == 1 and city["whole_city"] and city["groups"] == ["Grupo B de teste"]
+        assert data["monitor"]["last_seen_at"]
+        # A ficha mostra ao diretor os clientes da empresa ligados à licitação.
+        ficha = expect(boss.get("/api/licitacoes/ficha/00000000000909/2026/1", timeout=30), 200).json()
+        assert ficha["clients"] == ["Fundo Municipal de Saúde · Prefeitura Diretoria"]
+
+        # Sem a função de alertas de licitação, o diretor deixa de receber (o contador segue recebendo).
+        expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/alertas-licitacoes", headers=browser_headers(admin),
+                         json={"enabled": False}), 204)
+        with operator() as db:
+            db.execute("SELECT naap_auth.notifier_ingest(%s)",
+                       (Jsonb([record("00000000000909-1-000002/2026", "00000000000909", "0000009")]),))
+            got = {row[0] for row in db.execute("SELECT username FROM naap_auth.alert WHERE dedupe_key = %s",
+                                                ("pub:00000000000909-1-000002/2026",)).fetchall()}
+            assert owner in got and director not in got
+        expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/alertas-licitacoes", headers=browser_headers(admin),
+                         json={"enabled": None}), 204)
+    print("PASS: diretor financeiro sem carteira (alertas e panorama de todos os grupos, ficha e permissão).")
+
+
 def main():
     assert normalize_origin("https://Portal.example.invalid:443") == "https://portal.example.invalid"
     for origin in ("http://example.invalid", "https://example.invalid:99999", "https://example.invalid/path"):
@@ -1628,6 +1697,7 @@ def main():
     verify_balance_notes(settings, a, stored, password)
     verify_access_profiles(settings, a, password)
     verify_org_chart(settings, a, password)
+    verify_director_scope(settings, b, password)
 
 
 if __name__ == "__main__":

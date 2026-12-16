@@ -22,6 +22,7 @@ from . import accounts, auth, permissions, pncp
 router = APIRouter(prefix="/api")
 BRT = timezone(timedelta(hours=-3), "BRT")
 CACHE_SECONDS = 10 * 60
+LIVE_SECONDS = 15  # teto da consulta ao vivo; sem resposta, a ficha sai só com os dados do monitor
 _cache: dict[str, tuple[float, dict]] = {}
 _pncp_slots = asyncio.Semaphore(2)
 
@@ -386,10 +387,15 @@ def merge_facts(record: dict | None, detail: dict | None) -> dict:
     }
 
 
-async def guarded(call):
+async def guarded(call, deadline: float):
+    """Uma consulta ao PNCP; o prazo é comum às três, para a ficha nunca ficar presa no PNCP lento."""
     try:
-        async with _pncp_slots:
-            return await call, None
+        async with asyncio.timeout_at(deadline):
+            async with _pncp_slots:
+                return await call, None
+    except TimeoutError:
+        call.close()
+        return None, "O PNCP não respondeu dentro do tempo limite."
     except pncp.PncpError as exc:
         return None, str(exc)
 
@@ -400,9 +406,11 @@ async def live(cnpj: str, year: int, sequence: int) -> dict:
     if cached and monotonic() - cached[0] < CACHE_SECONDS:
         return cached[1]
     control = f"{cnpj}-1-{sequence:06d}/{year}"
+    deadline = asyncio.get_running_loop().time() + LIVE_SECONDS
     (detail, detail_error), (items, items_error), (documents, documents_error) = await asyncio.gather(
-        guarded(pncp.fetch_purchase(cnpj, year, sequence)), guarded(pncp.fetch_items(cnpj, year, sequence)),
-        guarded(pncp.fetch_documents(control)))
+        guarded(pncp.fetch_purchase(cnpj, year, sequence), deadline),
+        guarded(pncp.fetch_items(cnpj, year, sequence), deadline),
+        guarded(pncp.fetch_documents(control), deadline))
     result = {"detail": detail, "items": items, "documents": documents,
               "errors": {"detail": detail_error, "items": items_error, "documents": documents_error}}
     if not any(result["errors"].values()):

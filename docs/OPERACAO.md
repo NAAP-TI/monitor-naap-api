@@ -388,6 +388,8 @@ WHERE c.enabled AND NOT c.general_admin AND c.temporary_admin_until IS NULL ORDE
 SELECT username, feature_key, enabled, updated_by, updated_at FROM naap_auth.account_feature ORDER BY 1, 2;
 ```
 
+Desde a migração 0031 o diretor financeiro não usa carteira: recebe os alertas e vê no painel as licitações de todos os clientes cadastrados nas carteiras dos grupos. Não é preciso atribuir clientes a ele; para tirar os alertas, desligue "Alertas de licitações" para ele em Perfis e permissões.
+
 ## 10. Organograma e presença (migração 0030)
 
 Menu **Organograma** para diretor financeiro, líderes e administração geral (contador só com ajuste em Perfis e permissões). O cargo de cada pessoa é preenchido em **Pessoas e acessos > Perfil e cargo**; sem cargo, aparece o perfil. Online/ausente/offline vem do sinal que o navegador envia a cada minuto: quem fecha a aba fica offline em até 3 minutos, e quem sai do sistema fica offline na hora.

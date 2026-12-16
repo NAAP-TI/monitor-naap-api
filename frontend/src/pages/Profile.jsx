@@ -19,7 +19,9 @@ export default function Profile() {
           <div>
             <p className="overline" style={{ marginBottom: 6 }}>{ROLE[profile.role].label}</p>
             <h1>{displayName(profile.account)}</h1>
-            <p style={{ marginTop: 6 }}>{profile.role === "admin" ? "Gestão de pessoas, grupos e ferramentas" : `${profile.group} · ${cities} ${cities === 1 ? "município" : "municípios"} na carteira`}</p>
+            <p style={{ marginTop: 6 }}>{profile.role === "admin" ? "Gestão de pessoas, grupos e ferramentas"
+              : profile.role === "diretor" ? "Licitações e contratos de todos os clientes da empresa"
+                : `${profile.group} · ${cities} ${cities === 1 ? "município" : "municípios"} na carteira`}</p>
           </div>
         </div>
       </section>
@@ -35,7 +37,7 @@ export default function Profile() {
             <dl className="kv">
               <dt>Nome</dt><dd>{displayName(profile.account)}</dd>
               <dt>Papel</dt><dd><RoleBadge role={profile.role} /></dd>
-              <dt>{profile.role === "admin" ? "Escopo" : "Grupo"}</dt><dd>{profile.role === "admin" ? "Todos os grupos" : profile.group}</dd>
+              <dt>{profile.role === "admin" || profile.role === "diretor" ? "Escopo" : "Grupo"}</dt><dd>{profile.role === "admin" || profile.role === "diretor" ? "Todos os grupos" : profile.group}</dd>
               <dt>Sessão</dt><dd>Expira após 8 horas</dd>
               {profile.role !== "admin" && <><dt>Senha</dt><dd>Definida pela administração</dd></>}
             </dl>

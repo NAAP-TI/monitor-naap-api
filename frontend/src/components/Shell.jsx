@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, FileText, Home, Inbox, LayoutGrid,
+  Bell, BarChart3, Briefcase, Building2, Calculator, CalendarClock, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, FileText, Home, Inbox, LayoutGrid,
   ClipboardCheck, History, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, SlidersHorizontal, Users, Workflow, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
@@ -75,12 +75,17 @@ const NAV = {
     WORK.equipe,
     WORK.consulta,
   ],
-  // Diretor financeiro: licitações e contratos em primeiro plano; o resto aparece se a Gestão liberar.
+  // Diretor financeiro: sem carteira; licitações e contratos de todos os clientes da empresa.
   diretor: [
-    [null, [["/", "Painel", Home], CARTEIRA]],
-    ["Licitações e contratos", [BIDS, ["/ferramentas", "Ferramentas", Wrench]]],
+    [null, [["/", "Painel da diretoria", LayoutGrid]]],
+    ["Licitações e contratos", [
+      ["/diretoria/prazos", "Prazos e contratos", CalendarClock],
+      BIDS,
+      ["/ferramentas", "Calculadoras", Calculator],
+    ]],
+    ["Equipe", WORK.equipe[1]],
+    // Só aparecem se a Gestão liberar para o diretor.
     ["Produção contábil", WORK.producao[1].filter((link) => link !== BIDS)],
-    WORK.equipe,
     ["Consulta", WORK.consulta[1].filter(([href]) => href !== "/ferramentas")],
   ],
 };
@@ -90,7 +95,7 @@ const TABS = {
   admin: [["/", "Início", LayoutGrid], ["/gestao/pessoas", "Pessoas", Users], ["/gestao/estrutura", "Clientes", Building2], ["/avisos", "Avisos", Megaphone, "notices"]],
   lider: [["/", "Painel", Home], ["/equipe", "Equipe", Users], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests", "solicitacoes"]],
   contador: [["/", "Meu dia", Home], ["/carteira", "Carteira", Briefcase], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests", "solicitacoes"]],
-  diretor: [["/", "Painel", Home], ["/licitacoes", "Licitações", FileSearch, null, "consulta-pncp"], ["/carteira", "Carteira", Briefcase], ["/avisos", "Avisos", Megaphone, "notices"]],
+  diretor: [["/", "Painel", LayoutGrid], ["/diretoria/prazos", "Prazos", CalendarClock], ["/licitacoes", "Licitações", FileSearch, null, "consulta-pncp"], ["/avisos", "Avisos", Megaphone, "notices"]],
 };
 
 export const SEEN_KEY = "naap-avisos-vistos";
@@ -201,7 +206,7 @@ export default function Shell({ title, children }) {
   const count = (key) => (key ? counts[key] : 0);
 
   return (
-    <div className={`app${collapsed ? " collapsed" : ""}`}>
+    <div className={`app role-${profile.role}${collapsed ? " collapsed" : ""}`}>
       <a className="skip" href="#conteudo">Ir para o conteúdo</a>
       <aside className={`sidebar${open ? " open" : ""}`} aria-label="Navegação principal">
         <Link to="/" className="brand" aria-label="NAAP Monitor, início">
@@ -264,7 +269,7 @@ export default function Shell({ title, children }) {
           <IconButton className="menu-btn" label="Abrir menu" icon={Menu} onClick={() => setOpen(true)} aria-expanded={open} />
           <IconButton className="collapse-btn" label={collapsed ? "Expandir menu" : "Recolher menu"} icon={collapsed ? ChevronsRight : ChevronsLeft} onClick={toggleCollapsed} />
           <div className="crumbs">
-            <span className="hide-sm">{profile.role === "admin" ? "Todos os grupos" : profile.group}</span>
+            <span className="hide-sm">{profile.role === "admin" ? "Todos os grupos" : profile.role === "diretor" ? "Diretoria financeira" : profile.group}</span>
             <span aria-hidden="true" className="hide-sm">/</span>
             <strong>{title}</strong>
           </div>
