@@ -14,6 +14,7 @@ import {
   useLoad, useToast,
 } from "../components/ui.jsx";
 import { ModelsDialog, NOTES, NotesEditor, StartDialog, Values } from "./BalanceNotes.jsx";
+import { TeamFill, TemplatesCard } from "./TeamTemplates.jsx";
 
 const SOURCE = { analise: ["Da análise de balanços", "info"], manual: ["Digitados nas notas", "neutral"] };
 const REVIEW = {
@@ -93,6 +94,8 @@ function List() {
           </div>
         )}
       </Card>
+
+      <TemplatesCard />
 
       {creating && <CreateDialog onClose={() => setCreating(false)} onDone={(doc) => navigate(`/notas/${doc.id}`)} />}
       {removing && <DeleteDialog doc={removing} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); list.reload(); toast("Notas excluídas."); }} />}
@@ -204,6 +207,7 @@ function Detail({ id }) {
   const tabs = [
     ...(doc.notes.length ? [] : [["inicio", "Começar"]]),
     ["notas", `Notas${doc.notes.length ? ` (${doc.notes.length})` : ""}`],
+    ["time", "Modelo do time"],
     ["ficha", `Ficha da entidade${profileCount ? ` (${profileCount})` : ""}`],
     ["valores", "Valores"],
     ["conferencia", "Conferência"],
@@ -240,6 +244,7 @@ function Detail({ id }) {
       {tab === "notas" && <NotesEditor key={doc.notes_revision} doc={doc}
         onSaved={(revision, notes) => setDoc({ ...doc, notes, notes_revision: revision, updated_at: new Date().toISOString() })}
         onReplaced={replaced} onStart={(origin) => setDialog({ type: "partir", origin })} />}
+      {tab === "time" && <TeamFill doc={doc} onDoc={setDoc} />}
       {tab === "ficha" && <Profile doc={doc} onSaved={setDoc} />}
       {tab === "valores" && <Amounts doc={doc} stale={stale} onSaved={setDoc} />}
       {tab === "conferencia" && <Review doc={doc} onDone={replaced} onTab={setTab} />}
@@ -265,6 +270,10 @@ function Start({ doc, hasValues, onTab, onModels, onStart }) {
           <button type="button" className="notes-option" onClick={onModels}>
             <LayoutTemplate size={20} aria-hidden="true" />
             <span><strong>Modelos do setor público</strong><span className="subtle">Contexto, base de preparação, itens patrimoniais com a política contábil, orçamento, fluxos e demais divulgações. Os sugeridos seguem os valores e a ficha.</span></span>
+          </button>
+          <button type="button" className="notes-option" onClick={() => onTab("time")}>
+            <FileText size={20} aria-hidden="true" />
+            <span><strong>Modelo do time</strong><span className="subtle">O Word padrão do grupo, com os campos grifados preenchidos a partir do Balanço Financeiro em PDF, da ficha e dos dados informados.</span></span>
           </button>
           {previous?.notes > 0 && (
             <button type="button" className="notes-option" onClick={() => onStart("anterior")}>
@@ -306,6 +315,8 @@ function Profile({ doc, onSaved }) {
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const defaults = doc.support.profile_defaults ?? {};
+  useEffect(() => setForm(initial), [initial]);
 
   const save = async () => {
     setBusy(true);
@@ -332,9 +343,9 @@ function Profile({ doc, onSaved }) {
           {doc.support.profile_fields.map(({ key, label, hint, long }) => (
             <Field key={key} label={label} hint={hint} className={long ? "wide" : ""}>
               {long ? (
-                <textarea className="textarea" rows={3} maxLength={4000} value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
+                <textarea className="textarea" rows={long === "lista" ? 4 : 3} maxLength={4000} value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
               ) : (
-                <input className="input" maxLength={4000} value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
+                <input className="input" maxLength={4000} value={form[key]} placeholder={defaults[key] ? `${defaults[key]} (do cadastro)` : undefined} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
               )}
             </Field>
           ))}

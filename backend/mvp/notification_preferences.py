@@ -105,15 +105,17 @@ def writing(request: Request, session: auth.Session):
     auth.require_browser_session(request, session, required=True)
 
 
-async def describe(data: dict) -> dict:
-    return {**data, "available": notifier.available(), "telegram_bot": await notifier.telegram_bot(),
+async def describe(data: dict, session: auth.Session) -> dict:
+    # Catálogo: só os tipos de notificação liberados para a pessoa, com o que cada um representa.
+    catalog = await run_in_threadpool(call, session, "SELECT naap_auth.member_notification_catalog(%s)", session.digest)
+    return {**data, "catalog": catalog, "available": notifier.available(), "telegram_bot": await notifier.telegram_bot(),
             "monitor": {key: notifier.status[key] for key in ("last_collect_at", "last_collect_error", "running")}}
 
 
 @router.get("/perfil/notificacoes")
 async def read_settings(session: ActiveSession):
     data = await run_in_threadpool(call, session, "SELECT naap_auth.notification_settings(%s, NULL)", session.digest)
-    return await describe(data)
+    return await describe(data, session)
 
 
 @router.put("/perfil/notificacoes")
@@ -123,7 +125,7 @@ async def save_settings(choices: Settings, session: ActiveSession, request: Requ
                "channels": {name: channel.model_dump() for name, channel in choices.channels.items()}}
     data = await run_in_threadpool(call, session, "SELECT naap_auth.notification_settings(%s, %s)",
                                    session.digest, Jsonb(payload))
-    return await describe(data)
+    return await describe(data, session)
 
 
 @router.post("/perfil/notificacoes/telegram")

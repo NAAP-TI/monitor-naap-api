@@ -459,4 +459,37 @@ SELECT EXISTS (
     INSERT INTO naap_portfolio.schema_migration (version) VALUES (31);
 \endif
 
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 32
+) AS auth_v32_applied \gset
+
+\if :auth_v32_applied
+    \echo Migration 0032 already applied.
+\else
+    \ir presence_login.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (32);
+\endif
+
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 33
+) AS auth_v33_applied \gset
+
+\if :auth_v33_applied
+    \echo Migration 0033 already applied.
+\else
+    \ir team_templates.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (33);
+\endif
+
+SELECT EXISTS (
+    SELECT 1 FROM naap_portfolio.schema_migration WHERE version = 34
+) AS auth_v34_applied \gset
+
+\if :auth_v34_applied
+    \echo Migration 0034 already applied.
+\else
+    \ir notification_catalog.sql
+    INSERT INTO naap_portfolio.schema_migration (version) VALUES (34);
+\endif
+
 COMMIT;

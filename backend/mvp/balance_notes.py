@@ -80,7 +80,7 @@ def ratio(value: float) -> str:
     return _br(value, 2)
 
 
-FORMAT = {"money": money, "pct": percent, "ratio": ratio}
+FORMAT = {"money": money, "pct": percent, "ratio": ratio, "number": ratio}
 
 
 def fmt(value, kind: str) -> str:
@@ -97,11 +97,24 @@ def variation(current, previous):
 
 # ---------- Ficha da entidade (informações qualitativas) ----------
 
-# (chave, rótulo, dica, texto longo). Preenchida uma vez e levada para o exercício seguinte.
-PROFILE: list[tuple[str, str, str, bool]] = [
+# (chave, rótulo, dica, tipo). tipo: False = linha, True = texto longo (vira frase), "lista" = um item por linha.
+# Preenchida uma vez e levada para o exercício seguinte.
+PROFILE: list[tuple[str, str, str, bool | str]] = [
+    ("nome_oficial", "Nome do órgão ou entidade", "Como aparece nas notas. Ex.: Município de Gravatá - PE.", False),
+    ("municipio", "Município", "Só o nome. Ex.: Gravatá.", False),
+    ("uf", "UF", "Ex.: PE.", False),
+    ("cnpj", "CNPJ", "Só quando o cliente é o município (sem CNPJ no cadastro). Ex.: 11.049.830/0001-20.", False),
     ("natureza_juridica", "Natureza jurídica", "Ex.: órgão da administração direta do Município, autarquia, fundação, fundo.", False),
     ("lei_criacao", "Lei de criação", "Ex.: Lei Municipal nº 1.234/1990.", False),
-    ("endereco", "Endereço da sede", "", False),
+    ("endereco", "Endereço da sede", "Ex.: Rua Cleto Campelo, nº 268, Centro, CEP: 55.641-000.", False),
+    ("gestor_nome", "Gestor(a): nome", "Lido das assinaturas do demonstrativo, quando houver.", False),
+    ("gestor_cargo", "Gestor(a): cargo", "Ex.: Prefeito.", False),
+    ("gestor_periodo", "Gestor(a): período de gestão", "Ex.: 01/01/2025 a 31/12/2028.", False),
+    ("contador_nome", "Contador(a): nome", "Lido das assinaturas do demonstrativo, quando houver.", False),
+    ("contador_crc", "Contador(a): CRC", "Ex.: 021186/O-2.", False),
+    ("contador_email", "Contador(a): e-mail", "", False),
+    ("consolidacao_legislativo", "Consolidação: Poder Legislativo", "Um órgão por linha.", "lista"),
+    ("consolidacao_executivo", "Consolidação: Poder Executivo", "Um órgão ou fundo por linha.", "lista"),
     ("finalidade", "Finalidade e principais atividades", "Missão e serviços prestados à população.", True),
     ("fontes_recursos", "Principais fontes de financiamento", "Ex.: tributos próprios, FPM, ICMS, FUNDEB, SUS, convênios.", True),
     ("abrangencia", "Órgãos e entidades abrangidos", "Ex.: somente a própria entidade, ou as entidades consolidadas.", True),
@@ -139,7 +152,8 @@ class Context:
     values segue o formato de extraction da análise: {"valores": {...}, "anteriores": {...}}.
     """
 
-    def __init__(self, *, year: int, client: str, cnpj: str | None, values: dict | None, profile: dict | None = None):
+    def __init__(self, *, year: int, client: str, cnpj: str | None, values: dict | None, profile: dict | None = None,
+                 sources: dict | None = None):
         values = values or {}
         self.year = int(year or date.today().year - 1)
         self.client = str(client or "")
@@ -149,6 +163,7 @@ class Context:
         self.values, indicators, _checks = balance_rules.evaluate(self.values)
         self.indicators = {item["key"]: item for item in indicators}
         self.profile = clean_profile(profile)
+        self.sources = sources if isinstance(sources, dict) else {}
         self.fields: dict[str, dict] = {}
         self._build()
 
@@ -165,7 +180,8 @@ class Context:
     def _build(self):
         y, p = self.year, self.year - 1
         self.add("entidade", "Entidade", "Nome da entidade", self.client or None, "text")
-        self.add("cnpj", "Entidade", "CNPJ", self.cnpj, "text", _cnpj(self.cnpj) if self.cnpj else None)
+        cnpj = self.cnpj or (re.sub(r"\D", "", self.profile.get("cnpj", "")) or None)
+        self.add("cnpj", "Entidade", "CNPJ", cnpj, "text", _cnpj(cnpj) if cnpj else None)
         self.add("exercicio", "Entidade", "Exercício", y, "text", str(y))
         self.add("exercicio_anterior", "Entidade", "Exercício anterior", p, "text", str(p))
         self.add("data_encerramento", "Entidade", "Data de encerramento", y, "text", f"31 de dezembro de {y}")
@@ -185,14 +201,45 @@ class Context:
                 self.add(f"{base}.diferenca", title, f"{label}: diferença {p}→{y}", diff, "money")
         for key, label, _hint, long in PROFILE:
             text = self.profile.get(key) or None
-            if text and long and text[-1] not in ".!?:;)\"”":
+            if text and long is True and text[-1] not in ".!?:;)\"”":
                 text += "."  # texto longo entra como frase completa no meio da nota
             self.add(f"info.{key}", "Ficha da entidade", label, text, "text")
+        self._build_sources()
         for key, item in self.indicators.items():
             self.add(f"ind.{key}", "Indicadores", item.get("name", key), item.get("value"), item.get("kind", "ratio"))
         for key, (label, builder) in PHRASES.items():
             text = builder(self)
             self.add(f"frase.{key}", "Frases prontas", label, text, "text", text)
+
+    def _build_sources(self):
+        """Balanço Financeiro lido do PDF (bfa.*) e dados informados à mão (dado.*), usados pelos modelos do time."""
+        y, p = self.year, self.year - 1
+        bf = (self.sources.get("bf") or {}).get("values") or {}
+        group = "Balanço Financeiro (PDF)"
+        for key, label in bf_labels().items():
+            item = bf.get(key) or {}
+            now, before = item.get("atual"), item.get("anterior")
+            self.add(f"bfa.{key}", group, f"{label} ({y})", now, "money")
+            self.add(f"bfa.{key}.anterior", group, f"{label} ({p})", before, "money")
+            self.add(f"bfa.{key}.numero", group, f"{label} ({y}, sem R$)", now, "number")
+            self.add(f"bfa.{key}.anterior.numero", group, f"{label} ({p}, sem R$)", before, "number")
+        start = (bf.get("saldo_anterior") or {}).get("atual")
+        end = (bf.get("saldo_seguinte") or {}).get("atual")
+        change = round(end - start, 2) if start is not None and end is not None else None
+        self.add("bfa.variacao_saldo", group, f"Variação do saldo disponível {p}→{y} (sem sinal)",
+                 abs(change) if change is not None else None, "money")
+        self.add("bfa.variacao_saldo.sentido", group, "Sentido da variação do saldo (positiva/negativa)", change, "text",
+                 None if change is None else "positiva" if change > 0 else "negativa" if change < 0 else "nula")
+        data = clean_data(self.sources.get("dados"))
+        if any(key in data for key in FUNDEB_PARTS):
+            for key in FUNDEB_PARTS:
+                data.setdefault(key, 0.0)  # informou parte das deduções: as linhas vazias são zero
+            data.setdefault("fundeb_total", round(sum(data[key] for key in FUNDEB_PARTS), 2))
+        for key in ZERO_WHEN_EMPTY:
+            data.setdefault(key, 0.0)
+        for key, label in DATA:
+            self.add(f"dado.{key}", "Dados informados", label, data.get(key), "money")
+            self.add(f"dado.{key}.numero", "Dados informados", f"{label} (sem R$)", data.get(key), "number")
 
     def missing_label(self, key: str) -> str:
         field = self.fields.get(key)
@@ -207,6 +254,39 @@ class Context:
     def catalog(self) -> list[dict]:
         return [{"key": item["key"], "group": item["group"], "label": item["label"], "text": item["text"]}
                 for item in self.fields.values()]
+
+
+# Dados que não estão nos demonstrativos e o contador informa a cada exercício (os modelos do time pedem).
+FUNDEB_PARTS = ("fundeb_fpm", "fundeb_itr", "fundeb_icms_desoneracao", "fundeb_icms", "fundeb_ipi", "fundeb_ipva")
+DATA: list[tuple[str, str]] = [
+    ("fundeb_fpm", "Dedução para o FUNDEB: FPM"),
+    ("fundeb_itr", "Dedução para o FUNDEB: ITR"),
+    ("fundeb_icms_desoneracao", "Dedução para o FUNDEB: ICMS Desoneração"),
+    ("fundeb_icms", "Dedução para o FUNDEB: ICMS"),
+    ("fundeb_ipi", "Dedução para o FUNDEB: IPI"),
+    ("fundeb_ipva", "Dedução para o FUNDEB: IPVA"),
+    ("fundeb_total", "Deduções para o FUNDEB: total (soma das linhas, se vazio)"),
+    ("caixa_indisponivel_anterior", "Caixa não disponível para uso imediato: saldo anterior"),
+    ("caixa_indisponivel_atual", "Caixa não disponível para uso imediato: saldo atual"),
+    ("sem_caixa_anterior", "Investimento e financiamento sem uso de caixa: saldo anterior"),
+    ("sem_caixa_atual", "Investimento e financiamento sem uso de caixa: saldo atual"),
+]
+DATA_KEYS = {key for key, _label in DATA}
+# Sem informação, estes saldos são zero (é o caso mais comum); os do FUNDEB ficam a completar.
+ZERO_WHEN_EMPTY = ("caixa_indisponivel_anterior", "caixa_indisponivel_atual", "sem_caixa_anterior", "sem_caixa_atual")
+
+
+def clean_data(raw) -> dict:
+    result = {}
+    for key, value in (raw if isinstance(raw, dict) else {}).items():
+        if key in DATA_KEYS and isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1e15:
+            result[key] = round(float(value), 2)
+    return result
+
+
+def bf_labels() -> dict:
+    from . import bf_reader  # importa pypdf só quando precisa
+    return bf_reader.LABELS
 
 
 def _cnpj(value: str) -> str:

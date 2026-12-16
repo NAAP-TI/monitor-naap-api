@@ -83,10 +83,11 @@ export function ModelsDialog({ doc, fixedMode, initial, onClose, onDone }) {
 
 // ---------- Campos vinculados ----------
 
-function FieldPicker({ support, onPick, onClose }) {
+// catalogOnly: lista os campos sem valores (modelos do time, que servem a qualquer cliente).
+export function FieldPicker({ support, onPick, onClose, catalogOnly, title = "Inserir na nota" }) {
   const [kind, setKind] = useState("campos");
   const [query, setQuery] = useState("");
-  const [onlyFilled, setOnlyFilled] = useState(true);
+  const [onlyFilled, setOnlyFilled] = useState(!catalogOnly);
   const normalize = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const fields = useMemo(() => {
     const term = normalize(query.trim());
@@ -99,21 +100,23 @@ function FieldPicker({ support, onPick, onClose }) {
   }, {});
 
   return (
-    <Dialog title="Inserir na nota" wide onClose={onClose} footer={<Button onClick={onClose}>Fechar</Button>}>
+    <Dialog title={title} wide onClose={onClose} footer={<Button onClick={onClose}>Fechar</Button>}>
       <div className="stack">
-        <div className="segmented" role="group" aria-label="Tipo">
+        {!catalogOnly && support.tables?.length > 0 && <div className="segmented" role="group" aria-label="Tipo">
           <button type="button" aria-pressed={kind === "campos"} onClick={() => setKind("campos")}><Braces size={14} aria-hidden="true" /> Campo vinculado</button>
           <button type="button" aria-pressed={kind === "quadros"} onClick={() => setKind("quadros")}><Table2 size={14} aria-hidden="true" /> Quadro comparativo</button>
-        </div>
+        </div>}
         {kind === "campos" ? (
           <>
-            <p className="subtle">O campo mostra sempre o valor atual (valores e ficha da entidade): corrigiu um valor, todas as notas mudam juntas. Sem valor, ele aparece como [COMPLETAR].</p>
+            <p className="subtle">{catalogOnly
+              ? "O campo é trocado pelo valor de cada cliente e exercício (PDF do demonstrativo, ficha da entidade e dados informados). Sem valor, aparece como [COMPLETAR] e continua grifado no Word."
+              : "O campo mostra sempre o valor atual (valores e ficha da entidade): corrigiu um valor, todas as notas mudam juntas. Sem valor, ele aparece como [COMPLETAR]."}</p>
             <div className="row">
               <label className="input-icon grow">
                 <Search size={16} aria-hidden="true" />
                 <input className="input" placeholder="Buscar campo (ex.: caixa, receita, liquidez)" value={query} onChange={(event) => setQuery(event.target.value)} autoFocus />
               </label>
-              <label className="row subtle" style={{ gap: 6 }}><input type="checkbox" checked={onlyFilled} onChange={(event) => setOnlyFilled(event.target.checked)} /> Só com valor</label>
+              {!catalogOnly && <label className="row subtle" style={{ gap: 6 }}><input type="checkbox" checked={onlyFilled} onChange={(event) => setOnlyFilled(event.target.checked)} /> Só com valor</label>}
             </div>
             {fields.length === 0 ? <Empty title="Nenhum campo encontrado">Desmarque “Só com valor”, preencha a ficha da entidade ou informe os valores.</Empty> : (
               <div className="balance-fields">
@@ -123,7 +126,7 @@ function FieldPicker({ support, onPick, onClose }) {
                     {items.map((field) => (
                       <button key={field.key} type="button" className="balance-field" onClick={() => onPick(`{{${field.key}}}`)}>
                         <span>{field.label}</span>
-                        <span className={field.text === null ? "subtle" : "balance-field-value"}>{field.text ?? "sem valor"}</span>
+                        <span className={field.text == null ? "subtle" : "balance-field-value"}>{field.text ?? (catalogOnly ? `{{${field.key}}}` : "sem valor")}</span>
                       </button>
                     ))}
                   </Fragment>

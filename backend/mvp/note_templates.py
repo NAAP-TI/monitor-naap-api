@@ -1,0 +1,182 @@
+"""Modelos de notas do time (/api/notas-modelos): o Word padrão com os campos a preencher grifados.
+
+O contador envia o .docx uma vez; cada trecho grifado vira um campo com o conteúdo sugerido pelo sistema (campos
+vinculados como {{bfa.receita_orcamentaria}}), que o time confere e ajusta. Em cada documento de notas (/notas), o
+modelo é preenchido com o demonstrativo em PDF, a ficha da entidade e os dados informados (ver notes.py).
+Leitura e preenchimento do .docx em team_template; acesso pelas funções de infrastructure/auth/team_templates.sql.
+"""
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from . import auth, balance_notes as engine, team_template
+from .notes import call as notes_call, member, writing
+
+router = APIRouter(prefix="/api/notas-modelos")
+Session = Annotated[auth.Session, Depends(auth.require_session)]
+Statement = Literal["bf", "bp", "bo", "dvp", "dfc", "geral"]
+MAX_TEMPLATE = 5 * 1024 * 1024
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+# Chaves guardadas de cada campo (o resto do que detect() devolve é recalculado no preenchimento).
+FIELD_KEYS = ("id", "heading", "before", "after", "placeholder", "row", "column", "kind", "items", "list_item",
+              "in_grid", "end", "content", "suggested", "reviewed")
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class FieldIn(Strict):
+    id: Annotated[str, StringConstraints(pattern=r"^c[0-9]{1,4}$")]
+    content: Annotated[str, StringConstraints(max_length=8000)]
+    reviewed: bool = False
+
+
+class TemplateIn(Strict):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=120)]
+    statement: Statement
+    fields: list[FieldIn] = Field(default_factory=list, max_length=team_template.MAX_FIELDS)
+
+
+def call(sql: str, *params):
+    try:
+        return notes_call(sql, *params)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(404, "Este modelo não existe mais ou não é do seu grupo.") from exc
+        if exc.status_code == 429:
+            raise HTTPException(429, "Limite de 30 modelos do time. Exclua os que não usam mais.") from exc
+        raise
+
+
+def editable(session: auth.Session, template: UUID) -> dict:
+    item = load(session, template)
+    if not item["can_edit"]:
+        raise HTTPException(403, "Só quem enviou o modelo ou a liderança pode alterá-lo ou excluí-lo.")
+    return item
+
+
+def clean_fields(fields: list[dict]) -> list[dict]:
+    return [{key: field[key] for key in FIELD_KEYS if key in field} for field in fields]
+
+
+def load(session: auth.Session, template: UUID) -> dict:
+    return call("SELECT naap_auth.note_template_get(%s, %s)", session.digest, template)
+
+
+def content_of(session: auth.Session, template: UUID) -> bytes:
+    return bytes(call("SELECT naap_auth.note_template_file(%s, %s)", session.digest, template))
+
+
+@router.get("")
+def list_templates(session: Session):
+    member(session)
+    return {"templates": call("SELECT naap_auth.note_templates(%s)", session.digest),
+            "fields": field_catalog()}
+
+
+def field_catalog() -> list[dict]:
+    """Campos que um modelo do time pode usar (sem valores: os valores dependem do documento)."""
+    ctx = engine.Context(year=2000, client="", cnpj=None, values=None)
+    groups = {"Entidade", "Ficha da entidade", "Balanço Financeiro (PDF)", "Dados informados"}
+    return [{"key": item["key"], "group": item["group"], "label": item["label"].replace("(2000", "(exercício")
+             .replace("(1999", "(anterior")} for item in ctx.catalog() if item["group"] in groups]
+
+
+@router.post("", status_code=201)
+async def upload_template(request: Request, session: Session,
+                          nome: Annotated[str, Query(min_length=1, max_length=120)],
+                          arquivo: Annotated[str, Query(min_length=1, max_length=200)],
+                          demonstrativo: Statement = "bf"):
+    """Recebe o .docx (corpo da requisição) e acha os campos grifados, já com o conteúdo sugerido."""
+    writing(request, session)
+    file_name = arquivo.strip().replace("\x00", "").replace("/", "_").replace("\\", "_")
+    if not file_name.lower().endswith(".docx"):
+        raise HTTPException(415, "Envie o modelo em Word (.docx). Se estiver em .doc, salve como .docx antes.")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_TEMPLATE:
+            raise HTTPException(413, "O modelo pode ter até 5 MB.")
+    content = bytes(body)
+    if not content.startswith(b"PK"):
+        raise HTTPException(415, "O arquivo não é um documento do Word (.docx).")
+    try:
+        fields = await run_in_threadpool(team_template.detect, content)
+    except team_template.InvalidTemplate as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not fields:
+        raise HTTPException(422, "Não encontrei trechos grifados neste documento. Marque com o marca-texto do Word "
+                                 "os campos a preencher e envie de novo.")
+    fields = [{**field, "reviewed": False} for field in team_template.with_suggestions(fields)]
+    return await run_in_threadpool(call, "SELECT naap_auth.note_template_create(%s, %s, %s, %s, %s, %s)",
+                                   session.digest, nome.strip(), demonstrativo, file_name, content,
+                                   Jsonb(clean_fields(fields)))
+
+
+@router.get("/{template}")
+def read_template(template: UUID, session: Session):
+    member(session)
+    return load(session, template)
+
+
+@router.put("/{template}")
+def save_template(template: UUID, payload: TemplateIn, session: Session, request: Request):
+    """Nome, demonstrativo e o conteúdo conferido de cada campo."""
+    writing(request, session)
+    current = editable(session, template)
+    changes = {field.id: field for field in payload.fields}
+    fields = []
+    for field in current["fields"]:
+        change = changes.get(field["id"])
+        if change:
+            field = {**field, "content": change.content.replace("\x00", ""), "reviewed": change.reviewed}
+        fields.append(field)
+    return call("SELECT naap_auth.note_template_update(%s, %s, %s, %s, %s)", session.digest, template,
+                payload.name.strip(), payload.statement, Jsonb(clean_fields(fields)))
+
+
+@router.delete("/{template}", status_code=204)
+def delete_template(template: UUID, session: Session, request: Request):
+    writing(request, session)
+    editable(session, template)
+    call("SELECT naap_auth.note_template_delete(%s, %s)::text", session.digest, template)
+    return Response(status_code=204)
+
+
+@router.get("/{template}/arquivo")
+def download_template(template: UUID, session: Session):
+    member(session)
+    item = load(session, template)
+    return Response(content_of(session, template), media_type=DOCX,
+                    headers={"Content-Disposition": f'attachment; filename="{engine.slug(item["name"])}.docx"',
+                             "Cache-Control": "no-store"})
+
+
+# ---------- Preenchimento de um modelo com os dados de um documento ----------
+
+def filled_fields(ctx: engine.Context, template: dict, overrides: dict) -> list[dict]:
+    """Cada campo com o texto final. status: ok, completar (falta valor) ou conferir (campo que o time não conferiu)."""
+    result = []
+    for field in template["fields"]:
+        override = overrides.get(field["id"])
+        source = override if isinstance(override, str) else field.get("content") or ""
+        text, missing = engine.render_text(ctx, source)
+        text = team_template.punctuate(field, text)
+        unchecked = override is None and field.get("suggested") is False and not field.get("reviewed")
+        status = "completar" if missing else "conferir" if unchecked else "ok"
+        result.append({"id": field["id"], "heading": field.get("heading", ""), "before": field.get("before", ""),
+                       "after": field.get("after", ""), "row": field.get("row", ""), "column": field.get("column", ""),
+                       "placeholder": field.get("placeholder", ""), "kind": field.get("kind", "texto"),
+                       "content": field.get("content", ""), "override": override if isinstance(override, str) else None,
+                       "text": text, "missing": missing, "status": status})
+    return result
+
+
+def filled_docx(content: bytes, fields: list[dict]) -> bytes:
+    """O que está completo e conferido sai sem grifo; o resto continua grifado para o contador ver no Word."""
+    return team_template.fill(content, {field["id"]: (field["text"], field["status"] == "ok") for field in fields})

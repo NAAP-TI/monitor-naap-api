@@ -350,11 +350,12 @@ Custo: cada análise faz duas chamadas ao `claude-opus-5-5` (US$ 4 por milhão d
 SELECT client_name, fiscal_year, status, feedback, feedback_comment, usage FROM naap_auth.balance_analysis ORDER BY created_at DESC;
 ```
 
-Sem a chave, a análise continua útil: **Digitar os valores** conclui a análise sem IA (`model = 'regras'`), sem nada sair do servidor. As notas explicativas ficam na ferramenta própria **Notas explicativas** (`/notas`, migração 0028, chave `notas-explicativas` em Ferramentas), que puxa os valores da análise do mesmo cliente e exercício, ou recebe os valores digitados, e não usa IA. Exportam para Word (`.docx`) e imprimem em PDF pelo navegador. Para ver o uso:
+Sem a chave, a análise continua útil: **Digitar os valores** conclui a análise sem IA (`model = 'regras'`), sem nada sair do servidor. As notas explicativas ficam na ferramenta própria **Notas explicativas** (`/notas`, migração 0028, chave `notas-explicativas` em Ferramentas), que puxa os valores da análise do mesmo cliente e exercício, ou recebe os valores digitados, e não usa IA. Exportam para Word (`.docx`) e imprimem em PDF pelo navegador. Na aba **Modelo do time** (migração 0033), o contador preenche o Word padrão do grupo (campos grifados) a partir do Balanço Financeiro em PDF, lido sem IA; o PDF não fica guardado. Esta versão acrescentou `pypdf` em `backend/mvp/requirements.txt` (a imagem é refeita no deploy; Dockerfile e compose não mudaram). Para ver o uso:
 
 ```sql
 SELECT coalesce(model, '—') AS modo, count(*) FROM naap_auth.balance_analysis WHERE status = 'concluida' GROUP BY 1;
 SELECT amounts_source, count(*), sum(jsonb_array_length(notes)) AS notas FROM naap_auth.note_document GROUP BY 1;
+SELECT name, statement, jsonb_array_length(fields) AS campos, created_by_name FROM naap_auth.note_template ORDER BY updated_at DESC;
 ```
 
 ### 8.1 Consumo de IA e limite por pessoa (migração 0025)
@@ -376,7 +377,9 @@ ORDER BY u.created_at DESC LIMIT 50;
 
 Em **Gestão > Perfis e permissões** (`/gestao/permissoes`) a administração liga ou desliga cada função por perfil (contador, contador-líder, diretor financeiro) e abre ajustes por pessoa (Liberar, Bloquear ou Padrão do perfil). O perfil da pessoa muda em **Pessoas e acessos > Perfil**, e o cadastro de nova pessoa já oferece "Diretor financeiro". A chave de cada cartão em **Ferramentas** continua desligando a ferramenta para todos.
 
-Atenção no primeiro deploy: contadores e líderes deixam de ver Licitações e de receber alertas de licitação, conforme a reunião de requisitos. Antes de liberar o sistema, cadastre o diretor financeiro (ou mude o perfil dele) e libere Licitações e Alertas de licitações só para os contadores que precisam.
+**Notificações (migração 0034).** Na mesma tela, a seção **Notificações** libera cada tipo por perfil e por pessoa, e o **Catálogo de notificações** no fim da página explica o que cada uma representa, de onde vem o dado, a frequência e quem recebe por padrão. Quem não tem um tipo liberado não o vê no perfil nem recebe. Padrões iniciais: licitações (nova, alterada, prazo, contrato) só para o diretor financeiro; solicitações, rotinas e avisos da equipe para contador e líder; quem já tinha "Alertas de licitações" liberado por ajuste individual continua com as quatro de licitação. Para dar licitações a um contador: Ajustes por pessoa > Ajustar > Liberar nas notificações que ele precisa.
+
+Atenção no primeiro deploy: contadores e líderes deixam de ver Licitações e de receber alertas de licitação, conforme a reunião de requisitos. Antes de liberar o sistema, cadastre o diretor financeiro (ou mude o perfil dele) e libere Licitações e as notificações de licitação só para os contadores que precisam.
 
 Conferir quem tem o quê:
 
@@ -388,7 +391,7 @@ WHERE c.enabled AND NOT c.general_admin AND c.temporary_admin_until IS NULL ORDE
 SELECT username, feature_key, enabled, updated_by, updated_at FROM naap_auth.account_feature ORDER BY 1, 2;
 ```
 
-Desde a migração 0031 o diretor financeiro não usa carteira: recebe os alertas e vê no painel as licitações de todos os clientes cadastrados nas carteiras dos grupos. Não é preciso atribuir clientes a ele; para tirar os alertas, desligue "Alertas de licitações" para ele em Perfis e permissões.
+Desde a migração 0031 o diretor financeiro não usa carteira: recebe os alertas e vê no painel as licitações de todos os clientes cadastrados nas carteiras dos grupos. Não é preciso atribuir clientes a ele; para tirar os alertas, bloqueie para ele as notificações de licitação (seção Notificações) em Perfis e permissões.
 
 ## 10. Organograma e presença (migração 0030)
 

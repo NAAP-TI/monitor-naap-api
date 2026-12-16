@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (access, accounts, ai_usage, auth, backup, balance, bid_review, demo_admin, director,
-               general_admin, notes, notification_preferences, notifier, org_chart, permissions, pncp, portfolio_notes, routines, storage, suggestions, validation,
+               general_admin, note_templates, notes, notification_preferences, notifier, org_chart, permissions, pncp, portfolio_notes, routines, storage, suggestions, validation,
                workspace)
 
 
@@ -62,6 +62,7 @@ app.include_router(workspace.router)
 app.include_router(validation.router)
 app.include_router(balance.router)
 app.include_router(notes.router)
+app.include_router(note_templates.router)
 app.include_router(bid_review.router)
 app.include_router(suggestions.router)
 app.include_router(routines.router)

@@ -14,9 +14,13 @@ from pydantic import BaseModel, ConfigDict
 from . import accounts, auth
 from .general_admin import session_digest, validate_write_origin
 
-FEATURES = ("consulta-pncp", "alertas-licitacoes", "analise-balancos", "notas-explicativas", "rotinas",
-            "solicitacoes", "prazos-licitacao", "limites-dispensa", "reajuste-contratual",
-            "indices-constitucionais", "validador-cnpj", "organograma")
+FUNCTIONS = ("consulta-pncp", "analise-balancos", "notas-explicativas", "rotinas",
+             "solicitacoes", "prazos-licitacao", "limites-dispensa", "reajuste-contratual",
+             "indices-constitucionais", "validador-cnpj", "organograma")
+# Notificações controladas (catálogo naap_auth.notification_type, migração 0034), na ordem do catálogo.
+NOTIFICATIONS = ("notif-licitacao-nova", "notif-licitacao-alteracao", "notif-licitacao-prazo", "notif-contrato",
+                 "notif-solicitacao", "notif-rotina", "notif-aviso-equipe")
+FEATURES = FUNCTIONS + NOTIFICATIONS
 Feature = Literal[FEATURES]
 Profile = Literal["contador", "lider", "diretor-financeiro"]
 

@@ -1,5 +1,6 @@
-// Gestão > Perfis e permissões (migração 0029).
+// Gestão > Perfis e permissões (migração 0029) e catálogo de notificações (migração 0034).
 // Regra: chave geral da ferramenta (página Ferramentas) E (exceção da pessoa OU padrão do perfil).
+// Cada notificação controlada é uma chave própria (tipo "notificacao"), descrita pelo catálogo do servidor.
 import { useMemo, useState } from "react";
 import {
   BadgeCheck, Bell, CalendarRange, FileSearch, FileSpreadsheet, FileText, Inbox, ListChecks, Percent, RotateCcw, Scale,
@@ -21,7 +22,6 @@ const PROFILE_TONE = Object.fromEntries(PROFILES.map(([key, , tone]) => [key, to
 
 export const FEATURES = {
   "consulta-pncp": { group: "Licitações e contratos", name: "Licitações", icon: FileSearch, summary: "Consulta ao PNCP, documentos do edital e ficha de pontos de atenção." },
-  "alertas-licitacoes": { group: "Licitações e contratos", name: "Alertas de licitações", icon: Bell, summary: "Sino e canais com publicações, alterações, prazos de propostas e contratos da carteira." },
   "prazos-licitacao": { group: "Licitações e contratos", name: "Prazos de propostas", icon: CalendarRange, summary: "Calculadora do art. 55 da Lei 14.133." },
   "limites-dispensa": { group: "Licitações e contratos", name: "Limites de dispensa", icon: Scale, summary: "Saldo do exercício frente aos limites do art. 75." },
   "reajuste-contratual": { group: "Licitações e contratos", name: "Reajuste contratual", icon: TrendingUp, summary: "Índice acumulado e novo valor do contrato." },
@@ -34,7 +34,16 @@ export const FEATURES = {
   organograma: { group: "Equipe e consulta", name: "Organograma", icon: Workflow, summary: "Diretoria, líderes e equipes com cargo, carteira e quem está online." },
 };
 
-const GROUPS = ["Licitações e contratos", "Produção contábil", "Equipe e consulta"];
+const GROUPS = ["Licitações e contratos", "Produção contábil", "Equipe e consulta", "Notificações"];
+
+/** Descrição das notificações vem do catálogo do servidor (fonte única para Perfil e Gestão). */
+function registerNotifications(items = []) {
+  for (const item of items) {
+    if (item.feature) {
+      FEATURES[item.feature] = { group: "Notificações", name: item.name, icon: Bell, summary: item.description, source: item.source, frequency: item.frequency };
+    }
+  }
+}
 
 function grouped(keys) {
   return GROUPS.map((group) => [group, keys.filter((key) => FEATURES[key]?.group === group)]).filter(([, items]) => items.length);
@@ -48,6 +57,7 @@ function FeatureName({ feature, off }) {
       <div>
         <strong>{meta.name}</strong> {off && <Badge tone="warning">Desligada para todos</Badge>}
         <div className="meta subtle">{meta.summary}</div>
+        {meta.source && <div className="meta subtle">Fonte: {meta.source} · {meta.frequency}</div>}
       </div>
     </div>
   );
@@ -182,7 +192,7 @@ function PeopleOverrides({ data, onChange }) {
   const current = editing && data.people.find((person) => person.username === editing);
 
   return (
-    <Card title="Ajustes por pessoa" description="Libere uma função para quem precisa (ex.: um contador que acompanha licitações) ou bloqueie para alguém do perfil." flush>
+    <Card title="Ajustes por pessoa" description="Libere uma função ou notificação para quem precisa (ex.: um contador que acompanha licitações) ou bloqueie para alguém do perfil." flush>
       <div className="spread" style={{ padding: "0 24px 16px", alignItems: "flex-end" }}>
         <div className="input-icon" style={{ width: "min(360px, 100%)" }}>
           <Search size={18} aria-hidden="true" />
@@ -204,10 +214,10 @@ function PeopleOverrides({ data, onChange }) {
                 const overrides = Object.entries(person.overrides);
                 return (
                   <tr key={person.username}>
-                    <td className="primary-cell">
+                    <td className="person-cell">
                       <div className="row" style={{ gap: 12, flexWrap: "nowrap" }}>
                         <span className="avatar sm plum" aria-hidden="true">{initials(person.name)}</span>
-                        <div><strong>{displayName(person.name)}</strong><div className="meta subtle">{person.group} · <span className="mono">{person.username}</span></div></div>
+                        <div style={{ minWidth: 0 }}><strong>{displayName(person.name)}</strong><div className="meta subtle">{person.group} · <span className="mono">{person.username}</span></div></div>
                       </div>
                     </td>
                     <td data-label="Perfil"><Badge tone={PROFILE_TONE[person.profile]}>{ROLE[PROFILE_TONE[person.profile]]?.short}</Badge></td>
@@ -233,16 +243,46 @@ function PeopleOverrides({ data, onChange }) {
   );
 }
 
+function NotificationCatalog({ data }) {
+  return (
+    <Card title="Catálogo de notificações" description="O que cada notificação representa, de onde vem o dado e quem recebe por padrão. Notificação não liberada nem aparece no perfil da pessoa." flush>
+      <div className="table-wrap">
+        <table className="table responsive">
+          <thead><tr><th>Notificação</th><th>Fonte e frequência</th><th>Canais</th><th>Liberação padrão</th></tr></thead>
+          <tbody>
+            {data.notifications.map((item) => (
+              <tr key={item.topic}>
+                <td className="primary-cell"><strong>{item.name}</strong><div className="meta subtle">{item.description}</div></td>
+                <td data-label="Fonte">{item.source}<div className="meta subtle">{item.frequency}</div></td>
+                <td data-label="Canais">{item.external ? "Sino e canais externos" : "Só sino"}</td>
+                <td data-label="Padrão">
+                  {item.mandatory ? <Badge tone="neutral">Obrigatória para todos</Badge> : (
+                    <span className="chips">
+                      {PROFILES.filter(([key]) => data.profiles[key]?.[item.feature]).map(([key, label, tone]) => <Badge key={key} tone={tone}>{label}</Badge>)}
+                      {!PROFILES.some(([key]) => data.profiles[key]?.[item.feature]) && <span className="subtle">Só por ajuste individual</span>}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
 export default function Permissions() {
   const matrix = useLoad(() => api("/api/gestao/permissoes"));
   const data = matrix.data;
+  if (data) registerNotifications(data.notifications);
   return (
     <div className="page">
       <header className="page-head">
         <div>
           <p className="overline">Administração</p>
           <h1>Perfis e permissões</h1>
-          <p>Escolha as ferramentas e funções de cada perfil e ajuste pessoa a pessoa quando alguém precisar de algo diferente.</p>
+          <p>Escolha as ferramentas, funções e notificações de cada perfil e ajuste pessoa a pessoa quando alguém precisar de algo diferente.</p>
         </div>
       </header>
       <Callout tone="info">
@@ -255,6 +295,7 @@ export default function Permissions() {
         <div className="stack enter" style={{ gap: 24 }}>
           <ProfileMatrix data={data} onChange={matrix.reload} />
           <PeopleOverrides data={data} onChange={matrix.reload} />
+          <NotificationCatalog data={data} />
         </div>
       )}
     </div>

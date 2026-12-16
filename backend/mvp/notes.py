@@ -5,12 +5,13 @@ qualitativas (ficha da entidade); os números vêm da análise de balanços do m
 ou são digitados aqui. O motor (modelos, campos vinculados, renderização, conferência e .docx) fica em balance_notes.
 Acesso pelas funções SECURITY DEFINER de infrastructure/auth/explanatory_notes.sql (migração 0028).
 """
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -62,6 +63,15 @@ class ProfileIn(Strict):
     profile: dict[ProfileKey, Annotated[str, StringConstraints(max_length=4000)]]
 
 
+class DataIn(Strict):
+    values: dict[Literal[tuple(engine.DATA_KEYS)], float | None]  # type: ignore[valid-type]
+
+
+class FillIn(Strict):
+    overrides: dict[Annotated[str, StringConstraints(pattern=r"^c[0-9]{1,4}$")],
+                    Annotated[str, StringConstraints(max_length=8000)]] = Field(max_length=300)
+
+
 class AmountsIn(Strict):
     values: dict[str, dict[str, float | None]]
     previous: dict[str, dict[str, float | None]] | None = None
@@ -94,9 +104,26 @@ def call(sql: str, *params):
         raise HTTPException(429, "Limite de 200 documentos de notas por conta. Exclua os que não usa mais.") from exc
 
 
+# Código IBGE: os dois primeiros dígitos são a UF.
+UF = {"11": "RO", "12": "AC", "13": "AM", "14": "RR", "15": "PA", "16": "AP", "17": "TO", "21": "MA", "22": "PI",
+      "23": "CE", "24": "RN", "25": "PB", "26": "PE", "27": "AL", "28": "SE", "29": "BA", "31": "MG", "32": "ES",
+      "33": "RJ", "35": "SP", "41": "PR", "42": "SC", "43": "RS", "50": "MS", "51": "MT", "52": "GO", "53": "DF"}
+
+
+def profile_defaults(doc: dict) -> dict:
+    """O que o cadastro já sabe para a ficha (município, UF; nome oficial quando o cliente é a prefeitura)."""
+    town = doc.get("municipality_name") or ""
+    uf = UF.get(str(doc.get("municipality") or "")[:2], "")
+    defaults = {"municipio": town, "uf": uf}
+    if not doc.get("cnpj") and town:
+        defaults["nome_oficial"] = f"Município de {town}" + (f" - {uf}" if uf else "")
+    return {key: value for key, value in defaults.items() if value}
+
+
 def context(doc: dict) -> engine.Context:
+    profile = {**profile_defaults(doc), **(doc.get("profile") or {})}
     return engine.Context(year=doc["year"], client=doc["client"], cnpj=doc.get("cnpj"), values=doc.get("amounts"),
-                          profile=doc.get("profile"))
+                          profile=profile, sources=doc.get("sources"))
 
 
 def load(session: auth.Session, document: UUID) -> dict:
@@ -131,6 +158,8 @@ def detail(session: auth.Session, document: UUID) -> dict:
                 "models": engine.model_catalog(ctx), "fields": ctx.catalog(), "tables": engine.table_catalog(),
                 "profile_fields": [{"key": key, "label": label, "hint": hint, "long": long}
                                    for key, label, hint, long in engine.PROFILE],
+                "profile_defaults": profile_defaults(doc),
+                "data_fields": [{"key": key, "label": label} for key, label in engine.DATA],
                 "analysis": analysis and {"id": analysis["id"], "updated_at": analysis["updated_at"],
                                           "ai_notes": len(analysis["notes"]) if analysis.get("model") != "regras" else 0},
                 "previous": previous and {"id": previous["id"], "year": previous["year"],
@@ -283,4 +312,118 @@ def download_docx(document: UUID, session: Session):
     content = engine.export_docx(doc["client"], doc["year"], engine.render(context(doc), doc["notes"]))
     name = f"notas-explicativas-{engine.slug(doc['client'])}-{doc['year']}.docx"
     return Response(content, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+# ---------- Modelo do time: dados brutos (PDF do demonstrativo), dados informados e preenchimento ----------
+
+MAX_PDF = 20 * 1024 * 1024
+BF_PROFILE = {"gestor_nome": ("gestor", "nome"), "gestor_cargo": ("gestor", "cargo"),
+              "contador_nome": ("contador", "nome"), "contador_crc": ("contador", "crc")}
+
+
+@router.post("/{document}/bf")
+async def upload_bf(document: UUID, request: Request, session: Session,
+                    arquivo: Annotated[str, Query(min_length=1, max_length=200)]):
+    """Lê o Balanço Financeiro (Anexo 13) em PDF, sem IA. Só o resultado da leitura fica guardado, não o PDF.
+
+    Gestor e contador das assinaturas entram na ficha quando ela ainda não os tem.
+    """
+    from . import bf_reader  # noqa: PLC0415 (pypdf só quando usado)
+    writing(request, session)
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_PDF:
+            raise HTTPException(413, "O PDF pode ter até 20 MB.")
+    if not bytes(body[:1024]).lstrip().startswith(b"%PDF"):
+        raise HTTPException(415, "Envie o Balanço Financeiro em PDF, como sai do sistema contábil.")
+    try:
+        found = await run_in_threadpool(bf_reader.read, bytes(body))
+    except bf_reader.NotBalance as exc:
+        raise HTTPException(422, str(exc)) from exc
+    doc = await run_in_threadpool(load, session, document)
+    signatures = found["signatures"]
+    for person in signatures.values():
+        person.pop("documento", None)  # CPF do gestor e CRC por extenso não são necessários
+    stored = {**found, "file_name": arquivo.strip().replace("\x00", "")[:200],
+              "read_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    await run_in_threadpool(call, "SELECT naap_auth.notes_source_set(%s, %s, 'bf', %s)::text", session.digest,
+                            document, Jsonb(stored))
+    profile = dict(doc.get("profile") or {})
+    added = {key: (signatures.get(who) or {}).get(part) for key, (who, part) in BF_PROFILE.items()
+             if not profile.get(key) and (signatures.get(who) or {}).get(part)}
+    if added:
+        await run_in_threadpool(call, "SELECT naap_auth.notes_profile(%s, %s, %s)::text", session.digest, document,
+                                Jsonb(engine.clean_profile({**profile, **added})))
+    warnings = []
+    year = found["header"].get("exercicio")
+    if year and year != doc["year"]:
+        warnings.append(f"O PDF é do exercício {year}, mas estas notas são de {doc['year']}.")
+    failed = [item for item in found["checks"] if item["status"] == "divergente"]
+    if failed:
+        warnings.append(f"{len(failed)} conferência(s) de soma do demonstrativo não fecharam. Veja abaixo.")
+    return {**await run_in_threadpool(detail, session, document), "warnings": warnings,
+            "profile_added": sorted(added)}
+
+
+@router.delete("/{document}/bf", status_code=204)
+def remove_bf(document: UUID, session: Session, request: Request):
+    writing(request, session)
+    call("SELECT naap_auth.notes_source_set(%s, %s, 'bf', NULL)::text", session.digest, document)
+    return Response(status_code=204)
+
+
+@router.put("/{document}/dados")
+def save_data(document: UUID, payload: DataIn, session: Session, request: Request):
+    """Dados que não estão no demonstrativo (deduções do FUNDEB, saldos sem uso de caixa). Vazio = sem valor."""
+    writing(request, session)
+    values = engine.clean_data({key: value for key, value in payload.values.items() if value is not None})
+    call("SELECT naap_auth.notes_source_set(%s, %s, 'dados', %s)::text", session.digest, document,
+         Jsonb(values) if values else None)
+    return detail(session, document)
+
+
+def fill_view(session: auth.Session, document: UUID, template: UUID) -> tuple[dict, dict, list[dict]]:
+    from . import note_templates  # noqa: PLC0415 (note_templates importa este módulo)
+    doc = load(session, document)
+    item = note_templates.load(session, template)
+    overrides = (doc.get("fills") or {}).get(str(template)) or {}
+    return doc, item, note_templates.filled_fields(context(doc), item, overrides)
+
+
+def fill_summary(item: dict, fields: list[dict]) -> dict:
+    count = {status: sum(1 for field in fields if field["status"] == status) for status in ("ok", "completar", "conferir")}
+    return {"template": {key: item[key] for key in ("id", "name", "statement", "file_name", "updated_at")},
+            "fields": fields, "count": count}
+
+
+@router.get("/{document}/preencher/{template}")
+def read_fill(document: UUID, template: UUID, session: Session):
+    """Campos do modelo do time com o texto final para este cliente e exercício."""
+    member(session)
+    _doc, item, fields = fill_view(session, document, template)
+    return fill_summary(item, fields)
+
+
+@router.put("/{document}/preencher/{template}")
+def save_fill(document: UUID, template: UUID, payload: FillIn, session: Session, request: Request):
+    """Ajustes do contador nos campos deste documento (texto livre, aceita campos vinculados)."""
+    writing(request, session)
+    overrides = {key: value.replace("\x00", "") for key, value in payload.overrides.items()}
+    call("SELECT naap_auth.notes_fill_save(%s, %s, %s, %s)::text", session.digest, document, template,
+         Jsonb(overrides))
+    _doc, item, fields = fill_view(session, document, template)
+    return fill_summary(item, fields)
+
+
+@router.get("/{document}/preencher/{template}/docx")
+def download_fill(document: UUID, template: UUID, session: Session):
+    """O Word do time preenchido. O que falta ou não foi conferido continua grifado."""
+    from . import note_templates  # noqa: PLC0415
+    member(session)
+    doc, item, fields = fill_view(session, document, template)
+    content = note_templates.filled_docx(note_templates.content_of(session, template), fields)
+    name = f"NE-{item['statement'].upper()}-{engine.slug(doc['client'])}-{doc['year']}.docx"
+    return Response(content, media_type=note_templates.DOCX,
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})

@@ -26,9 +26,12 @@ def as_operator(db, command, password=None, **arguments):
     return manage(db, Namespace(command=command, **arguments), password)
 
 
+BID_NOTIFICATIONS = ("notif-licitacao-nova", "notif-licitacao-alteracao", "notif-licitacao-prazo", "notif-contrato")
+
+
 def grant_bids(db, *usernames):
     db.cursor().executemany("INSERT INTO naap_auth.account_feature (username, feature_key, enabled) VALUES (%s, %s, true)",
-                   [(name, feature) for name in usernames for feature in ("consulta-pncp", "alertas-licitacoes")])
+                   [(name, feature) for name in usernames for feature in ("consulta-pncp", *BID_NOTIFICATIONS)])
 
 
 def spa(client, path):
@@ -101,7 +104,7 @@ def verify_demo_admin(settings, foreign_group, stored, password):
         expect(member.post("/api/sessao", json={"username": payload["username"], "password": password}), 204)
         assert expect(member.get("/api/minhas-carteiras"), 200).json() == {
             "account": "Contador", "group": "Grupo Novo", "municipalities": [], "profile": "contador",
-            "features": [feature for feature in FEATURES if feature not in ("consulta-pncp", "alertas-licitacoes", "organograma")],
+            "features": [feature for feature in FEATURES if feature not in ("consulta-pncp", "organograma", *BID_NOTIFICATIONS)],
         }
         expect(member.get(path), 403)
         expect(member.post(path + "/grupos", headers=origin, json={"name": "Grupo indevido"}), 403)
@@ -1161,6 +1164,76 @@ def verify_clients(settings, stored, password):
     print("PASS: arquivar, reativar e excluir clientes com impacto, senha do administrador e auditoria.")
 
 
+def synthetic_bf_pdf():
+    """Balanço Financeiro mínimo (texto posicionado), para testar a leitura sem o PDF real de um cliente."""
+    items = [(60, 560, "MUNICIPIO DE TESTE"), (60, 545, "EXERCICIO 2025"), (60, 530, "BALANCO FINANCEIRO"),
+             (60, 500, "ESPECIFICACAO"), (230, 500, "Nota"), (270, 500, "Exercicio Atual"),
+             (350, 500, "Exercicio Anterior"),
+             (440, 500, "ESPECIFICACAO"), (610, 500, "Nota"), (650, 500, "Exercicio Atual"),
+             (730, 500, "Exercicio Anterior")]
+    left = [(60, "RECEITA ORCAMENTARIA", "1.000,00", "900,00"), (70, "RECURSOS NAO VINCULADOS", "600,00", "500,00"),
+            (70, "RECURSOS VINCULADOS (EXCETO AO RPPS)", "400,00", "400,00"),
+            (60, "TRANSFERENCIAS FINANCEIRAS RECEBIDAS", "50,00", "40,00"),
+            (60, "RECEBIMENTOS EXTRA-ORCAMENTARIOS", "30,00", "20,00"),
+            (70, "INSCRICAO DE RESTOS A PAGAR", "30,00", "20,00"),
+            (60, "SALDOS DO EXERC. ANTERIOR", "200,00", "150,00"), (60, "TOTAL", "1.280,00", "1.110,00")]
+    right = [(440, "DESPESA ORCAMENTARIA", "950,00", "820,00"), (450, "RECURSOS NAO VINCULADOS", "550,00", "420,00"),
+             (450, "RECURSOS VINCULADOS (EXCETO AO RPPS)", "400,00", "400,00"),
+             (440, "TRANSFERENCIAS FINANCEIRAS CONCEDIDAS", "50,00", "40,00"),
+             (440, "PAGAMENTOS EXTRA-ORCAMENTARIOS", "20,00", "50,00"),
+             (450, "PAGAMENTOS DE RESTOS A PAGAR", "20,00", "50,00"),
+             (440, "SALDOS P/O EXERC. SEGUINTE", "260,00", "200,00"), (440, "TOTAL", "1.280,00", "1.110,00")]
+    for rows, base in ((left, 0), (right, 380)):
+        for index, (x, label, now, before) in enumerate(rows):
+            y = 480 - 14 * index
+            items += [(x, y, label), (270 + base, y, now), (350 + base, y, before)]
+    items += [(100, 300, "FULANO DE TAL"), (100, 288, "PREFEITO"), (500, 300, "BELTRANA DOS SANTOS"),
+              (500, 288, "CONTADORA"), (500, 276, "CRC N 012345/O-1")]
+    stream = "".join(f"BT /F1 7 Tf 1 0 0 1 {x} {y} Tm ({text}) Tj ET\n" for x, y, text in items).encode()
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents 4 0 R "
+               b"/Resources << /Font << /F1 5 0 R >> >> >>",
+               b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+               b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, offsets = io.BytesIO(), []
+    out.write(b"%PDF-1.4\n")
+    for number, body in enumerate(objects, 1):
+        offsets.append(out.tell())
+        out.write(b"%d 0 obj\n" % number + body + b"\nendobj\n")
+    xref = out.tell()
+    out.write(b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1))
+    out.write(b"".join(b"%010d 00000 n \n" % offset for offset in offsets))
+    out.write(b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref))
+    return out.getvalue()
+
+
+def synthetic_team_docx():
+    """Word mínimo com trechos grifados, como o modelo do time."""
+    W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+    def run(text, mark=False):
+        props = '<w:rPr><w:highlight w:val="cyan"/></w:rPr>' if mark else ""
+        return f'<w:r>{props}<w:t xml:space="preserve">{text}</w:t></w:r>'
+
+    def para(*runs):
+        return "<w:p>" + "".join(runs) + "</w:p>"
+
+    body = "".join([
+        para(run("Nome do órgão ou entidade:")), para(run("Nome do órgão", True)),
+        para(run("NOTA 1 – RECEITA ORÇAMENTÁRIA:")),
+        para(run("No exercício foi arrecadada a receita orçamentária de "), run("R$ ...........", True)),
+        para(run("OUTRAS INFORMAÇÕES:")), para(run("Observação: "), run("trecho sem regra .....", True)),
+    ])
+    document = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<w:document xmlns:w="{W}">'
+                f"<w:body>{body}<w:sectPr/></w:body></w:document>")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        archive.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        archive.writestr("word/document.xml", document)
+    return out.getvalue()
+
+
 def verify_balance_notes(settings, tenant, stored, password):
     """Notas explicativas (/api/notas) separadas da análise: valores puxados da análise, ficha, modelos, conferência,
     versões, exercício anterior e .docx. Também os valores digitados na análise sem IA (/api/balancos/{id}/valores)."""
@@ -1311,6 +1384,104 @@ def verify_balance_notes(settings, tenant, stored, password):
     print("PASS: notas explicativas próprias: valores da análise, ficha, modelos, conferência, versões e .docx.")
 
 
+def verify_team_templates(settings, tenant, stored, password):
+    """Modelo do time (Word com campos grifados) preenchido com o Balanço Financeiro em PDF lido sem IA (0033)."""
+    templates, path = "/api/notas-modelos", "/api/notas"
+    with operator() as db:
+        as_operator(db, "account", stored, tenant=tenant, username="fixture-tpl", name="Autora do modelo")
+        as_operator(db, "account", stored, tenant=tenant, username="fixture-tpl-peer", name="Colega do grupo")
+        as_operator(db, "municipality", tenant=tenant, ibge="2699901", name="Vila Teste")
+        as_operator(db, "assign", username="fixture-tpl", ibge="2699901", cnpj=None)
+        other = as_operator(db, "group", name="Grupo de fora dos modelos")
+        as_operator(db, "account", stored, tenant=other, username="fixture-tpl-out", name="Contador de fora")
+    with httpx.Client(**settings) as author, httpx.Client(**settings) as peer, \
+            httpx.Client(**settings) as outsider:
+        for client, name in ((author, "fixture-tpl"), (peer, "fixture-tpl-peer"), (outsider, "fixture-tpl-out")):
+            expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
+        mine, theirs = browser_headers(author), browser_headers(peer)
+        word = synthetic_team_docx()
+        query = {"nome": "BF do time", "arquivo": "modelo.docx", "demonstrativo": "bf"}
+
+        # Envio do modelo: campos grifados detectados e sugeridos; só .docx.
+        expect(author.post(templates, params=query, content=word), 403)
+        expect(author.post(templates, headers=mine, params={**query, "arquivo": "modelo.pdf"}, content=word), 415)
+        expect(author.post(templates, headers=mine, params=query, content=b"PK\x03\x04nada"), 422)
+        created = expect(author.post(templates, headers=mine, params=query, content=word), 201).json()
+        assert [field["content"] for field in created["fields"]][:2] == [
+            "{{info.nome_oficial}}", "{{bfa.receita_orcamentaria}}"], created["fields"]
+        assert created["pending"] == 1 and created["can_edit"]
+        listed = expect(peer.get(templates), 200).json()
+        assert [item["id"] for item in listed["templates"]] == [created["id"]] and not listed["templates"][0]["can_edit"]
+        assert any(item["key"] == "bfa.receita_orcamentaria" for item in listed["fields"])
+        assert expect(outsider.get(templates), 200).json()["templates"] == []
+        expect(outsider.get(f"{templates}/{created['id']}"), 404)
+        item = f"{templates}/{created['id']}"
+        assert expect(author.get(f"{item}/arquivo"), 200).content == word
+
+        # Conferência dos campos: autora ou liderança; colega só usa.
+        change = {"name": "BF do time", "statement": "bf",
+                  "fields": [{"id": "c3", "content": "Saldo final {{bfa.saldo_seguinte}}", "reviewed": True}]}
+        expect(peer.put(item, headers=theirs, json=change), 403)
+        expect(peer.delete(item, headers=theirs), 403)
+        saved = expect(author.put(item, headers=mine, json=change), 200).json()
+        assert saved["pending"] == 0 and saved["fields"][2]["content"] == "Saldo final {{bfa.saldo_seguinte}}"
+        assert saved["fields"][2]["placeholder"] == "trecho sem regra ....."
+
+        # Documento: ficha já sabe o município e a UF; PDF do Balanço Financeiro lido e assinaturas na ficha.
+        doc = expect(author.post(path, headers=mine, json={"ibge": "2699901", "year": 2025}), 200).json()
+        base = f"{path}/{doc['id']}"
+        assert doc["support"]["profile_defaults"] == {"municipio": "Vila Teste", "uf": "PE",
+                                                      "nome_oficial": "Município de Vila Teste - PE"}
+        fill = f"{base}/preencher/{created['id']}"
+        before = expect(author.get(fill), 200).json()
+        assert before["count"] == {"ok": 1, "completar": 2, "conferir": 0}, before["count"]
+        expect(author.post(f"{base}/bf", headers=mine, params={"arquivo": "bf.pdf"}, content=b"nada"), 415)
+        expect(author.post(f"{base}/bf", headers=mine, params={"arquivo": "bf.pdf"}, content=b"%PDF-1.4\nlixo"), 422)
+        expect(outsider.post(f"{base}/bf", headers=browser_headers(outsider), params={"arquivo": "bf.pdf"},
+                             content=synthetic_bf_pdf()), 404)
+        read = expect(author.post(f"{base}/bf", headers=mine, params={"arquivo": "bf.pdf"},
+                                  content=synthetic_bf_pdf()), 200).json()
+        assert read["has_bf"] and read["sources"]["bf"]["values"]["receita_orcamentaria"]["atual"] == 1000.0
+        assert read["profile"]["gestor_nome"] == "Fulano de Tal" and read["profile"]["contador_crc"] == "012345/O-1"
+        assert "documento" not in read["sources"]["bf"]["signatures"]["gestor"]
+        assert read["warnings"] == [] and set(read["profile_added"]) == {"gestor_nome", "gestor_cargo",
+                                                                          "contador_nome", "contador_crc"}
+        shown = expect(author.get(fill), 200).json()
+        texts = {field["id"]: field["text"] for field in shown["fields"]}
+        assert texts == {"c1": "Município de Vila Teste - PE", "c2": "R$ 1.000,00.", "c3": "Saldo final R$ 260,00"}, texts
+        assert shown["count"]["ok"] == 3
+
+        # Dados informados (FUNDEB) e ajuste por documento.
+        data = expect(author.put(f"{base}/dados", headers=mine,
+                                 json={"values": {"fundeb_fpm": 10.5, "fundeb_icms": 4.5, "fundeb_ipi": None}}),
+                      200).json()
+        assert data["sources"]["dados"] == {"fundeb_fpm": 10.5, "fundeb_icms": 4.5}
+        assert any(field["key"] == "dado.fundeb_total" and field["text"] == "R$ 15,00"
+                   for field in data["support"]["fields"])
+        expect(author.put(f"{base}/dados", headers=mine, json={"values": {"outra": 1}}), 422)
+        adjusted = expect(author.put(fill, headers=mine, json={"overrides": {"c1": "Câmara de {{info.municipio}}"}}),
+                          200).json()
+        assert adjusted["fields"][0]["text"] == "Câmara de Vila Teste" and adjusted["fields"][0]["override"]
+        expect(outsider.get(fill), 404)
+
+        # Word preenchido: sem grifo no que está pronto.
+        response = expect(author.get(f"{fill}/docx"), 200)
+        assert 'filename="NE-BF-vila-teste-2025.docx"' in response.headers["content-disposition"]
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            document = archive.read("word/document.xml").decode()
+        assert "Câmara de Vila Teste" in document and "R$ 1.000,00." in document and "highlight" not in document
+
+        # Sem o PDF, os valores voltam a faltar e continuam grifados no Word.
+        expect(author.delete(f"{base}/bf", headers=mine), 204)
+        with zipfile.ZipFile(io.BytesIO(expect(author.get(f"{fill}/docx"), 200).content)) as archive:
+            document = archive.read("word/document.xml").decode()
+        assert "highlight" in document and "[COMPLETAR" in document
+        expect(author.delete(item, headers=mine), 204)
+        expect(author.get(fill), 404)
+        expect(author.delete(base, headers=mine), 204)
+    print("PASS: modelos do time (Word grifado), leitura do Balanço Financeiro em PDF, dados informados e Word preenchido.")
+
+
 def verify_access_profiles(settings, group, password):
     """Perfil de diretor financeiro, padrões por perfil, ajustes por pessoa, chave geral e alertas (migração 0029)."""
     management = "/api/gestao"
@@ -1344,7 +1515,14 @@ def verify_access_profiles(settings, group, password):
 
         profile = expect(boss.get("/api/minhas-carteiras"), 200).json()
         assert profile["profile"] == "diretor-financeiro" and "team_lead" not in profile
-        assert {"consulta-pncp", "alertas-licitacoes", "prazos-licitacao", "solicitacoes"} <= set(profile["features"])
+        assert {"consulta-pncp", *BID_NOTIFICATIONS, "prazos-licitacao", "solicitacoes"} <= set(profile["features"])
+        # Catálogo de notificações: cada pessoa só vê os tipos liberados para ela, com a descrição de cada um.
+        boss_catalog = {item["topic"]: item for item in expect(boss.get("/api/perfil/notificacoes"), 200).json()["catalog"]}
+        plain_catalog = [item["topic"] for item in expect(accountant.get("/api/perfil/notificacoes"), 200).json()["catalog"]]
+        assert {"publications", "changes", "deadlines", "contracts", "requests", "notices", "suggestions"} <= set(boss_catalog)
+        assert "routines" not in boss_catalog and "test" not in boss_catalog
+        assert boss_catalog["publications"]["source"].startswith("PNCP") and not boss_catalog["publications"]["mandatory"]
+        assert plain_catalog == ["requests", "routines", "notices", "suggestions"], plain_catalog
         assert not {"analise-balancos", "notas-explicativas", "rotinas"} & set(profile["features"])
         assert expect(accountant.get("/api/minhas-carteiras"), 200).json()["profile"] == "contador"
         assert "consulta-pncp" not in features(accountant) and "analise-balancos" in features(accountant)
@@ -1363,6 +1541,10 @@ def verify_access_profiles(settings, group, password):
 
         data = expect(admin.get(matrix), 200).json()
         assert data["features"] == list(FEATURES)
+        assert data["kinds"]["notif-contrato"] == "notificacao" and data["kinds"]["rotinas"] == "funcao"
+        assert [item["topic"] for item in data["notifications"]] == [
+            "publications", "changes", "deadlines", "contracts", "requests", "routines", "notices", "suggestions"]
+        assert data["profiles"]["diretor-financeiro"]["notif-licitacao-nova"] and not data["profiles"]["contador"]["notif-contrato"]
         assert data["profiles"]["diretor-financeiro"]["consulta-pncp"] and not data["profiles"]["contador"]["consulta-pncp"]
         people = {row["username"]: row for row in data["people"]}
         assert people[director]["profile"] == "diretor-financeiro" and people[plain]["overrides"] == {}
@@ -1373,7 +1555,7 @@ def verify_access_profiles(settings, group, password):
         expect(admin.put(f"{matrix}/pessoas/{plain}/consulta-pncp", headers=ORIGIN, json={"enabled": True}), 409)
         put(admin, f"{matrix}/pessoas/{plain}/consulta-pncp", enabled=True)
         expect(accountant.get("/api/licitacoes", params=SEARCH), 200)
-        assert "consulta-pncp" in features(accountant) and "alertas-licitacoes" not in features(accountant)
+        assert "consulta-pncp" in features(accountant) and "notif-licitacao-nova" not in features(accountant)
         put(admin, f"{matrix}/pessoas/{director}/consulta-pncp", enabled=False)
         expect(boss.get("/api/licitacoes", params=SEARCH), 403)
         put(admin, f"{matrix}/pessoas/{director}/consulta-pncp", enabled=None)
@@ -1461,9 +1643,10 @@ def verify_org_chart(settings, group, password):
         users = {row["username"]: row for row in expect(admin.get("/api/gestao", params={"group_id": group}), 200).json()["users"]}
         assert users[director]["job_title"] == "Diretor financeiro"
 
-        # Presença: offline até o primeiro sinal; ativo = online; aberto sem uso = ausente; logout = offline.
+        # Presença: o login já conta como acesso (migração 0032, ausente até o primeiro sinal de uso);
+        # ativo = online; aberto sem uso = ausente; logout = offline com a hora do último acesso.
         chart = expect(boss.get("/api/organograma"), 200).json()
-        assert find(chart, plain)["presence"] == "offline" and find(chart, plain)["last_seen_at"] is None
+        assert find(chart, plain)["presence"] == "ausente" and find(chart, plain)["last_seen_at"] is None
         assert [p["username"] for p in chart["directors"]] == [director]
         assert find(chart, director)["job_title"] == "Diretor financeiro"
         assert all("fixture-general" != p["username"] for g in chart["groups"] for p in g["leads"] + g["members"])
@@ -1552,7 +1735,7 @@ def verify_director_scope(settings, group_b, password):
         assert ficha["clients"] == ["Fundo Municipal de Saúde · Prefeitura Diretoria"]
 
         # Sem a função de alertas de licitação, o diretor deixa de receber (o contador segue recebendo).
-        expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/alertas-licitacoes", headers=browser_headers(admin),
+        expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/notif-licitacao-nova", headers=browser_headers(admin),
                          json={"enabled": False}), 204)
         with operator() as db:
             db.execute("SELECT naap_auth.notifier_ingest(%s)",
@@ -1560,7 +1743,7 @@ def verify_director_scope(settings, group_b, password):
             got = {row[0] for row in db.execute("SELECT username FROM naap_auth.alert WHERE dedupe_key = %s",
                                                 ("pub:00000000000909-1-000002/2026",)).fetchall()}
             assert owner in got and director not in got
-        expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/alertas-licitacoes", headers=browser_headers(admin),
+        expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/notif-licitacao-nova", headers=browser_headers(admin),
                          json={"enabled": None}), 204)
     print("PASS: diretor financeiro sem carteira (alertas e panorama de todos os grupos, ficha e permissão).")
 
@@ -1695,6 +1878,7 @@ def main():
     verify_backup(settings, password)
     verify_clients(settings, stored, password)
     verify_balance_notes(settings, a, stored, password)
+    verify_team_templates(settings, a, stored, password)
     verify_access_profiles(settings, a, password)
     verify_org_chart(settings, a, password)
     verify_director_scope(settings, b, password)

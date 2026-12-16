@@ -1,18 +1,14 @@
-// Notificações da carteira: o que acompanhar no PNCP e na equipe, e por quais canais receber.
+// Notificações da conta: o catálogo (migração 0034) diz quais tipos estão liberados para a pessoa e o que
+// cada um representa; aqui ela escolhe quais deles quer e por quais canais receber.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BellRing, Hash, Link2, Mail, MessageCircle, Save, Send, Unlink } from "lucide-react";
 import { api } from "../api.js";
-import { canUse, useProfile } from "../App.jsx";
+import { useProfile } from "../App.jsx";
 import { Badge, Button, Callout, Card, LoadingCard, timeAgo, useToast } from "./ui.jsx";
 
-export const TOPICS = [
-  ["publications", "Novas licitações", "Toda licitação publicada no PNCP pelos órgãos e municípios da sua carteira."],
-  ["changes", "Alterações e situação", "Retificações, novos documentos, suspensão, revogação ou anulação."],
-  ["deadlines", "Prazo de propostas", "Lembrete antes do encerramento do recebimento de propostas."],
-  ["contracts", "Contratos publicados", "Novos contratos dos órgãos da carteira: fornecedor, valor e vigência."],
-  ["notices", "Avisos da equipe", "Avisos publicados pela liderança e pela administração."],
-  ["requests", "Solicitações recebidas", "Quando um colega pede informações sobre um cliente seu."],
-];
+// Tipos com escolha da pessoa (liga/desliga e canais externos). Os demais tipos liberados chegam sempre ao sino.
+const CHOICES = ["publications", "changes", "deadlines", "contracts", "notices", "requests"];
+const BID_TOPICS = ["publications", "changes", "deadlines", "contracts"];
 const SHORT = { publications: "Licitações", changes: "Alterações", deadlines: "Prazos", contracts: "Contratos", notices: "Avisos", requests: "Solicitações" };
 
 const CHANNELS = [
@@ -32,8 +28,6 @@ function formOf(data) {
   return { preferences: { ...data.preferences }, channels };
 }
 
-// Alertas de licitação dependem da função "alertas-licitacoes"; solicitações, da função "solicitacoes".
-const BID_TOPICS = ["publications", "changes", "deadlines", "contracts"];
 // O diretor financeiro não tem carteira: acompanha todos os clientes atendidos pelos grupos.
 const COMPANY_HINTS = {
   publications: "Toda licitação publicada no PNCP pelos municípios e órgãos atendidos pela empresa, em todos os grupos.",
@@ -44,9 +38,6 @@ export default function NotificationSettings() {
   const toast = useToast();
   const profile = useProfile();
   const company = profile.role === "diretor";
-  const topics = TOPICS.filter(([key]) => (BID_TOPICS.includes(key) ? canUse(profile, "alertas-licitacoes")
-    : key === "requests" ? canUse(profile, "solicitacoes") : true))
-    .map(([key, label, hint]) => [key, label, (company && COMPANY_HINTS[key]) || hint]);
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
   const [error, setError] = useState("");
@@ -132,29 +123,36 @@ export default function NotificationSettings() {
 
   const { preferences: prefs } = form;
   const monitor = data.monitor;
+  const catalog = data.catalog ?? [];
+  const topics = catalog.filter((item) => CHOICES.includes(item.topic))
+    .map((item) => [item.topic, item.name, (company && COMPANY_HINTS[item.topic]) || item.description, item]);
+  const always = catalog.filter((item) => !CHOICES.includes(item.topic));
+  const channelTopics = topics.filter(([, , , item]) => item.external);
+  const bids = topics.some(([key]) => BID_TOPICS.includes(key));
 
   return (
     <Card
-      title={company ? "Notificações de licitações" : "Notificações da carteira"}
+      title="Notificações"
       description={company
         ? "Receba as licitações e os contratos de todos os clientes da empresa assim que saírem no PNCP."
-        : "Receba as novidades dos seus clientes assim que saírem no PNCP, sem precisar consultar o portal."}
+        : "Escolha, entre as notificações liberadas para você, o que receber e por quais canais."}
       action={<BellRing size={20} className="subtle" aria-hidden="true" />}
     >
       <div className="stack" style={{ gap: 24 }}>
-        <p className="subtle" style={{ fontSize: 13 }}>
+        {bids && <p className="subtle" style={{ fontSize: 13 }}>
           {monitor.running ? "Verificando o PNCP agora…"
             : monitor.last_collect_at ? `Última verificação no PNCP ${timeAgo(monitor.last_collect_at)}. O portal é consultado a cada 20 minutos.`
               : `O monitor consulta o PNCP a cada 20 minutos para os municípios e órgãos ${company ? "atendidos pela empresa" : "da sua carteira"}.`}
-        </p>
+        </p>}
 
         <section aria-labelledby="notify-what">
           <h3 id="notify-what" className="overline" style={{ marginBottom: 4 }}>O que acompanhar</h3>
-          {topics.map(([key, label, hint]) => (
+          {topics.map(([key, label, hint, item]) => (
             <div key={key} className="pref-row">
               <label htmlFor={`topic-${key}`} className="grow">
                 <strong>{label}</strong>
                 <span>{hint}</span>
+                <small className="subtle notify-source">Fonte: {item.source} · {item.frequency}</small>
               </label>
               {key === "deadlines" && prefs.deadlines && (
                 <select className="select compact" aria-label="Antecedência do lembrete" value={prefs.deadline_days} onChange={(event) => setPref("deadline_days", Number(event.target.value))}>
@@ -164,7 +162,20 @@ export default function NotificationSettings() {
               <input id={`topic-${key}`} type="checkbox" role="switch" className="switch" checked={prefs[key]} onChange={(event) => setPref(key, event.target.checked)} />
             </div>
           ))}
-          <p className="subtle" style={{ fontSize: 13, marginTop: 8 }}>Os alertas ativados sempre aparecem no sino do topo da tela.</p>
+          {always.map((item) => (
+            <div key={item.topic} className="pref-row">
+              <div className="grow">
+                <strong>{item.name}</strong>
+                <span>{item.description}</span>
+                <small className="subtle notify-source">Fonte: {item.source} · {item.frequency}</small>
+              </div>
+              <Badge tone="neutral">Sempre no sino</Badge>
+            </div>
+          ))}
+          <p className="subtle" style={{ fontSize: 13, marginTop: 8 }}>
+            Os alertas ativados sempre aparecem no sino do topo da tela. Aqui só aparecem as notificações liberadas
+            para você; se precisar de outra (por exemplo, licitações), peça à administração.
+          </p>
         </section>
 
         <section aria-labelledby="notify-where">
@@ -226,9 +237,9 @@ export default function NotificationSettings() {
                   {ready && (
                     <>
                       <div className="chips" role="group" aria-label={`Alertas enviados por ${channel.label}`}>
-                        {topics.map(([topic]) => (
+                        {channelTopics.map(([topic, label]) => (
                           <button key={topic} type="button" className="chip" aria-pressed={value.topics.includes(topic)} disabled={!prefs[topic]} onClick={() => toggleTopic(channel.key, topic)}>
-                            {SHORT[topic]}
+                            {SHORT[topic] ?? label}
                           </button>
                         ))}
                       </div>
