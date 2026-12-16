@@ -29,7 +29,8 @@ class Strict(BaseModel):
 
 
 class NoticeIn(Strict):
-    kind: Literal["licitacao", "prazo", "servico", "geral", "manutencao", "novidade", "atualizacao"]
+    kind: Literal["licitacao", "prazo", "servico", "geral", "manutencao", "indisponibilidade", "novidade", "atualizacao",
+                  "ferramenta"]
     severity: Literal["info", "atencao", "critico"] = "info"
     title: Short
     body: Long = ""
@@ -38,6 +39,10 @@ class NoticeIn(Strict):
                                            pattern=r"^(https://\S{3,500})?$")] = ""
     due_on: date | None = None
     group_id: UUID | None = None
+
+
+# Comunicados do sistema: só a administração geral publica (e ela publica só estes, migração 0038).
+SYSTEM_KINDS = {"manutencao", "indisponibilidade", "novidade", "atualizacao", "ferramenta"}
 
 
 class RequestIn(Strict):
@@ -113,6 +118,9 @@ def create_notice(payload: NoticeIn, session: Session, request: Request):
     writing(request, session)
     data = Jsonb(payload.model_dump(mode="json", exclude={"group_id"}))
     if session.general:
+        if payload.kind not in SYSTEM_KINDS:
+            raise HTTPException(422, "A administração publica só comunicados do sistema: manutenção, indisponibilidade, "
+                                     "novidade, atualização ou ferramentas.")
         return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_notice_create(%s, %s, %s)",
                     session.digest, payload.group_id, data)
     member(session)

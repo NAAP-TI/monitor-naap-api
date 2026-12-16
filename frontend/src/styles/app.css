@@ -1162,3 +1162,64 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .map-directors li { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s4) var(--s2) var(--s2); border-radius: var(--r-pill); background: var(--gold-100); }
 .map-directors li.hit { outline: 2px solid var(--gold-600); }
 .map-directors .map-member-name { display: grid; }
+
+/* ---------- Área do administrador geral: central técnica (grafite + verde-água) ---------- */
+.app.role-admin .sidebar {
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgba(45, 180, 150, .2), transparent 60%),
+    linear-gradient(180deg, #151b21, #0d1115);
+}
+.app.role-admin .emblem { background: linear-gradient(145deg, #3cc7a4, #17705d 70%); }
+.app.role-admin .nav-link[aria-current="page"] { background: rgba(60, 199, 164, .2); }
+.app.role-admin .nav-group .overline { color: rgba(196, 226, 219, .58); }
+.app.role-admin .sidebar .badge.admin { background: #3cc7a4; color: #0d1115; }
+.app.role-admin .tabbar a[aria-current="page"] { color: #17705d; background: #e3f4ef; }
+.app.role-admin .metric-icon:not(.gold):not(.info):not(.success):not(.danger) { background: #e6eeec; color: #1f5f52; }
+.app.role-admin .table .primary-cell .metric-icon { color: #1f5f52; }
+.hero.console { background: linear-gradient(135deg, #0d1115 0%, #17232a 55%, #1d4a44 100%); }
+.hero.console::after { background: radial-gradient(closest-side, rgba(60, 199, 164, .28), transparent); }
+.hero.console .overline { display: inline-flex; align-items: center; gap: 6px; color: #6fe0c2; font-family: var(--font-mono); letter-spacing: .06em; }
+.hero.console p { color: #c9dcd7; }
+.hero-link { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: #fff; font: inherit; font-weight: 700; cursor: pointer; padding: 8px 4px; }
+.hero-link:hover { text-decoration: underline; }
+.hero-stamp { color: rgba(201, 220, 215, .7); font-size: 12px; }
+
+.status-dot { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; vertical-align: 1px; background: var(--neutral); box-shadow: 0 0 0 3px var(--neutral-bg); }
+.status-dot.ok { background: var(--success); box-shadow: 0 0 0 3px var(--success-bg); }
+.status-dot.atencao { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-bg); }
+.status-dot.falha { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-bg); }
+.job-row { align-items: flex-start; padding-top: var(--s4); padding-bottom: var(--s4); }
+.job-row > .badge { flex: none; }
+.job-error { display: block; margin-top: 6px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--danger-bg); color: var(--danger-fg); font-size: 12.5px; overflow-wrap: anywhere; }
+.card-foot { padding: var(--s3) var(--s5); border-top: 1px solid var(--border-subtle); font-size: 13px; }
+.mini-title { margin: var(--s4) 0 var(--s2); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+.facts { display: grid; gap: 0; margin: 0; }
+.facts > div { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: var(--s3); padding: 9px 0; border-top: 1px solid var(--border-subtle); font-size: 14px; }
+.facts > div:first-child { border-top: 0; padding-top: 0; }
+.facts dt { color: var(--text-3); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.table-sizes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.table-sizes li { display: flex; justify-content: space-between; gap: var(--s3); }
+.table-sizes li span:last-child { color: var(--text-3); white-space: nowrap; }
+.finding { position: relative; align-items: flex-start; padding-left: var(--s6); }
+.finding-bar { position: absolute; left: 0; top: 12px; bottom: 12px; width: 4px; border-radius: 0 4px 4px 0; background: var(--info); }
+.finding.warning .finding-bar { background: var(--warning); }
+.finding.danger .finding-bar { background: var(--danger); }
+.log-table .nowrap { white-space: nowrap; }
+.log-table .job-error { margin: 0; }
+
+/* Entradas por dia: colunas finas, falhas com textura além da cor (leitura sem depender de cor). */
+.login-chart { margin: 0; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: var(--s4); font-size: 12.5px; color: var(--text-2); margin-bottom: var(--s3); }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.swatch.ok, .login-bars .ok { background: var(--success); }
+.swatch.fail, .login-bars .fail { background: repeating-linear-gradient(45deg, var(--danger) 0 3px, #ef6b60 3px 5px); }
+.login-bars { display: grid; grid-template-columns: repeat(14, 1fr); align-items: end; gap: 6px; height: 120px; margin: 0; padding: 0 0 2px; list-style: none; border-bottom: 1px solid var(--border); }
+.login-bars li { position: relative; display: grid; grid-template-rows: 1fr auto; height: 100%; align-items: end; justify-items: center; cursor: default; }
+.login-bars .bar-col { display: flex; flex-direction: column; gap: 2px; width: min(100%, 14px); min-height: 0; }
+.login-bars .bar-col > span { display: block; min-height: 3px; border-radius: 4px 4px 0 0; }
+.login-bars .bar-col > span + span { border-radius: 0; }
+.login-bars small { position: absolute; bottom: -20px; font-size: 10.5px; color: var(--text-3); }
+.login-bars li:hover .stack { filter: brightness(1.08); outline: 2px solid var(--surface); }
+.login-chart { padding-bottom: 20px; }

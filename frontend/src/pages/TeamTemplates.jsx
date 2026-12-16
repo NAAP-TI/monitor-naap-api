@@ -1,6 +1,6 @@
-// Notas no modelo do time: o contador envia o relatório em PDF (hoje, o Balanço Financeiro) e o Word padrão do grupo,
+// Notas no modelo do time: o contador envia o relatório em PDF ou Word (hoje, o Balanço Financeiro) e o modelo do grupo,
 // com os campos a preencher grifados. O sistema identifica o cliente e o exercício pelo cabeçalho, lê os valores sem
-// IA, confere as somas e preenche o Word. O que não está no relatório (ex.: deduções do FUNDEB) é pedido numa lista
+// IA, confere as somas e preenche o Word. Cliente fora da carteira também vale (identificado pelo IBGE e pelo nome). O que não está no relatório (ex.: deduções do FUNDEB) é pedido numa lista
 // curta; o que faltar continua grifado no Word.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -17,6 +17,7 @@ import {
 import { FieldPicker, NOTES, decimal, parseAmount } from "./BalanceNotes.jsx";
 
 export const TEMPLATES = "/api/notas-modelos";
+const REPORT = /\.(pdf|docx?|odt|rtf)$/i;
 const STATEMENTS = {
   bf: "Balanço Financeiro", bp: "Balanço Patrimonial", bo: "Balanço Orçamentário", dvp: "DVP", dfc: "DFC", geral: "Geral",
 };
@@ -55,7 +56,7 @@ export function QuickFill() {
   const ensureTemplate = async () => {
     if (!docx) return current.id;
     setBusy("Lendo o modelo do time…");
-    const query = new URLSearchParams({ nome: docx.name.replace(/\.docx$/i, "").slice(0, 120), demonstrativo: "bf", arquivo: docx.name });
+    const query = new URLSearchParams({ nome: docx.name.replace(/\.(docx|doc|odt|rtf)$/i, "").slice(0, 120), demonstrativo: "bf", arquivo: docx.name });
     const item = await api(`${TEMPLATES}?${query}`, { method: "POST", file: docx });
     setDocx(null);
     setSelected(item.id);
@@ -104,7 +105,7 @@ export function QuickFill() {
   };
 
   const pick = (files) => {
-    const chosen = [...files].filter((file) => /\.pdf$/i.test(file.name)).slice(0, 60);
+    const chosen = [...files].filter((file) => REPORT.test(file.name)).slice(0, 60);
     if (files.length > 60) toast("Até 60 relatórios por lote. Os demais ficaram de fora.", "error");
     setPdfs(chosen);
     setPending(null);
@@ -120,8 +121,8 @@ export function QuickFill() {
         <button type="button" className={`quick-slot${pdfs.length ? " ready" : ""}`} onClick={() => pdfInput.current.click()}>
           <FileText size={22} aria-hidden="true" />
           <span>
-            <strong>1. Relatórios em PDF</strong>
-            <span className="subtle">{pdfs.length === 1 ? pdfs[0].name : many ? `${pdfs.length} relatórios: ${pdfs.slice(0, 3).map((file) => file.name).join(", ")}${pdfs.length > 3 ? "…" : ""}` : "Balanço Financeiro (Anexo 13). Pode selecionar vários clientes de uma vez."}</span>
+            <strong>1. Relatórios (PDF ou Word)</strong>
+            <span className="subtle">{pdfs.length === 1 ? pdfs[0].name : many ? `${pdfs.length} relatórios: ${pdfs.slice(0, 3).map((file) => file.name).join(", ")}${pdfs.length > 3 ? "…" : ""}` : "Balanço Financeiro (Anexo 13), de qualquer município ou entidade. Pode selecionar vários de uma vez."}</span>
           </span>
           {pdfs.length ? <CircleCheck size={18} className="ok" aria-hidden="true" /> : <Upload size={18} aria-hidden="true" />}
         </button>
@@ -133,25 +134,25 @@ export function QuickFill() {
               <select className="select quick-select" aria-label="Modelo usado" value={current.id} onChange={(event) => setSelected(event.target.value)}>
                 {templates.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.count} campos)</option>)}
               </select>
-            ) : <span className="subtle">{current ? `${current.name} (${current.count} campos)` : "O .docx padrão com os campos a preencher grifados."}</span>}
+            ) : <span className="subtle">{current ? `${current.name} (${current.count} campos)` : "O Word padrão (.docx, .doc, .odt ou .rtf) com os campos a preencher grifados."}</span>}
             <button type="button" className="link" onClick={() => docxInput.current.click()}>{current || docx ? "Enviar outro modelo" : "Escolher o Word"}</button>
           </span>
           {docx || current ? <CircleCheck size={18} className="ok" aria-hidden="true" /> : <Upload size={18} aria-hidden="true" />}
         </div>
       </div>
-      <input ref={pdfInput} type="file" accept=".pdf,application/pdf" multiple hidden onChange={(event) => { pick(event.target.files); event.target.value = ""; }} />
-      <input ref={docxInput} type="file" accept=".docx" hidden onChange={(event) => { setDocx(event.target.files[0] ?? null); event.target.value = ""; }} />
+      <input ref={pdfInput} type="file" accept=".pdf,.doc,.docx,.odt,.rtf" multiple hidden onChange={(event) => { pick(event.target.files); event.target.value = ""; }} />
+      <input ref={docxInput} type="file" accept=".docx,.doc,.odt,.rtf" hidden onChange={(event) => { setDocx(event.target.files[0] ?? null); event.target.value = ""; }} />
 
       {pending ? (
         <form className="quick-pending" onSubmit={runOne}>
           <Callout tone="warning">
             Li <strong>{pending.header?.entidade || "o relatório"}</strong>{pending.year ? `, exercício ${pending.year}` : ""}. {pending.reason}
           </Callout>
-          <ClientChoice clients={clients} year={pending.year} busy={!!busy} />
+          <ClientChoice clients={clients} options={pending.options} year={pending.year} busy={!!busy} />
         </form>
       ) : !rows && (
         <div className="quick-run">
-          {busy ? <span className="subtle">{busy}</span> : <span className="subtle">A leitura não usa IA e os PDFs não ficam guardados, só os valores lidos.</span>}
+          {busy ? <span className="subtle">{busy}</span> : <span className="subtle">A leitura não usa IA e os relatórios não ficam guardados, só os valores lidos.</span>}
           <Button variant="primary" icon={Wand2} loading={!!busy} disabled={!pdfs.length || (!docx && !current)} onClick={() => (many ? runMany() : runOne())}>
             {many ? `Preencher ${pdfs.length} notas` : "Preencher notas"}
           </Button>
@@ -179,7 +180,7 @@ async function readReport(file, client, year) {
 async function fillRow(row, template, client, year) {
   try {
     const result = await readReport(row.file, client, year);
-    if (!result.identified) return { ...row, state: "escolher", reason: result.reason, header: result.header, year: result.year };
+    if (!result.identified) return { ...row, state: "escolher", reason: result.reason, header: result.header, year: result.year, options: result.options };
     sessionStorage.setItem(CHOSEN + result.id, template);
     const fill = await api(`${NOTES}/${result.id}/preencher/${template}`);
     return { ...row, state: "pronto", id: result.id, client: result.client, year: result.year, created: result.created,
@@ -189,14 +190,22 @@ async function fillRow(row, template, client, year) {
   }
 }
 
-function ClientChoice({ clients, year, busy }) {
+// Escolha do cliente quando o cabeçalho não basta: os da carteira e, se houver, os de fora que combinam com o relatório.
+function ClientChoice({ clients, options = [], year, busy }) {
   const thisYear = new Date().getFullYear();
   return (
     <div className="quick-choose">
       <Field label="Cliente">
-        <select name="client" className="select" required defaultValue="">
+        <select name="client" className="select" required defaultValue={options.length === 1 ? options[0].key : ""}>
           <option value="" disabled>Escolha o cliente</option>
-          {clients.map((client) => <option key={client.value} value={client.value}>{client.label}</option>)}
+          {options.length > 0 && (
+            <optgroup label="Lidos do relatório (fora da carteira)">
+              {options.map((option) => <option key={option.key} value={option.key}>{option.name}</option>)}
+            </optgroup>
+          )}
+          <optgroup label="Sua carteira">
+            {clients.map((client) => <option key={client.value} value={client.value}>{client.label}</option>)}
+          </optgroup>
         </select>
       </Field>
       <Field label="Exercício">
@@ -274,7 +283,7 @@ function BatchPanel({ rows, busy, clients, onRow, onClear }) {
             </div>
             {fixing === row.key && (
               <form className="quick-pending" onSubmit={(event) => retry(event, row)}>
-                <ClientChoice clients={clients} year={row.year} busy={row.state === "lendo"} />
+                <ClientChoice clients={clients} options={row.options} year={row.year} busy={row.state === "lendo"} />
               </form>
             )}
           </li>
@@ -347,8 +356,8 @@ function UploadDialog({ onClose, onDone }) {
     <Dialog title="Enviar modelo do time" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit" form="template-form" icon={Upload} loading={busy} disabled={!file}>Enviar</Button></>}>
       <form id="template-form" className="stack" onSubmit={submit}>
-        <Field label="Arquivo do Word (.docx)" hint="O modelo padrão, com os campos a preencher grifados com o marca-texto. Até 5 MB.">
-          <input className="input" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required
+        <Field label="Arquivo do Word (.docx, .doc, .odt ou .rtf)" hint="O modelo padrão, com os campos a preencher grifados com o marca-texto. Até 5 MB.">
+          <input className="input" type="file" accept=".docx,.doc,.odt,.rtf" required
             onChange={(event) => setFile(event.target.files[0] ?? null)} />
         </Field>
         <Field label="Nome do modelo">
@@ -359,7 +368,7 @@ function UploadDialog({ onClose, onDone }) {
             {Object.entries(STATEMENTS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </Field>
-        <p className="subtle">Por enquanto o sistema lê o Balanço Financeiro (Anexo 13) em PDF. Nos outros demonstrativos, os campos usam a ficha da entidade e os dados informados.</p>
+        <p className="subtle">Por enquanto o sistema lê o Balanço Financeiro (Anexo 13), em PDF ou Word. Nos outros demonstrativos, os campos usam a ficha da entidade e os dados informados.</p>
         {error && <Callout tone="danger">{error}</Callout>}
       </form>
     </Dialog>
@@ -506,7 +515,7 @@ export function TeamFill({ doc, onDoc }) {
     return (
       <Card>
         <Empty title="O grupo ainda não tem modelo">
-          Na página inicial das Notas explicativas, envie o relatório em PDF junto com o Word padrão do time.
+          Na página inicial das Notas explicativas, envie o relatório (PDF ou Word) junto com o Word padrão do time.
         </Empty>
       </Card>
     );
@@ -576,7 +585,7 @@ function FillView({ doc, onDoc, templates, template, onTemplate }) {
   );
 }
 
-// Linha do relatório lido: arquivo, entidade, exercício, somas e troca do PDF.
+// Linha do relatório lido: arquivo, entidade, exercício, somas e troca do relatório.
 function ReportLine({ doc, onDoc }) {
   const toast = useToast();
   const input = useRef(null);
@@ -608,15 +617,15 @@ function ReportLine({ doc, onDoc }) {
 
   return (
     <div className="fill-report">
-      <input ref={input} type="file" accept=".pdf,application/pdf" hidden onChange={(event) => send(event.target.files[0])} />
+      <input ref={input} type="file" accept=".pdf,.doc,.docx,.odt,.rtf" hidden onChange={(event) => send(event.target.files[0])} />
       {!bf ? (
-        <Callout tone="info">Este documento ainda não tem relatório. <Button size="sm" icon={FileUp} loading={busy} onClick={() => input.current.click()}>Enviar PDF</Button></Callout>
+        <Callout tone="info">Este documento ainda não tem relatório. <Button size="sm" icon={FileUp} loading={busy} onClick={() => input.current.click()}>Enviar relatório</Button></Callout>
       ) : (
         <>
           <p className="row" style={{ gap: 8, margin: 0 }}>
             <FileText size={16} aria-hidden="true" />
             <span className="grow"><strong>{bf.file_name}</strong> <span className="subtle">· {bf.header?.entidade}{bf.header?.exercicio ? ` · ${bf.header.exercicio}` : ""} · lido {formatDateTime(bf.read_at)}</span></span>
-            <Button size="sm" variant="ghost" icon={FileUp} loading={busy} onClick={() => input.current.click()}>Trocar PDF</Button>
+            <Button size="sm" variant="ghost" icon={FileUp} loading={busy} onClick={() => input.current.click()}>Trocar relatório</Button>
           </p>
           {failed.length > 0 ? (
             <Callout tone="warning">

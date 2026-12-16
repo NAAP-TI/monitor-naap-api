@@ -12,6 +12,7 @@ import { NoticeItem, activeSystem, isSystem } from "./Notices.jsx";
 import { TOOL_LIST } from "./Tools.jsx";
 import { ActivityItem } from "./admin/Activity.jsx";
 import { BidRow } from "./BidAgenda.jsx";
+import Console from "./admin/Console.jsx";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const greeting = () => {
@@ -203,7 +204,8 @@ function MemberHome() {
   );
 }
 
-function AdminHome() {
+// Visão da operação (grupos, pessoas e carteiras): a home do admin agora é a Central técnica (admin/Console.jsx).
+export function AdminOverview() {
   const profile = useProfile();
   const { navigate } = useRouter();
   const data = useLoad(() => api("/api/gestao/visao-geral"));
@@ -217,15 +219,15 @@ function AdminHome() {
     <div className="page">
       <div>
         <Hero
-          overline={`Administração geral · ${longDate()}`}
-          title={`${greeting()}, ${displayName(profile.account).split(" ")[0]}.`}
+          overline={`Visão da operação · ${longDate()}`}
+          title="Grupos, pessoas e carteiras"
           actions={<>
             {people === 0
               ? <Link to="/gestao/mapa" className="btn highlight lg"><Network size={18} aria-hidden="true" /> Montar o Mapa de grupos</Link>
               : clients === 0
                 ? <Link to="/gestao/estrutura" className="btn highlight lg"><Landmark size={18} aria-hidden="true" /> Cadastrar clientes</Link>
                 : <Link to="/gestao/pessoas" className="btn highlight lg"><Users size={18} aria-hidden="true" /> Gerenciar pessoas</Link>}
-            <Link to="/avisos">Publicar aviso geral</Link>
+            <Link to="/avisos">Publicar comunicado do sistema</Link>
           </>}
         >
           {!data.data ? null
@@ -390,5 +392,5 @@ function DirectorHome() {
 
 export default function Home() {
   const { role } = useProfile();
-  return role === "admin" ? <AdminHome /> : role === "diretor" ? <DirectorHome /> : <MemberHome />;
+  return role === "admin" ? <Console /> : role === "diretor" ? <DirectorHome /> : <MemberHome />;
 }

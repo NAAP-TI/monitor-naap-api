@@ -350,7 +350,7 @@ Custo: cada análise faz duas chamadas ao `claude-opus-5-5` (US$ 4 por milhão d
 SELECT client_name, fiscal_year, status, feedback, feedback_comment, usage FROM naap_auth.balance_analysis ORDER BY created_at DESC;
 ```
 
-Sem a chave, a análise continua útil: **Digitar os valores** conclui a análise sem IA (`model = 'regras'`), sem nada sair do servidor. As notas explicativas ficam na ferramenta própria **Notas explicativas** (`/notas`, migração 0028, chave `notas-explicativas` em Ferramentas), que puxa os valores da análise do mesmo cliente e exercício, ou recebe os valores digitados, e não usa IA. Exportam para Word (`.docx`) e imprimem em PDF pelo navegador. Na aba **Modelo do time** (migração 0033), o contador preenche o Word padrão do grupo (campos grifados) a partir do Balanço Financeiro em PDF, lido sem IA; o PDF não fica guardado. Esta versão acrescentou `pypdf` em `backend/mvp/requirements.txt`. O botão **Baixar PDF** (e o lote em PDF) converte o mesmo Word com o LibreOffice sem interface instalado na imagem (`backend/mvp/pdf_export.py`, até 2 conversões ao mesmo tempo, área temporária `tmpfs /tmp` no `compose.mvp.yaml`). Como o Dockerfile e o compose mudaram, rode `pwsh -File .\infrastructure\homolog\setup-runner.ps1` antes do push (§3). Sem o LibreOffice, o PDF responde 503 e o Word continua funcionando. Para ver o uso:
+Sem a chave, a análise continua útil: **Digitar os valores** conclui a análise sem IA (`model = 'regras'`), sem nada sair do servidor. As notas explicativas ficam na ferramenta própria **Notas explicativas** (`/notas`, migração 0028, chave `notas-explicativas` em Ferramentas), que puxa os valores da análise do mesmo cliente e exercício, ou recebe os valores digitados, e não usa IA. Exportam para Word (`.docx`) e imprimem em PDF pelo navegador. Na aba **Modelo do time** (migração 0033), o contador preenche o Word padrão do grupo (campos grifados) a partir do Balanço Financeiro em PDF, lido sem IA; o PDF não fica guardado. Esta versão acrescentou `pypdf` em `backend/mvp/requirements.txt`. O botão **Baixar PDF** (e o lote em PDF) converte o mesmo Word com o LibreOffice sem interface instalado na imagem (`backend/mvp/pdf_export.py`, até 2 conversões ao mesmo tempo, área temporária `tmpfs /tmp` no `compose.mvp.yaml`). Como o Dockerfile e o compose mudaram, rode `pwsh -File .\infrastructure\homolog\setup-runner.ps1` antes do push (§3). Sem o LibreOffice, o PDF responde 503 e o Word continua funcionando. Desde a migração 0037 o relatório também pode ser enviado em Word (.docx, .doc, .odt, .rtf) e o modelo do time em .docx, .doc, .odt ou .rtf; esses formatos passam pelo mesmo LibreOffice (sem ele, 503). O relatório de município ou entidade fora da carteira também gera as notas (aparece como "fora da carteira" na lista). Para ver o uso:
 
 ```sql
 SELECT coalesce(model, '—') AS modo, count(*) FROM naap_auth.balance_analysis WHERE status = 'concluida' GROUP BY 1;
@@ -425,3 +425,17 @@ A primeira carga não gera alertas (é a linha de base); os alertas começam no 
 
 **Fora desta versão (pago):** caixa postal do e-CAC, situação fiscal na Receita/PGFN e certidões pela API do Integra Contador (Serpro), que exige contrato, e-CNPJ A1 do escritório e autorização de cada município no e-CAC. A CND federal pelo site público tem captcha e não pode ser automatizada.
 
+## 12. Central técnica e logs do administrador (migração 0038)
+
+Ao entrar como administrador geral, a tela inicial é a **Central técnica**: rotinas e coletores (PNCP, envio de notificações, backup agendado, CAUC, Siconfi, fila de balanços) com último sucesso e último erro, entradas no sistema dos últimos 14 dias, notificações por canal, banco, backups, consumo de IA e pontos de atenção. A visão antiga de grupos e pessoas ficou em **Visão da operação**. **Logs técnicos** lista acessos, envios e ações administrativas.
+
+O registro de entradas e das rotinas internas começa com esta versão: logo após o deploy os painéis mostram "sem registro" até a primeira execução (coleta PNCP em minutos, backup no próximo ciclo). Entradas ficam guardadas 90 dias.
+
+Novo administrador (Gestão > Administradores) recebe senha provisória por padrão ("Alterar senha ao logar"); até trocar em Meu perfil, a Gestão responde 403. O botão **Acesso** redefine a senha de outro administrador; a própria continua em Meu perfil.
+
+Comunicados do administrador só aceitam tipos de sistema (manutenção, indisponibilidade, novidade, atualização, ferramentas) e vão para todos os usuários.
+
+```sql
+SELECT job, last_ok_at, last_error, last_error_at, runs_ok, runs_failed FROM naap_auth.job_run;
+SELECT occurred_at, username, area, outcome, via, client_ip FROM naap_auth.login_event ORDER BY occurred_at DESC LIMIT 30;
+```

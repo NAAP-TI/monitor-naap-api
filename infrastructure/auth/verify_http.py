@@ -241,8 +241,15 @@ def verify_general_admin(settings, foreign_group, stored, password):
         system = expect(admin.post("/api/avisos", headers=browser_headers(admin), json={
             **notice, "kind": "manutencao", "title": "Sistema fora do ar sábado", "group_id": group}), 201).json()
         assert system["scope"] == "Todos os grupos"
-        expect(admin.post("/api/avisos", headers=browser_headers(admin),
-                          json={**notice, "kind": "geral", "title": "Aviso comum da gestão", "group_id": group}), 201)
+        # A administração publica só comunicados do sistema (migração 0038): aviso de trabalho é recusado.
+        for kind in ("geral", "licitacao", "prazo", "servico"):
+            expect(admin.post("/api/avisos", headers=browser_headers(admin),
+                              json={**notice, "kind": kind, "title": "Aviso comum da gestão", "group_id": group}), 422)
+        outage = expect(admin.post("/api/avisos", headers=browser_headers(admin), json={
+            **notice, "kind": "indisponibilidade", "severity": "critico", "title": "E-mail fora do ar"}), 201).json()
+        assert outage["scope"] == "Todos os grupos"
+        assert "Indisponibilidade · E-mail fora do ar" in [item["title"] for item in expect(member.get("/api/alertas"), 200).json()["items"]]
+        expect(member.post("/api/avisos", headers=browser_headers(member), json={**notice, "kind": "ferramenta"}), 403)
         titles = [item["title"] for item in expect(member.get("/api/alertas"), 200).json()["items"]]
         assert "Manutenção programada · Sistema fora do ar sábado" in titles and not any("Aviso comum" in t for t in titles)
         # Log de atividade: só contadores e líderes, com o alvo descrito e paginação.
@@ -476,7 +483,7 @@ def verify_staff_roles(settings, group, foreign_group, password):
         expect(accountant.get(administrators, headers=browser_headers(accountant)), 403)
         expect(admin.get(administrators), 409)
         second = {"operation": "create-administrator", "username": deputy, "name": "Segunda administração",
-                  "password": password}
+                  "password": password, "change_on_login": False}
         expect(admin.post(administrators, json=second, headers=ORIGIN), 409)
         expect(admin.post(administrators, json=second, headers={**browser_headers(admin), "Origin": "https://example.invalid"}), 403)
         change(accountant, administrators, 403, **second)
@@ -544,7 +551,8 @@ def verify_staff_roles(settings, group, foreign_group, password):
         with httpx.Client(**settings) as one, httpx.Client(**settings) as two, ThreadPoolExecutor(2) as pool:
             first, second = "fixture-admin-race-a", "fixture-admin-race-b"
             for client, name in ((one, first), (two, second)):
-                change(admin, administrators, operation="create-administrator", username=name, name=name, password=password)
+                change(admin, administrators, operation="create-administrator", username=name, name=name, password=password,
+                       change_on_login=False)
                 login(client, name)
             participants = [(one, second, browser_headers(one)), (two, first, browser_headers(two))]
             attempts = [
@@ -1235,6 +1243,58 @@ def synthetic_team_docx():
     return out.getvalue()
 
 
+def synthetic_bf_docx(entity="MUNICIPIO DE TESTE"):
+    """O mesmo Balanço Financeiro mínimo em Word (tabela), como alguns sistemas contábeis exportam."""
+    W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    left = [(0, "RECEITA ORCAMENTARIA", "1.000,00", "900,00"), (1, "RECURSOS NAO VINCULADOS", "600,00", "500,00"),
+            (1, "RECURSOS VINCULADOS (EXCETO AO RPPS)", "400,00", "400,00"),
+            (0, "TRANSFERENCIAS FINANCEIRAS RECEBIDAS", "50,00", "40,00"),
+            (0, "RECEBIMENTOS EXTRA-ORCAMENTARIOS", "30,00", "20,00"),
+            (1, "INSCRICAO DE RESTOS A PAGAR", "30,00", "20,00"),
+            (0, "SALDOS DO EXERC. ANTERIOR", "200,00", "150,00"), (0, "TOTAL", "1.280,00", "1.110,00")]
+    right = [(0, "DESPESA ORCAMENTARIA", "950,00", "820,00"), (1, "RECURSOS NAO VINCULADOS", "550,00", "420,00"),
+             (1, "RECURSOS VINCULADOS (EXCETO AO RPPS)", "400,00", "400,00"),
+             (0, "TRANSFERENCIAS FINANCEIRAS CONCEDIDAS", "50,00", "40,00"),
+             (0, "PAGAMENTOS EXTRA-ORCAMENTARIOS", "20,00", "50,00"),
+             (1, "PAGAMENTOS DE RESTOS A PAGAR", "20,00", "50,00"),
+             (0, "SALDOS P/O EXERC. SEGUINTE", "260,00", "200,00"), (0, "TOTAL", "1.280,00", "1.110,00")]
+
+    def para(text, indent=0):
+        spacing = '<w:spacing w:before="0" w:after="0"/>'
+        return (f'<w:p><w:pPr>{spacing}<w:ind w:left="{indent * 240}"/></w:pPr>'
+                f'<w:r><w:rPr><w:sz w:val="14"/></w:rPr><w:t xml:space="preserve">{text}</w:t></w:r></w:p>')
+
+    def cell(text, width, indent=0):
+        return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{para(text, indent)}</w:tc>'
+
+    widths = (3600, 600, 1400, 1400) * 2
+    header = ("ESPECIFICACAO", "Nota", "Exercicio Atual", "Exercicio Anterior") * 2
+    rows = ["<w:tr>" + "".join(cell(text, width) for text, width in zip(header, widths)) + "</w:tr>"]
+    for (li, ll, la, lb), (ri, rl, ra, rb) in zip(left, right):
+        rows.append("<w:tr>" + cell(ll, 3600, li) + cell("", 600) + cell(la, 1400) + cell(lb, 1400)
+                    + cell(rl, 3600, ri) + cell("", 600) + cell(ra, 1400) + cell(rb, 1400) + "</w:tr>")
+    grid = "".join(f'<w:gridCol w:w="{width}"/>' for width in widths)
+    table = f"<w:tbl><w:tblPr><w:tblW w:w=\"14000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid>{grid}</w:tblGrid>{''.join(rows)}</w:tbl>"
+    body = (para(entity) + para("BALANCO FINANCEIRO") + para("EXERCICIO 2025") + table + para("") + para("")
+            + para("FULANO DE TAL") + para("PREFEITO"))
+    section = '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr>'
+    document = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<w:document xmlns:w="{W}">'
+                f"<w:body>{body}{section}</w:body></w:document>")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        archive.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        archive.writestr("word/document.xml", document)
+    return out.getvalue()
+
+
+SYNTHETIC_RTF_TEMPLATE = (
+    b"{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}{\\colortbl;\\red0\\green255\\blue255;}\n"
+    b"\\pard Nome do \\u243?rg\\u227?o ou entidade:\\par\n\\pard {\\highlight1 Nome do \\u243?rg\\u227?o}\\par\n"
+    b"\\pard NOTA 1 \\endash  RECEITA OR\\u199?AMENT\\u193?RIA:\\par\n"
+    b"\\pard No exerc\\u237?cio foi arrecadada a receita or\\u231?ament\\u225?ria de {\\highlight1 R$ ...........}\\par\n}")
+
+
 def verify_balance_notes(settings, tenant, stored, password):
     """Notas explicativas (/api/notas) separadas da análise: valores puxados da análise, ficha, modelos, conferência,
     versões, exercício anterior e .docx. Também os valores digitados na análise sem IA (/api/balancos/{id}/valores)."""
@@ -1403,7 +1463,7 @@ def verify_team_templates(settings, tenant, stored, password):
         word = synthetic_team_docx()
         query = {"nome": "BF do time", "arquivo": "modelo.docx", "demonstrativo": "bf"}
 
-        # Envio do modelo: campos grifados detectados e sugeridos; só .docx.
+        # Envio do modelo: campos grifados detectados e sugeridos; .docx, ou .doc/.odt/.rtf convertidos para .docx.
         expect(author.post(templates, params=query, content=word), 403)
         expect(author.post(templates, headers=mine, params={**query, "arquivo": "modelo.pdf"}, content=word), 415)
         expect(author.post(templates, headers=mine, params=query, content=b"PK\x03\x04nada"), 422)
@@ -1418,6 +1478,15 @@ def verify_team_templates(settings, tenant, stored, password):
         expect(outsider.get(f"{templates}/{created['id']}"), 404)
         item = f"{templates}/{created['id']}"
         assert expect(author.get(f"{item}/arquivo"), 200).content == word
+        expect(author.post(templates, headers=mine, params={**query, "arquivo": "modelo.rtf"}, content=word), 415)
+        converted = expect(author.post(templates, headers=mine, params={**query, "nome": "Modelo em RTF",
+                                                                         "arquivo": "modelo.rtf"},
+                                       content=SYNTHETIC_RTF_TEMPLATE), 201).json()
+        assert converted["file_name"] == "modelo.docx", converted
+        assert [field["content"] for field in converted["fields"]] == [
+            "{{info.nome_oficial}}", "{{bfa.receita_orcamentaria}}"], converted["fields"]
+        assert expect(author.get(f"{templates}/{converted['id']}/arquivo"), 200).content.startswith(b"PK")
+        expect(author.delete(f"{templates}/{converted['id']}", headers=mine), 204)
 
         # Conferência dos campos: autora ou liderança; colega só usa.
         change = {"name": "BF do time", "statement": "bf",
@@ -1436,8 +1505,38 @@ def verify_team_templates(settings, tenant, stored, password):
         assert not unknown["identified"] and unknown["header"]["exercicio"] == 2025 and unknown["reason"]
         expect(author.post(f"{path}/ler", headers=mine, params={**report, "cliente": "0000004"},
                            content=synthetic_bf_pdf()), 404)
-        expect(outsider.post(f"{path}/ler", headers=browser_headers(outsider), params=report,
-                             content=synthetic_bf_pdf("MUNICIPIO DE VILA TESTE")), 200)
+        assert not expect(outsider.post(f"{path}/ler", headers=browser_headers(outsider), params=report,
+                                        content=synthetic_bf_pdf("MUNICIPIO DE VILA TESTE")), 200).json()["identified"]
+
+        # Fora da carteira: o município (IBGE) e a entidade vêm do relatório; Word também serve.
+        expect(author.post(f"{path}/ler", headers=mine, params={"arquivo": "bf.xlsx"}, content=b"PK\x03\x04x"), 415)
+        expect(author.post(f"{path}/ler", headers=mine, params={"arquivo": "bf.docx"}, content=b"%PDF-1.4\nlixo"), 422)
+        camara = expect(author.post(f"{path}/ler", headers=mine, params={"arquivo": "bf.docx"},
+                                    content=synthetic_bf_docx("CAMARA MUNICIPAL DE IPOJUCA")), 200).json()
+        assert camara["identified"] and camara["created"] and camara["outside"], camara
+        assert camara["municipality"] == "2607208" and camara["entity"] == "Camara Municipal de Ipojuca"
+        assert camara["client"] == "Camara Municipal de Ipojuca - PE" and camara["cnpj"] is None
+        assert camara["sources"]["bf"]["values"]["receita_orcamentaria"]["atual"] == 1000.0
+        assert camara["support"]["profile_defaults"] == {"municipio": "Ipojuca", "uf": "PE",
+                                                         "nome_oficial": "Camara Municipal de Ipojuca"}
+        again = expect(author.post(f"{path}/ler", headers=mine, params=report,
+                                   content=synthetic_bf_pdf("CAMARA MUNICIPAL DE IPOJUCA")), 200).json()
+        assert again["id"] == camara["id"] and not again["created"]
+        assert any(item["id"] == camara["id"] and item["outside"] for item in
+                   expect(author.get(path), 200).json()["documents"])
+        expect(outsider.get(f"{path}/{camara['id']}"), 404)
+        twins = expect(author.post(f"{path}/ler", headers=mine, params=report,
+                                   content=synthetic_bf_pdf("PREFEITURA MUNICIPAL DE BOM JESUS")), 200).json()
+        assert not twins["identified"] and len(twins["options"]) == 5, twins
+        assert {"key": "fora:2401701", "name": "Município de Bom Jesus - RN"}.items() <= twins["options"][1].items()
+        expect(author.post(f"{path}/ler", headers=mine, params={**report, "cliente": "fora:0000000"},
+                           content=synthetic_bf_pdf("PREFEITURA MUNICIPAL DE BOM JESUS")), 404)
+        town = expect(author.post(f"{path}/ler", headers=mine, params={**report, "cliente": "fora:2401701"},
+                                  content=synthetic_bf_pdf("PREFEITURA MUNICIPAL DE BOM JESUS")), 200).json()
+        assert town["created"] and town["client"] == "Município de Bom Jesus - RN" and town["entity"] == ""
+        assert town["support"]["profile_defaults"]["nome_oficial"] == "Município de Bom Jesus - RN"
+        for extra in (camara, town):
+            expect(author.delete(f"{path}/{extra['id']}", headers=mine), 204)
         opened = expect(author.post(f"{path}/ler", headers=mine, params=report,
                                     content=synthetic_bf_pdf("PREFEITURA DO MUNICIPIO DE VILA TESTE")), 200).json()
         assert opened["identified"] and opened["created"] and opened["municipality"] == "2699901"
@@ -1920,6 +2019,103 @@ def verify_fiscal_monitor(settings, group, password):
     print("PASS: situação fiscal (CAUC diário com alertas, carteira, diretor, Siconfi, permissões e preferência).")
 
 
+def verify_admin_console(settings, password):
+    """Central técnica (migração 0038): registro de entradas, rotinas, logs e senha provisória de administrador."""
+    owner = "fixture-general"
+    newcomer = "fixture-admin-provisional"
+    temporary = secrets.token_urlsafe(18)
+    chosen = secrets.token_urlsafe(18)
+    with httpx.Client(**settings) as admin, httpx.Client(**settings) as fresh, httpx.Client(**settings) as accountant:
+        expect(admin.post("/api/sessao", json={"username": owner, "password": password}), 204)
+        expect(accountant.post("/api/sessao", json={"username": "fixture-colleague-b", "password": "senha errada"}), 401)
+        # Quem digita a senha no campo de usuário não deixa a senha no log: usuário inexistente fica sem nome.
+        expect(accountant.post("/api/sessao", json={"username": "Senha-Digitada-Errado", "password": "x"}), 401)
+        expect(accountant.post("/api/sessao", json={"username": "fixture-a", "password": password}), 204)
+        for path in ("/api/gestao/sistema", "/api/gestao/sistema/logs"):
+            expect(accountant.get(path), 403)
+        expect(fresh.get("/api/gestao/sistema"), 401)
+
+        with operator() as db:
+            assert db.execute("SELECT count(*) FROM naap_auth.login_event WHERE username IS NULL AND area = 'desconhecida' "
+                              "AND outcome = 'senha_incorreta'").fetchone()[0] >= 1
+            assert db.execute("SELECT count(*) FROM naap_auth.login_event WHERE username ILIKE 'senha-digitada%'").fetchone()[0] == 0
+            assert db.execute("SELECT count(*) FROM naap_auth.login_event WHERE username = %s AND area = 'gestao' "
+                              "AND outcome = 'sucesso'", (owner,)).fetchone()[0] >= 1
+        console = expect(admin.get("/api/gestao/sistema"), 200).json()
+        assert console["database"]["migration"]["version"] >= 38
+        assert console["logins"]["last_24h"]["sucesso"] >= 2 and console["logins"]["last_24h"]["senha_incorreta"] >= 1
+        assert len(console["logins"]["days"]) == 14 and len(console["logins"]["days"][0]["day"]) == 10
+        assert set(console["jobs"]["internal"]) == {"pncp-coleta", "notificacoes-envio", "backup-agendado"}
+        assert {"runtime", "backups", "notifications", "ai", "balance_queue", "sessions"} <= set(console)
+        assert "password_hash" not in str(console) and "scrypt" not in str(console)
+
+        # Rotinas internas gravam a última execução com o papel do notificador (sem acesso à Gestão).
+        from backend.mvp import notifier
+        with notifier.connect() as db:
+            db.execute("SELECT naap_auth.job_report('pncp-coleta', true, 1500, NULL, %s)", (Jsonb({"targets": 3, "alerts": 1}),))
+            db.execute("SELECT naap_auth.job_report('notificacoes-envio', false, 20, 'SMTP recusou', '{}')")
+        with notifier.connect() as db:
+            try:
+                db.execute("SELECT naap_auth.general_admin_console(%s)", ("0" * 64,))
+            except psycopg.errors.InsufficientPrivilege:
+                pass
+            else:
+                raise AssertionError("O notificador leu o painel da Gestão.")
+        jobs = expect(admin.get("/api/gestao/sistema"), 200).json()["jobs"]["internal"]
+        assert jobs["pncp-coleta"]["runs_ok"] == 1 and jobs["pncp-coleta"]["detail"] == {"targets": 3, "alerts": 1}
+        assert jobs["pncp-coleta"]["last_duration_ms"] == 1500 and jobs["pncp-coleta"]["last_ok_at"]
+        assert jobs["notificacoes-envio"]["runs_failed"] == 1 and jobs["notificacoes-envio"]["last_error"] == "SMTP recusou"
+
+        logs = "/api/gestao/sistema/logs"
+        page = expect(admin.get(logs, params={"tipo": "acessos", "limite": 2}), 200).json()
+        assert len(page["items"]) == 2 and page["more"] is True
+        older = expect(admin.get(logs, params={"tipo": "acessos", "limite": 200, "antes": page["items"][-1]["at"]}), 200).json()
+        assert all(item["at"] < page["items"][-1]["at"] for item in older["items"]) and older["items"]
+        expect(admin.get(logs, params={"tipo": "qualquer"}), 422)
+        expect(admin.get(logs, params={"limite": 500}), 422)
+        assert isinstance(expect(admin.get(logs, params={"tipo": "envios"}), 200).json()["items"], list)
+
+        # Novo administrador com senha provisória: entra, mas a Gestão fica bloqueada no banco até trocar a senha.
+        administrators = "/api/gestao/administradores"
+        expect(admin.post(administrators, headers=browser_headers(admin), json={
+            "operation": "create-administrator", "username": newcomer, "name": "Admin provisório", "password": temporary}), 204)
+        listed = {row["username"]: row for row in expect(admin.get(administrators, headers=browser_headers(admin)), 200).json()}
+        assert listed[newcomer]["change_on_login"] is True and listed[owner]["last_login_at"]
+        expect(fresh.post("/api/sessao", json={"username": newcomer, "password": temporary}), 204)
+        profile = expect(fresh.get("/api/minhas-carteiras"), 200).json()
+        assert profile["general_admin"] and profile["must_change_password"] is True
+        for path in ("/api/gestao/visao-geral", "/api/gestao/sistema", "/api/gestao", "/api/gestao/backups"):
+            expect(fresh.get(path, headers=browser_headers(fresh)), 403)
+        expect(fresh.post("/api/avisos", headers=browser_headers(fresh), json={
+            "kind": "novidade", "title": "Não pode", "severity": "info"}), 403)
+        expect(fresh.post("/api/perfil/senha", headers=browser_headers(fresh),
+                          json={"current_password": temporary, "new_password": chosen}), 204)
+        assert "must_change_password" not in expect(fresh.get("/api/minhas-carteiras"), 200).json()
+        expect(fresh.get("/api/gestao/sistema"), 200)
+
+        # Redefinição do acesso de outro administrador: senha nova provisória derruba as sessões dele.
+        reset = {"operation": "set-administrator-password", "username": newcomer}
+        expect(admin.post(administrators, headers=browser_headers(admin), json={**reset, "password": "curta"}), 422)
+        expect(admin.post(administrators, headers=browser_headers(admin), json={**reset, "username": owner, "password": temporary}), 409)
+        expect(fresh.post(administrators, headers=browser_headers(fresh), json={**reset, "username": owner, "password": temporary}), 204)
+        expect(admin.get("/api/sessao"), 401)
+        expect(admin.post("/api/sessao", json={"username": owner, "password": temporary}), 204)
+        assert expect(admin.get("/api/minhas-carteiras"), 200).json()["must_change_password"] is True
+        expect(admin.get("/api/gestao/sistema"), 403)
+        expect(admin.post("/api/perfil/senha", headers=browser_headers(admin),
+                          json={"current_password": temporary, "new_password": password}), 204)
+        expect(admin.get("/api/gestao/sistema"), 200)
+        # Só exigir a troca (sem senha nova) mantém a senha e as sessões.
+        expect(admin.post(administrators, headers=browser_headers(admin), json={**reset, "change_on_login": True}), 204)
+        assert expect(fresh.get("/api/minhas-carteiras"), 200).json()["must_change_password"] is True
+        expect(admin.post(administrators, headers=browser_headers(admin), json={**reset, "change_on_login": False}), 204)
+        expect(fresh.get("/api/gestao/sistema"), 200)
+        audit = expect(admin.get(logs, params={"tipo": "administracao"}), 200).json()["items"]
+        assert any(item["action"] == "general_admin.password_set" for item in audit)
+        expect(admin.post(administrators, headers=browser_headers(admin), json={"operation": "revoke-administrator", "username": newcomer}), 204)
+    print("PASS: central técnica, registro de entradas e rotinas, logs paginados e senha provisória de administrador.")
+
+
 def main():
     assert normalize_origin("https://Portal.example.invalid:443") == "https://portal.example.invalid"
     for origin in ("http://example.invalid", "https://example.invalid:99999", "https://example.invalid/path"):
@@ -2055,6 +2251,7 @@ def main():
     verify_org_chart(settings, a, password)
     verify_director_scope(settings, b, password)
     verify_fiscal_monitor(settings, a, password)
+    verify_admin_console(settings, password)
 
 
 if __name__ == "__main__":

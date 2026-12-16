@@ -3,7 +3,7 @@ import { api, checkSession, onSessionLost } from "./api.js";
 import { useRouter } from "./router.jsx";
 import Shell from "./components/Shell.jsx";
 import Login from "./pages/Login.jsx";
-import Home from "./pages/Home.jsx";
+import Home, { AdminOverview } from "./pages/Home.jsx";
 import Portfolio from "./pages/Portfolio.jsx";
 import Bids from "./pages/Bids.jsx";
 import BidReview from "./pages/BidReview.jsx";
@@ -26,6 +26,7 @@ import Backups from "./pages/admin/Backups.jsx";
 import SuggestionBoard from "./pages/admin/SuggestionBoard.jsx";
 import RoutineStandards from "./pages/admin/RoutineStandards.jsx";
 import Permissions from "./pages/admin/Permissions.jsx";
+import SystemLogs from "./pages/admin/SystemLogs.jsx";
 import BidAgenda from "./pages/BidAgenda.jsx";
 import OrgChart from "./pages/OrgChart.jsx";
 import FiscalStatus from "./pages/FiscalStatus.jsx";
@@ -67,10 +68,12 @@ const ROUTES = {
   "/ferramentas": { title: "Ferramentas", element: Tools, roles: EVERYONE, prefix: true },
   "/balancos": { title: "Análise de balanços", element: Balances, roles: MEMBERS, feature: "analise-balancos", prefix: true },
   "/notas": { title: "Notas explicativas", element: Notes, roles: MEMBERS, feature: "notas-explicativas", prefix: true },
+  "/gestao/operacao": { title: "Visão da operação", element: AdminOverview, roles: ["admin"] },
+  "/gestao/logs": { title: "Logs técnicos", element: SystemLogs, roles: ["admin"] },
   "/gestao/mapa": { title: "Mapa de grupos", element: GroupMap, roles: ["admin"] },
   "/gestao/pessoas": { title: "Pessoas e acessos", element: People, roles: ["admin"] },
   "/gestao/estrutura": { title: "Clientes", element: Structure, roles: ["admin"] },
-  "/gestao/atividade": { title: "Log de atividade", element: Activity, roles: ["admin"] },
+  "/gestao/atividade": { title: "Atividade das equipes", element: Activity, roles: ["admin"] },
   "/gestao/administradores": { title: "Administradores", element: Administrators, roles: ["admin"] },
   "/gestao/backup": { title: "Backup e restauração", element: Backups, roles: ["admin"] },
   "/gestao/ia": { title: "Consumo de IA", element: AiUsage, roles: ["admin"] },

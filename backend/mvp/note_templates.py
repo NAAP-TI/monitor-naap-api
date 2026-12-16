@@ -92,19 +92,15 @@ async def upload_template(request: Request, session: Session,
                           nome: Annotated[str, Query(min_length=1, max_length=120)],
                           arquivo: Annotated[str, Query(min_length=1, max_length=200)],
                           demonstrativo: Statement = "bf"):
-    """Recebe o .docx (corpo da requisição) e acha os campos grifados, já com o conteúdo sugerido."""
+    """Recebe o modelo (corpo da requisição: .docx, .doc, .odt ou .rtf) e acha os campos grifados, já com o conteúdo sugerido."""
     writing(request, session)
     file_name = arquivo.strip().replace("\x00", "").replace("/", "_").replace("\\", "_")
-    if not file_name.lower().endswith(".docx"):
-        raise HTTPException(415, "Envie o modelo em Word (.docx). Se estiver em .doc, salve como .docx antes.")
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
         if len(body) > MAX_TEMPLATE:
             raise HTTPException(413, "O modelo pode ter até 5 MB.")
-    content = bytes(body)
-    if not content.startswith(b"PK"):
-        raise HTTPException(415, "O arquivo não é um documento do Word (.docx).")
+    file_name, content = await run_in_threadpool(as_docx, file_name, bytes(body))
     same = await run_in_threadpool(existing, session, content)
     if same:
         return same  # o mesmo arquivo já é um modelo do grupo: reaproveita a conferência feita
@@ -119,6 +115,27 @@ async def upload_template(request: Request, session: Session,
     return await run_in_threadpool(call, "SELECT naap_auth.note_template_create(%s, %s, %s, %s, %s, %s)",
                                    session.digest, nome.strip(), demonstrativo, file_name, content,
                                    Jsonb(clean_fields(fields)))
+
+
+SIGNATURES = {".docx": b"PK\x03\x04", ".odt": b"PK\x03\x04", ".doc": b"\xd0\xcf\x11\xe0", ".rtf": b"{\\rtf"}
+
+
+def as_docx(file_name: str, content: bytes) -> tuple[str, bytes]:
+    """Modelo em .doc, .odt ou .rtf vira .docx (LibreOffice), com os grifos; o .docx segue como veio."""
+    stem, dot, suffix = file_name.rpartition(".")
+    suffix = f".{suffix.lower()}" if dot else ""
+    if suffix not in SIGNATURES:
+        raise HTTPException(415, "Envie o modelo em Word (.docx, .doc), .odt ou .rtf.")
+    if not content.startswith(SIGNATURES[suffix]):
+        raise HTTPException(415, f"O arquivo não é um documento {suffix} válido.")
+    if suffix == ".docx":
+        return file_name, content
+    from . import pdf_export  # noqa: PLC0415
+    try:
+        converted = next(iter(pdf_export.convert({f"modelo{suffix}": content}, "docx").values()))
+    except pdf_export.Unavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return f"{stem}.docx"[-200:], converted
 
 
 def existing(session: auth.Session, content: bytes) -> dict | None:

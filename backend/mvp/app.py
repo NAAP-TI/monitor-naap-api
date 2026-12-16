@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import (access, accounts, ai_usage, auth, backup, balance, bid_review, demo_admin, director, fiscal,
+from . import (access, accounts, admin_console, ai_usage, auth, backup, balance, bid_review, demo_admin, director, fiscal,
                general_admin, note_templates, notes, notification_preferences, notifier, org_chart, permissions, pncp, portfolio_notes, routines, storage, suggestions, validation,
                workspace)
 
@@ -35,7 +35,7 @@ SPA_ROUTES = {
     "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil", "/balancos", "/sugestoes", "/rotinas", "/notas",
     "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores", "/gestao/backup",
     "/gestao/sugestoes", "/gestao/rotinas", "/gestao/ia", "/gestao/permissoes", "/organograma", "/diretoria/prazos",
-    "/situacao-fiscal",
+    "/situacao-fiscal", "/gestao/logs", "/gestao/operacao",
 }
 # Rotas com parâmetros no caminho (ex.: ficha de pontos de atenção /licitacoes/ficha/CNPJ/ANO/SEQUENCIAL).
 SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/", "/notas/")
@@ -75,6 +75,7 @@ if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(backup.router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(ai_usage.router, dependencies=[Depends(auth.require_local_access)])
+    app.include_router(admin_console.router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(suggestions.admin_router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(routines.admin_router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(permissions.admin_router, dependencies=[Depends(auth.require_local_access)])

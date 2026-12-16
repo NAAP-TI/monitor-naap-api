@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Bell, BarChart3, Briefcase, Building2, Calculator, CalendarClock, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, FileText, Home, Inbox, LayoutGrid,
-  ClipboardCheck, History, Landmark, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, SlidersHorizontal, Users, Workflow, Wrench,
+  ClipboardCheck, Gauge, History, ScrollText, Landmark, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, SlidersHorizontal, Users, Workflow, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
 import { canUse, useProfile } from "../App.jsx";
@@ -35,8 +35,9 @@ const WORK = {
 
 const NAV = {
   admin: [
-    [null, [["/", "Visão geral", LayoutGrid]]],
+    [null, [["/", "Central técnica", Gauge]]],
     ["Pessoas e clientes", [
+      ["/gestao/operacao", "Visão da operação", LayoutGrid],
       ["/gestao/mapa", "Mapa de grupos", Network],
       ["/gestao/pessoas", "Pessoas e acessos", Users],
       ["/gestao/permissoes", "Perfis e permissões", SlidersHorizontal],
@@ -55,7 +56,8 @@ const NAV = {
     ]],
     ["Sistema", [
       ["/gestao/administradores", "Administradores", ShieldCheck],
-      ["/gestao/atividade", "Log de atividade", History],
+      ["/gestao/logs", "Logs técnicos", ScrollText],
+      ["/gestao/atividade", "Atividade das equipes", History],
       ["/gestao/ia", "Consumo de IA", Cpu],
       ["/gestao/backup", "Backup e restauração", DatabaseBackup],
     ]],
@@ -94,7 +96,7 @@ const NAV = {
 
 // Barra inferior do celular (o restante fica em "Menu").
 const TABS = {
-  admin: [["/", "Início", LayoutGrid], ["/gestao/pessoas", "Pessoas", Users], ["/gestao/estrutura", "Clientes", Building2], ["/avisos", "Avisos", Megaphone, "notices"]],
+  admin: [["/", "Central", Gauge], ["/gestao/logs", "Logs", ScrollText], ["/gestao/pessoas", "Pessoas", Users], ["/avisos", "Avisos", Megaphone, "notices"]],
   lider: [["/", "Painel", Home], ["/equipe", "Equipe", Users], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests", "solicitacoes"]],
   contador: [["/", "Meu dia", Home], ["/carteira", "Carteira", Briefcase], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests", "solicitacoes"]],
   diretor: [["/", "Painel", LayoutGrid], ["/diretoria/prazos", "Prazos", CalendarClock], ["/licitacoes", "Licitações", FileSearch, null, "consulta-pncp"], ["/avisos", "Avisos", Megaphone, "notices"]],
@@ -271,7 +273,7 @@ export default function Shell({ title, children }) {
           <IconButton className="menu-btn" label="Abrir menu" icon={Menu} onClick={() => setOpen(true)} aria-expanded={open} />
           <IconButton className="collapse-btn" label={collapsed ? "Expandir menu" : "Recolher menu"} icon={collapsed ? ChevronsRight : ChevronsLeft} onClick={toggleCollapsed} />
           <div className="crumbs">
-            <span className="hide-sm">{profile.role === "admin" ? "Todos os grupos" : profile.role === "diretor" ? "Diretoria financeira" : profile.group}</span>
+            <span className="hide-sm">{profile.role === "admin" ? "Administração do sistema" : profile.role === "diretor" ? "Diretoria financeira" : profile.group}</span>
             <span aria-hidden="true" className="hide-sm">/</span>
             <strong>{title}</strong>
           </div>

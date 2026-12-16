@@ -76,7 +76,7 @@ function List() {
                     <tr key={doc.id} className="clickable" onClick={() => navigate(`/notas/${doc.id}`)}>
                       <td className="primary-cell">
                         <strong>{doc.client}</strong>
-                        <span>Exercício {doc.year}{doc.cnpj ? ` · ${formatCnpj(doc.cnpj)}` : ""}</span>
+                        <span>Exercício {doc.year}{doc.cnpj ? ` · ${formatCnpj(doc.cnpj)}` : ""}{doc.outside ? " · fora da carteira" : ""}</span>
                       </td>
                       <td data-label="Notas" className="r">{doc.count}</td>
                       <td data-label="Valores"><Badge tone={tone}>{label}</Badge></td>
@@ -220,6 +220,7 @@ function Detail({ id }) {
           <p className="row" style={{ gap: 8 }}>
             <span>Notas explicativas · exercício {doc.year}</span>
             {doc.cnpj && <span className="subtle">{formatCnpj(doc.cnpj)}</span>}
+            {doc.outside && <Badge tone="neutral">Fora da carteira</Badge>}
           </p>
         </div>
         {analysis && <Link className="btn" to={`/balancos/${analysis.id}`}><FileSpreadsheet size={16} aria-hidden="true" /> Análise de balanços</Link>}

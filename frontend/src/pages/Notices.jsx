@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertOctagon, AlertTriangle, Archive, ArchiveRestore, CalendarClock, ExternalLink, Gavel, Info, Megaphone, Plus, RefreshCw, Server, Sparkles, Trash2, Wrench } from "lucide-react";
+import { AlertOctagon, AlertTriangle, Archive, ArchiveRestore, Blocks, CalendarClock, ExternalLink, Gavel, Info, Megaphone, Plus, RefreshCw, Server, ServerCrash, Sparkles, Trash2, Wrench } from "lucide-react";
 import { api } from "../api.js";
 import { useProfile } from "../App.jsx";
 import { SEEN_KEY } from "../components/Shell.jsx";
@@ -13,10 +13,12 @@ export const KINDS = {
   servico: { label: "Serviço crítico", icon: Server },
   geral: { label: "Geral", icon: Megaphone },
   manutencao: { label: "Manutenção programada", icon: Wrench, system: true },
+  indisponibilidade: { label: "Indisponibilidade", icon: ServerCrash, system: true },
   novidade: { label: "Novidade", icon: Sparkles, system: true },
   atualizacao: { label: "Atualização do sistema", icon: RefreshCw, system: true },
+  ferramenta: { label: "Ferramentas", icon: Blocks, system: true },
 };
-/** Comunicados do sistema: só a administração geral publica e valem para todos os grupos. */
+/** Comunicados do sistema: só a administração geral publica, valem para todos e são o único tipo que ela publica. */
 export const isSystem = (notice) => Boolean(KINDS[notice.kind]?.system);
 const WORK_KINDS = Object.entries(KINDS).filter(([, kind]) => !kind.system);
 const SYSTEM_KINDS = Object.entries(KINDS).filter(([, kind]) => kind.system);
@@ -70,7 +72,6 @@ function NoticeForm({ onClose, onCreated }) {
   const admin = profile.role === "admin";
   const [kind, setKind] = useState(admin ? "manutencao" : "licitacao");
   const system = Boolean(KINDS[kind].system);
-  const groups = useLoad(() => (admin ? api("/api/gestao") : Promise.resolve([])));
   const clients = profile.municipalities.flatMap((city) => [city.name, ...city.entities.map((entity) => entity.name)]);
 
   const submit = async (event) => {
@@ -83,7 +84,7 @@ function NoticeForm({ onClose, onCreated }) {
         method: "POST",
         body: {
           kind, severity: form.severity, title: form.title, body: form.body, client: form.client ?? "",
-          link: form.link, due_on: form.due_on || null, ...(admin && !system ? { group_id: form.group_id || null } : {}),
+          link: form.link, due_on: form.due_on || null,
         },
       });
       toast(`Aviso publicado para ${created.scope === "Todos os grupos" ? "todos os grupos" : created.scope}.`);
@@ -96,7 +97,7 @@ function NoticeForm({ onClose, onCreated }) {
 
   return (
     <Dialog
-      title="Publicar aviso"
+      title={admin ? "Publicar comunicado do sistema" : "Publicar aviso"}
       onClose={onClose}
       wide
       footer={<>
@@ -109,38 +110,27 @@ function NoticeForm({ onClose, onCreated }) {
         <div className="form-grid">
           <Field label="Tipo">
             <select className="select" value={kind} onChange={(event) => setKind(event.target.value)}>
-              {admin ? (
-                <>
-                  <optgroup label="Comunicado do sistema (todos)">
-                    {SYSTEM_KINDS.map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
-                  </optgroup>
-                  <optgroup label="Aviso de trabalho">
-                    {WORK_KINDS.map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
-                  </optgroup>
-                </>
-              ) : WORK_KINDS.map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
+              {(admin ? SYSTEM_KINDS : WORK_KINDS).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
             </select>
           </Field>
           <Field label="Prioridade">
-            <select className="select" name="severity" key={kind} defaultValue={kind === "manutencao" ? "atencao" : "info"}>
+            <select className="select" name="severity" key={kind} defaultValue={kind === "indisponibilidade" ? "critico" : kind === "manutencao" ? "atencao" : "info"}>
               {Object.entries(SEVERITY).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
             </select>
           </Field>
           {admin && (
-            <Field label="Público" hint={system ? "Comunicados do sistema vão para todos." : undefined}>
-              <select className="select" name="group_id" defaultValue="" disabled={system}>
-                <option value="">Todos os grupos</option>
-                {(groups.data ?? []).map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-              </select>
+            // Licitações, prazos e serviços são avisos de trabalho de contadores, líderes e diretoria.
+            <Field label="Público" hint="Comunicados do sistema vão para todos.">
+              <input className="input" value="Todos os usuários" readOnly />
             </Field>
           )}
         </div>
         {system && (
-          <div className="callout info">Aparece para todos os contadores e líderes no sino de notificações, no mural de avisos e no topo do painel inicial. Também segue para e-mail e outros canais de quem recebe avisos por lá.</div>
+          <div className="callout info">Aparece para todos os contadores, líderes e diretores no sino de notificações, no mural de avisos e no topo do painel inicial. Também segue para e-mail e outros canais de quem recebe avisos por lá.</div>
         )}
         <Field label="Título" hint="Seja direto: o que aconteceu e para quem.">
           <input className="input" name="title" required minLength={3} maxLength={140} autoFocus
-            placeholder={kind === "manutencao" ? "Ex.: Sistema indisponível no sábado, das 8h às 12h" : system ? "Ex.: Nova tela de carteira com validação de CNPJ" : "Ex.: Pregão de merenda publicado em Aurora Modelo"} />
+            placeholder={kind === "manutencao" ? "Ex.: Sistema indisponível no sábado, das 8h às 12h" : kind === "indisponibilidade" ? "Ex.: Envio de e-mails fora do ar desde 9h; equipe já atuando" : kind === "ferramenta" ? "Ex.: Calculadora de reajuste agora aceita IPCA-E" : system ? "Ex.: Nova tela de carteira com validação de CNPJ" : "Ex.: Pregão de merenda publicado em Aurora Modelo"} />
         </Field>
         <div className="form-grid">
           {!system && (
@@ -154,10 +144,10 @@ function NoticeForm({ onClose, onCreated }) {
         </div>
         <datalist id="notice-clients">{clients.map((name) => <option key={name} value={name} />)}</datalist>
         <Field label="Detalhes" hint="Até 2.000 caracteres.">
-          <textarea className="textarea" name="body" maxLength={2000} placeholder="Contexto, valores, documentos exigidos, quem precisa agir…" />
+          <textarea className="textarea" name="body" maxLength={2000} placeholder={system ? "O que muda, quem é afetado, previsão de normalização…" : "Contexto, valores, documentos exigidos, quem precisa agir…"} />
         </Field>
-        <Field label="Link da fonte" hint="Opcional. Use um endereço https, como o edital no PNCP.">
-          <input className="input" name="link" type="url" pattern="https://.+" maxLength={500} placeholder="https://pncp.gov.br/…" />
+        <Field label={system ? "Link" : "Link da fonte"} hint={system ? "Opcional. Endereço https, como uma página de status ou um tutorial." : "Opcional. Use um endereço https, como o edital no PNCP."}>
+          <input className="input" name="link" type="url" pattern="https://.+" maxLength={500} placeholder={system ? "https://…" : "https://pncp.gov.br/…"} />
         </Field>
       </form>
     </Dialog>
@@ -268,9 +258,11 @@ export default function Notices() {
         <div>
           <p className="overline">{profile.role === "admin" ? "Todos os grupos" : profile.group}</p>
           <h1>Avisos</h1>
-          <p>Comunicados do sistema (manutenções, novidades e atualizações), novas licitações dos clientes, prazos e instabilidades de serviços. Tudo num só mural.</p>
+          <p>{profile.role === "admin"
+            ? "Você publica comunicados do sistema: manutenção, indisponibilidade, novidades, atualizações e ferramentas. Os avisos de trabalho das equipes aparecem aqui para acompanhar e arquivar."
+            : "Comunicados do sistema (manutenções, novidades e atualizações), novas licitações dos clientes, prazos e instabilidades de serviços. Tudo num só mural."}</p>
         </div>
-        <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>Publicar aviso</Button>
+        <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>{profile.role === "admin" ? "Publicar comunicado" : "Publicar aviso"}</Button>
       </header>
 
       <div className="segmented" role="group" aria-label="Filtrar avisos">

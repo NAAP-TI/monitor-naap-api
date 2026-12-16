@@ -113,10 +113,14 @@ UF = {"11": "RO", "12": "AC", "13": "AM", "14": "RR", "15": "PA", "16": "AP", "1
 
 def profile_defaults(doc: dict) -> dict:
     """O que o cadastro já sabe para a ficha (município, UF; nome oficial quando o cliente é a prefeitura)."""
-    town = doc.get("municipality_name") or ""
-    uf = UF.get(str(doc.get("municipality") or "")[:2], "")
+    from .municipios import MUNICIPIOS  # noqa: PLC0415
+    code = str(doc.get("municipality") or "")
+    town = doc.get("municipality_name") or (MUNICIPIOS.get(code) or ("",))[0]
+    uf = UF.get(code[:2], "")
     defaults = {"municipio": town, "uf": uf}
-    if not doc.get("cnpj") and town:
+    if doc.get("entity"):  # entidade fora da carteira: o nome lido do relatório
+        defaults["nome_oficial"] = doc["entity"]
+    elif not doc.get("cnpj") and town:
         defaults["nome_oficial"] = f"Município de {town}" + (f" - {uf}" if uf else "")
     return {key: value for key, value in defaults.items() if value}
 
@@ -323,18 +327,44 @@ BF_PROFILE = {"gestor_nome": ("gestor", "nome"), "gestor_cargo": ("gestor", "car
               "contador_nome": ("contador", "nome"), "contador_crc": ("contador", "crc")}
 
 
-async def read_pdf(request: Request):
-    """Corpo da requisição (PDF) lido como Balanço Financeiro, sem IA."""
+def report_kind(name: str, content: bytes) -> str:
+    """Tipo do relatório pelo conteúdo (o nome só separa os formatos do Word que têm a mesma assinatura)."""
+    head = content[:1024].lstrip()
+    suffix = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if head.startswith(b"%PDF"):
+        return ".pdf"
+    if head.startswith(b"PK\x03\x04") and suffix in (".docx", ".odt"):
+        return suffix
+    if head.startswith(b"\xd0\xcf\x11\xe0") and suffix == ".doc":
+        return ".doc"
+    if head.startswith(b"{\\rtf") and suffix == ".rtf":
+        return ".rtf"
+    raise HTTPException(415, "Envie o relatório em PDF ou Word (.docx, .doc, .odt, .rtf), como sai do sistema contábil.")
+
+
+def as_pdf(name: str, content: bytes) -> bytes:
+    """Relatório em Word vira PDF (LibreOffice) e é lido do mesmo jeito."""
+    kind = report_kind(name, content)
+    if kind == ".pdf":
+        return content
+    from . import pdf_export  # noqa: PLC0415
+    try:
+        return next(iter(pdf_export.convert({f"relatorio{kind}": content}).values()))
+    except pdf_export.Unavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+async def read_pdf(request: Request, name: str):
+    """Corpo da requisição (PDF ou Word) lido como Balanço Financeiro, sem IA."""
     from . import bf_reader  # noqa: PLC0415 (pypdf só quando usado)
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
         if len(body) > MAX_PDF:
-            raise HTTPException(413, "O PDF pode ter até 20 MB.")
-    if not bytes(body[:1024]).lstrip().startswith(b"%PDF"):
-        raise HTTPException(415, "Envie o relatório em PDF, como sai do sistema contábil.")
+            raise HTTPException(413, "O relatório pode ter até 20 MB.")
+    content = await run_in_threadpool(as_pdf, name, bytes(body))
     try:
-        return await run_in_threadpool(bf_reader.read, bytes(body))
+        return await run_in_threadpool(bf_reader.read, content)
     except bf_reader.NotBalance as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -369,7 +399,7 @@ async def upload_bf(document: UUID, request: Request, session: Session,
                     arquivo: Annotated[str, Query(min_length=1, max_length=200)]):
     """Troca o Balanço Financeiro em PDF de um documento já aberto."""
     writing(request, session)
-    found = await read_pdf(request)
+    found = await read_pdf(request, arquivo)
     return await run_in_threadpool(store_bf, session, document, found, arquivo)
 
 
@@ -396,59 +426,101 @@ def city_names(city: dict) -> set[str]:
     return {" ".join(name.split()) for name in names if name}
 
 
-def identify(header: dict, cities: list[dict]) -> tuple[dict | None, str]:
-    """(cliente, motivo). cliente = {ibge, cnpj, name}; None quando não deu para saber com segurança."""
+def entity_kind(header: dict) -> str | None:
+    """Tipo de entidade no cabeçalho (Câmara, Fundo...); None = prefeitura ou município."""
+    title = " " + " ".join(plain(header.get("entidade", "")).split()) + " "
+    return next((word for word in ENTITY_WORDS if f" {word} " in title), None)
+
+
+def outside(code: str, header: dict) -> dict:
+    """Cliente fora da carteira: código IBGE e nome da entidade como vieram no relatório."""
+    from . import bf_reader  # noqa: PLC0415
+    from .municipios import MUNICIPIOS  # noqa: PLC0415
+    town, uf = MUNICIPIOS[code]
+    if entity_kind(header) is None:
+        entity, name = "", f"Município de {town} - {uf}"
+    else:
+        entity = bf_reader.person_name(" ".join(header.get("entidade", "").split()))[:280]
+        name = f"{entity if plain(town) in plain(entity) else f'{entity} ({town})'} - {uf}"
+    return {"outside": True, "ibge": code, "cnpj": None, "entity": entity, "name": name,
+            "key": f"fora:{code}"}
+
+
+def identify(header: dict, cities: list[dict]) -> tuple[dict | None, str, list[dict]]:
+    """(cliente, motivo, opções). cliente = {ibge, cnpj, name[, outside, entity]}; None quando não deu para saber
+    com segurança, e aí opções traz os clientes fora da carteira possíveis para o contador escolher.
+
+    Relatório de município ou entidade que não está na carteira também gera as notas: o documento fica
+    identificado pelo código IBGE e pelo nome lido no cabeçalho (migração 0037).
+    """
     from .municipios import MUNICIPIOS  # noqa: PLC0415
     title = " " + " ".join(plain(header.get("entidade", "")).split()) + " "
     if not title.strip():
-        return None, "O relatório não traz o nome da entidade no cabeçalho."
+        return None, "O relatório não traz o nome da entidade no cabeçalho.", []
+    kind = entity_kind(header)
     found = []
     for city in cities:
         size = max((len(name) for name in city_names(city) if f" {name} " in title), default=0)
         if size:
             found.append((size, city))
     if not found:
-        known = [f"{name} - {uf}" for code, (name, uf) in MUNICIPIOS.items() if f" {plain(name)} " in title]
-        hint = f" ({', '.join(sorted(set(known))[:3])})" if known else ""
-        return None, f"O município do relatório{hint} não está na sua carteira. Escolha o cliente ou peça a inclusão."
+        known = [(len(plain(name)), code) for code, (name, _uf) in MUNICIPIOS.items() if f" {plain(name)} " in title]
+        best = max((size for size, _code in known), default=0)
+        codes = sorted(code for size, code in known if size == best)
+        if len(codes) == 1:
+            return outside(codes[0], header), "", []
+        if codes:
+            return (None, "Há municípios com esse nome em mais de um estado. Escolha o município.",
+                    [outside(code, header) for code in codes])
+        return None, "Não identifiquei o município no cabeçalho do relatório. Escolha o cliente.", []
     best = max(size for size, _city in found)
     matches = [city for size, city in found if size == best]
     if len(matches) > 1:
-        return None, "Mais de um município da sua carteira combina com o relatório. Escolha o cliente."
+        return None, "Mais de um município da sua carteira combina com o relatório. Escolha o cliente.", []
     city = matches[0]
     entities = city["entities"]
-    kind = next((word for word in ENTITY_WORDS if f" {word} " in title), None)
+    extra = [outside(city["code"], header)] if city["code"] in MUNICIPIOS else []
     if kind is None:  # prefeitura ou município (consolidado)
         if city["municipal_scope"]:
-            return {"ibge": city["code"], "cnpj": None, "name": city["name"]}, ""
+            return {"ibge": city["code"], "cnpj": None, "name": city["name"]}, "", []
         own = [item for item in entities if re.search(r"PREFEITURA|MUNICIPIO", plain(item["name"]))]
         if len(own) == 1:
-            return {"ibge": city["code"], "cnpj": own[0]["cnpj"], "name": own[0]["name"]}, ""
-        return None, f"{city['name']}: escolha a entidade do relatório."
+            return {"ibge": city["code"], "cnpj": own[0]["cnpj"], "name": own[0]["name"]}, "", []
+        if not own and extra:
+            return extra[0], "", []
+        return None, f"{city['name']}: escolha a entidade do relatório.", extra
     words = set(title.split()) - STOP - {word for name in city_names(city) for word in name.split()}
     scored = sorted(((len(words & set(plain(item["name"]).split())), item) for item in entities
                      if kind in plain(item["name"]).split()), key=lambda pair: -pair[0])
     if scored and scored[0][0] > 0 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
         item = scored[0][1]
-        return {"ibge": city["code"], "cnpj": item["cnpj"], "name": item["name"]}, ""
-    return None, f"{city['name']}: não achei a entidade “{header.get('entidade')}” na sua carteira. Escolha o cliente."
+        return {"ibge": city["code"], "cnpj": item["cnpj"], "name": item["name"]}, "", []
+    if extra and (not scored or scored[0][0] == 0):  # entidade não cadastrada no município: fora da carteira
+        return extra[0], "", []
+    return None, f"{city['name']}: mais de uma entidade combina com “{header.get('entidade')}”. Escolha o cliente.", extra
 
 
 @router.post("/ler")
 async def read_report(request: Request, session: Session,
                       arquivo: Annotated[str, Query(min_length=1, max_length=200)],
-                      cliente: Annotated[str | None, Query(pattern=r"^[0-9]{7}(\|[A-Z0-9]{12}[0-9]{2})?$")] = None,
+                      cliente: Annotated[str | None, Query(pattern=r"^([0-9]{7}(\|[A-Z0-9]{12}[0-9]{2})?|fora:[0-9]{7})$")] = None,
                       ano: Annotated[int | None, Query(ge=2000, le=2100)] = None):
-    """Fluxo direto: lê o relatório em PDF, identifica cliente e exercício e abre (ou cria) as notas dele.
+    """Fluxo direto: lê o relatório (PDF ou Word), identifica cliente e exercício e abre (ou cria) as notas dele.
 
     Sem identificação segura, devolve identified = false com o que foi lido, e a tela pede o cliente.
     """
     writing(request, session)
-    found = await read_pdf(request)
+    found = await read_pdf(request, arquivo)
     cities = (await run_in_threadpool(auth.portfolios, request))["municipalities"]
     header = found["header"]
     year = ano or header.get("exercicio")
-    if cliente:
+    options: list[dict] = []
+    if cliente and cliente.startswith("fora:"):
+        from .municipios import MUNICIPIOS  # noqa: PLC0415
+        if cliente[5:] not in MUNICIPIOS:
+            raise HTTPException(404, "Município não encontrado.")
+        client, reason = outside(cliente[5:], header), ""
+    elif cliente:
         ibge, _, cnpj = cliente.partition("|")
         city = next((item for item in cities if item["code"] == ibge), None)
         valid = city and ((not cnpj and city["municipal_scope"]) or any(item["cnpj"] == cnpj for item in city["entities"]))
@@ -456,15 +528,20 @@ async def read_report(request: Request, session: Session,
             raise HTTPException(404, "Este cliente não está na sua carteira.")
         client, reason = {"ibge": ibge, "cnpj": cnpj or None}, ""
     else:
-        client, reason = identify(header, cities)
+        client, reason, options = identify(header, cities)
     if not year:
         reason = reason or "O relatório não informa o exercício. Escolha o ano."
     if not client or not year:
-        return {"identified": False, "reason": reason, "header": header, "year": year}
+        return {"identified": False, "reason": reason, "header": header, "year": year,
+                "options": options or ([client] if client else [])}
     if year > date.today().year:
         raise HTTPException(422, "O exercício do relatório não pode ser futuro.")
-    doc = await run_in_threadpool(call, "SELECT naap_auth.notes_open(%s, %s, %s, %s)", session.digest, client["ibge"],
-                                  client["cnpj"], year)
+    if client.get("outside"):
+        doc = await run_in_threadpool(call, "SELECT naap_auth.notes_open_outside(%s, %s, %s, %s, %s)",
+                                      session.digest, client["ibge"], client["entity"], client["name"], year)
+    else:
+        doc = await run_in_threadpool(call, "SELECT naap_auth.notes_open(%s, %s, %s, %s)", session.digest,
+                                      client["ibge"], client["cnpj"], year)
     if doc["created"]:
         analysis = (await run_in_threadpool(sources, session, doc["id"]))["analysis"]
         if analysis:

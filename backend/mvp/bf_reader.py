@@ -4,6 +4,7 @@ O quadro tem duas colunas (ingressos à esquerda, dispêndios à direita), cada 
 atual e exercício anterior. A leitura usa a posição de cada trecho de texto na página: o recuo da especificação dá o
 nível da linha, os valores são ligados à especificação mais próxima na mesma altura e as linhas quebradas são juntadas.
 Depois as somas são conferidas (total, receita por fonte, extraorçamentários, saldos), para apontar o que não fecha.
+Relatório em Word chega aqui já convertido para PDF (notes.as_pdf); a tabela pode seguir em páginas sem cabeçalho.
 """
 import io
 import re
@@ -107,16 +108,30 @@ def _fragments(page) -> list[tuple[float, float, str]]:
     return sorted(found)
 
 
-def _page_rows(fragments, height: float):
-    """Linhas do quadro de uma página: [(lado, y, x, rótulo, atual, anterior)]."""
+def _layout(fragments) -> dict | None:
+    """Colunas do quadro (cabeçalho ESPECIFICAÇÃO / Nota / Exercício Atual / Exercício Anterior, dos dois lados)."""
     headers = [(y, x) for y, x, text in fragments if norm(text) == "ESPECIFICACAO"]
     atual = sorted(x for _y, x, text in fragments if norm(text) == "EXERCICIO ATUAL")
     anterior = sorted(x for _y, x, text in fragments if norm(text) == "EXERCICIO ANTERIOR")
     notes = sorted(x for _y, x, text in fragments if norm(text) == "NOTA")
     if len(headers) < 2 or len(atual) < 2 or len(anterior) < 2 or len(notes) < 2:
         return None
-    header_y = max(y for y, _x in headers)
-    split = sorted(x for _y, x in headers)[1] - 2
+    return {"header_y": max(y for y, _x in headers), "split": sorted(x for _y, x in headers)[1] - 2,
+            "atual": atual, "anterior": anterior, "notes": notes}
+
+
+def _continues(fragments, layout: dict) -> bool:
+    """Página sem cabeçalho que segue o quadro da anterior (tabela do Word/Excel quebrada entre páginas):
+    os valores caem exatamente nas colunas de valores dos dois lados."""
+    columns = layout["atual"] + layout["anterior"]
+    numbers = [x for _y, x, text in fragments if AMOUNT.match(text)]
+    return bool(numbers) and all(any(abs(x - column) < 30 for column in columns) for x in numbers)
+
+
+def _page_rows(fragments, layout: dict, continuation: bool = False):
+    """Linhas do quadro de uma página: [(lado, y, x, rótulo, atual, anterior)]."""
+    header_y = fragments[0][0] - 2 if continuation else layout["header_y"]
+    split, atual, anterior, notes = layout["split"], layout["atual"], layout["anterior"], layout["notes"]
     footer = _footer_top(fragments, header_y)
     labels, amounts = [], []
     for y, x, text in fragments:
@@ -143,15 +158,26 @@ def _page_rows(fragments, height: float):
         previous = rows[-1] if rows and rows[-1][0] == label[0] else None
         if (label[4] is None and label[5] is None and previous and abs(previous[2] - label[2]) < 1.5
                 and 0 < label[1] - previous[1] <= 11):
-            previous[3] = f"{previous[3]} {label[3]}"
+            previous[3] = _join(previous[3], label[3])
+            previous[1] = label[1]  # rótulo em 3 ou mais linhas
             continue
         if (previous and previous[4] is None and previous[5] is None and abs(previous[2] - label[2]) < 1.5
                 and 0 < label[1] - previous[1] <= 11 and label[4] is not None):
-            previous[3] = f"{previous[3]} {label[3]}"
+            previous[3] = _join(previous[3], label[3])
             previous[4], previous[5], previous[1] = label[4], label[5], label[1]
             continue
         rows.append(label)
     return rows
+
+
+def _compact(path) -> tuple:
+    """Caminho sem espaços: a tabela do Word pode quebrar uma palavra no meio ("EXTRAORÇAMENTÁRIO S")."""
+    return tuple(part.replace(" ", "") for part in path)
+
+
+def _join(first: str, second: str) -> str:
+    """Junta rótulo quebrado em linhas; "EXTRA-" + "ORÇAMENTÁRIOS" sem espaço."""
+    return f"{first}{second}" if first.endswith("-") else f"{first} {second}"
 
 
 def _footer_top(fragments, header_y: float) -> float:
@@ -204,32 +230,39 @@ def read(content: bytes) -> dict:
         reader = PdfReader(io.BytesIO(content))
         pages = list(reader.pages)
     except Exception as exc:  # pypdf levanta vários tipos para PDF corrompido
-        raise NotBalance("Não foi possível abrir o PDF.") from exc
+        raise NotBalance("Não foi possível abrir o relatório.") from exc
     if not pages:
-        raise NotBalance("O PDF está vazio.")
+        raise NotBalance("O relatório está vazio.")
     rows, header, signatures = [], {}, {}
+    layout, previous_page = None, False
     for page in pages[:40]:
         fragments = _fragments(page)
         if not fragments:
+            previous_page = False
             continue
         text = " ".join(norm(item[2]) for item in fragments[:25])
-        if "BALANCO FINANCEIRO" not in text:
-            continue
-        page_rows = _page_rows(fragments, float(page.mediabox.height))
-        if page_rows is None:
+        found = _layout(fragments) if "BALANCO FINANCEIRO" in text else None
+        if found is None:
+            closed = {row[0] for row in rows if norm(row[3]) == "TOTAL"} == {"I", "D"}
+            if previous_page and layout and not closed and _continues(fragments, layout):
+                rows.extend(_page_rows(fragments, layout, continuation=True))
+                continue
+            previous_page = False
             continue  # páginas de nota explicativa no mesmo PDF
+        layout, previous_page = found, True
         if not header:
             header = _header(fragments)
             signatures = _signatures(fragments)
-        rows.extend(page_rows)
+        rows.extend(_page_rows(fragments, layout))
     if not rows:
-        raise NotBalance("Não encontrei o quadro do Balanço Financeiro (Anexo 13) neste PDF. Envie o demonstrativo "
-                         "gerado pelo sistema contábil (PDF com texto, não digitalizado).")
+        raise NotBalance("Não encontrei o quadro do Balanço Financeiro (Anexo 13) neste arquivo. Envie o demonstrativo "
+                         "gerado pelo sistema contábil (PDF com texto ou Word, não digitalizado).")
     lines = _tree(rows)
     values = {}
     for key, (side, path) in KEYS.items():
+        wanted = _compact(path)
         for line in lines:
-            if line["side"] == side and tuple(line["path"]) == path:
+            if line["side"] == side and _compact(line["path"]) == wanted:
                 values[key] = {"atual": line["atual"], "anterior": line["anterior"]}
                 break
     if "receita_orcamentaria" not in values or "despesa_orcamentaria" not in values:

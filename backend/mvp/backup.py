@@ -10,6 +10,7 @@ import logging
 import os
 import zlib
 from datetime import datetime
+from time import monotonic
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -165,16 +166,29 @@ def run_scheduled() -> str | None:
     return str(created) if created else None
 
 
+def report_job(ok: bool, started: float, error: str | None, created: str | None):
+    # Última verificação do agendador para a central técnica (naap_auth.job_run, migração 0038).
+    try:
+        with accounts.connect_general_admin() as db:
+            db.execute("SELECT naap_auth.job_report('backup-agendado', %s, %s, %s, %s)",
+                       (ok, int((monotonic() - started) * 1000), error, Jsonb({"created": created} if created else {})))
+    except psycopg.Error:
+        log.warning("Não foi possível registrar a execução do agendador de backup.")
+
+
 async def scheduler():
     while True:
+        started = monotonic()
         try:
             created = await run_in_threadpool(run_scheduled)
             if created:
                 log.info("Cópia automática %s criada", created)
+            await run_in_threadpool(report_job, True, started, None, created)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 - o agendador não pode derrubar a API
+        except Exception as exc:  # noqa: BLE001 - o agendador não pode derrubar a API
             log.exception("Falha na cópia automática; nova tentativa em %s s", SCHEDULER_INTERVAL)
+            await run_in_threadpool(report_job, False, started, (str(exc) or type(exc).__name__)[:300], None)
         await asyncio.sleep(SCHEDULER_INTERVAL)
 
 

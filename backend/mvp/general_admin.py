@@ -76,6 +76,14 @@ class CreateAdministrator(NamedUser):
     operation: Literal["create-administrator"]
     name: Name
     password: str = Field(min_length=8, max_length=128)
+    # Igual ao cadastro de contador e líder: por padrão a senha inicial é provisória.
+    change_on_login: bool = True
+
+
+class SetAdministratorPassword(NamedUser):
+    operation: Literal["set-administrator-password"]
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    change_on_login: bool = True
 
 
 class RevokeAdministrator(NamedUser):
@@ -139,7 +147,8 @@ ManagementChange = Annotated[
           DisableAccount, DeleteAccount, ArchiveClient, RestoreClient, DeleteClient],
     Field(discriminator="operation"),
 ]
-AdministratorChange = Annotated[Union[CreateAdministrator, RevokeAdministrator], Field(discriminator="operation")]
+AdministratorChange = Annotated[Union[CreateAdministrator, RevokeAdministrator, SetAdministratorPassword],
+                                Field(discriminator="operation")]
 
 
 def session_digest(request: Request, *, required: bool = False) -> str:
@@ -329,7 +338,7 @@ def change_administrator(command: AdministratorChange, request: Request):
     data = command.model_dump(exclude={"operation", "password"})
     try:
         with accounts.connect_general_admin() as db:
-            if isinstance(command, CreateAdministrator):
+            if isinstance(command, (CreateAdministrator, SetAdministratorPassword)) and command.password:
                 data["password_hash"] = hash_initial_password(db, digest, command.password)
             db.execute("SELECT naap_auth.general_admin_account_change(%s, %s, %s)",
                        (digest, command.operation, Jsonb(data)))
@@ -338,6 +347,8 @@ def change_administrator(command: AdministratorChange, request: Request):
     except psycopg.errors.UniqueViolation as exc:
         raise HTTPException(409, "Este usuário já está cadastrado.") from exc
     except psycopg.errors.CheckViolation as exc:
+        if isinstance(command, SetAdministratorPassword):
+            raise HTTPException(409, "Troque a sua própria senha em Meu perfil.") from exc
         raise HTTPException(409, "Outro administrador ativo precisa revogar esta conta.") from exc
     except psycopg.errors.NoDataFound as exc:
         raise HTTPException(409, "A conta de administração já está indisponível.") from exc

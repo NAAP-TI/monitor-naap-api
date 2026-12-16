@@ -25,6 +25,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
 from pathlib import Path
+from time import monotonic
 
 import httpx
 import psycopg
@@ -46,7 +47,9 @@ MAX_LISTED = 8
 LOCK = "naap-notifier-collect"
 
 status = {"last_collect_at": None, "last_collect_error": None, "running": False}
-_state = {"open_proposals_at": None, "telegram_offset": None, "telegram_bot": None}
+_state = {"open_proposals_at": None, "telegram_offset": None, "telegram_bot": None, "collect_skipped": False,
+          "last_collect": {}, "last_delivery": {}}
+JOBS = {"coleta": ("pncp-coleta", "last_collect"), "entrega": ("notificacoes-envio", "last_delivery")}
 
 
 class DeliveryError(Exception):
@@ -331,6 +334,8 @@ async def deliver_once() -> int:
                        for item in items)
     if results:
         await db("SELECT naap_auth.notifier_report(%s)::text", Jsonb(results))
+    _state["last_delivery"] = {"sent": sum(item["ok"] for item in results),
+                               "failed": sum(not item["ok"] for item in results)}
     return len(groups)
 
 
@@ -470,7 +475,9 @@ def try_lock():
 async def collect_once() -> int:
     lock = await asyncio.to_thread(try_lock)
     if lock is None:
+        _state["collect_skipped"] = True
         return 0  # Outra instância da API está coletando.
+    _state["collect_skipped"] = False
     status["running"] = True
     try:
         targets = await db("SELECT naap_auth.notifier_targets()")
@@ -492,6 +499,7 @@ async def collect_once() -> int:
         raised += await db("SELECT naap_auth.notifier_deadlines()")
         await db("SELECT naap_auth.notifier_housekeeping()::text")
         status.update(last_collect_at=datetime.now(timezone.utc).isoformat(), last_collect_error=None)
+        _state["last_collect"] = {"targets": len(scopes) + len(targets["contracts"]), "alerts": raised}
         log.info("Monitor: %s alvo(s), %s alerta(s) novos.", len(scopes) + len(targets["contracts"]), raised)
         return raised
     finally:
@@ -549,20 +557,37 @@ async def telegram_once(config):
 
 # ---------- Laços ----------
 
+async def report_job(name, started, error=None):
+    """Última execução de cada laço para a central técnica do administrador (naap_auth.job_run, migração 0038)."""
+    job, detail = JOBS[name]
+    if name == "coleta" and _state["collect_skipped"] and error is None:
+        return  # Outra instância coletou; quem registra é ela.
+    try:
+        await db("SELECT naap_auth.job_report(%s, %s, %s, %s, %s)::text", job, error is None,
+                 int((monotonic() - started) * 1000), error, Jsonb(_state[detail] if error is None else {}))
+    except psycopg.Error:
+        pass  # Banco fora do ar: o próprio laço já registrou no log.
+
+
 async def loop(name, step, interval_seconds):
     while True:
+        started = monotonic()
+        error = None
         try:
             await step()
         except asyncio.CancelledError:
             raise
         except psycopg.Error as exc:
             log.warning("%s: banco indisponível (%s).", name, exc.sqlstate or type(exc).__name__)
+            error = "Banco indisponível."
             if name == "coleta":
-                status["last_collect_error"] = "Banco indisponível."
+                status["last_collect_error"] = error
         except Exception as exc:  # noqa: BLE001
             log.exception("%s falhou.", name)
+            error = shorten(str(exc), 200) or type(exc).__name__
             if name == "coleta":
-                status["last_collect_error"] = shorten(str(exc), 200)
+                status["last_collect_error"] = error
+        await report_job(name, started, error)
         await asyncio.sleep(interval_seconds)
 
 

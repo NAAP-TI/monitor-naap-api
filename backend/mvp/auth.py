@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 import secrets
@@ -14,6 +15,7 @@ from pydantic import BaseModel, Field
 from . import access, accounts
 
 router = APIRouter()
+log = logging.getLogger("naap.auth")
 SESSION_SECONDS = 8 * 60 * 60
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -149,75 +151,98 @@ def check_session(request: Request):
     return {"id": session.browser_id}
 
 
+def record_login(request: Request, username: str, outcome: str):
+    """Grava a tentativa de entrada para a central técnica (migração 0038). Nunca impede o login."""
+    tunnel = via_tunnel(request)
+    address = request.headers.get("cf-connecting-ip") if tunnel else (request.client.host if request.client else None)
+    try:
+        with accounts.connect_api() as db:
+            db.execute("SELECT naap_auth.login_record(%s, %s, %s, %s)",
+                       (username, outcome, "tunel" if tunnel else "local", address))
+    except psycopg.Error:
+        log.warning("Não foi possível registrar a tentativa de entrada.")
+
+
 @router.post("/api/sessao", status_code=204)
 def sign_in(credentials: Credentials, request: Request, response: Response):
     require_origin(request)
     if not login_lock.acquire(blocking=False):
         raise HTTPException(429, "Aguarde antes de tentar novamente.")
+    outcome = None
     try:
-        now = monotonic()
-        username = credentials.username.strip().lower()
-        expired = [key for key, (started, _) in failed_attempts.items() if started <= now - 60]
-        for key in expired:
-            del failed_attempts[key]
-        first_failure, failures = failed_attempts.get(username, (now, 0))
-        if failures >= 5:
-            raise HTTPException(429, "Muitas tentativas para este usuário. Aguarde um minuto.")
-        with ExitStack() as queries:
-            db = queries.enter_context(accounts.connect_api())
-            ordinary = db.execute(
-                """
-                SELECT password_hash FROM naap_auth.credential
-                WHERE username = %s AND enabled
-                  AND (temporary_admin_until IS NULL OR temporary_admin_until > clock_timestamp())
-                """,
-                (username,),
-            ).fetchone()
-            admin_db = None
-            general_hash = None
-            previous_general = read_token(request, GENERAL_COOKIE) if general_allowed(request) else None
-            if general_allowed(request) and (not ordinary or previous_general):
-                admin_db = queries.enter_context(accounts.connect_general_admin())
-                if not ordinary:
-                    general_hash = admin_db.execute(
-                        "SELECT naap_auth.general_admin_password(%s)", (username,)
-                    ).fetchone()[0]
-            if not accounts.verify_password(credentials.password, ordinary[0] if ordinary else general_hash):
-                failed_attempts[username] = (first_failure, failures + 1)
-                raise HTTPException(401, "Usuário ou senha inválidos.")
-            if general_hash:
-                ready = admin_db.execute(
-                    "SELECT naap_auth.general_admin_login_ready(%s, %s)", (username, general_hash),
-                ).fetchone()[0]
-            else:
-                ready = db.execute(
-                    "SELECT naap_auth.ordinary_login_ready(%s, %s)", (username, ordinary[0]),
-                ).fetchone()[0]
-            if not ready:
-                raise HTTPException(401, "Usuário ou senha inválidos.")
-            failed_attempts.pop(username, None)
-            previous = read_token(request)
-            if previous:
-                db.execute("DELETE FROM naap_auth.session WHERE token_digest = %s", (previous,))
-            if previous_general:
-                admin_db.execute("DELETE FROM naap_auth.general_session WHERE token_digest = %s", (previous_general,))
-            token = secrets.token_urlsafe(32)
-            session_db = admin_db if general_hash else db
-            table = "naap_auth.general_session" if general_hash else "naap_auth.session"
-            session_db.execute(f"DELETE FROM {table} WHERE expires_at <= CURRENT_TIMESTAMP")
-            session_db.execute(
-                f"INSERT INTO {table} (token_digest, username, expires_at) "
-                "VALUES (%s, %s, CURRENT_TIMESTAMP + %s * INTERVAL '1 second')",
-                (accounts.session_digest(token), username, SESSION_SECONDS),
-            )
-        active_cookie = GENERAL_COOKIE if general_hash else COOKIE
-        inactive_cookie = COOKIE if general_hash else GENERAL_COOKIE
-        if inactive_cookie in request.cookies:
-            response.delete_cookie(inactive_cookie, path="/", secure=secure_cookie(request), httponly=True, samesite="lax")
-        response.set_cookie(active_cookie, token, max_age=SESSION_SECONDS, httponly=True,
-                            samesite="lax", secure=secure_cookie(request), path="/")
+        _sign_in(credentials, request, response)
+        outcome = "sucesso"
+    except HTTPException as exc:
+        outcome = {401: "senha_incorreta", 429: "bloqueado"}.get(exc.status_code)
+        raise
     finally:
         login_lock.release()
+        if outcome:
+            record_login(request, credentials.username.strip().lower(), outcome)
+
+
+def _sign_in(credentials: Credentials, request: Request, response: Response):
+    now = monotonic()
+    username = credentials.username.strip().lower()
+    expired = [key for key, (started, _) in failed_attempts.items() if started <= now - 60]
+    for key in expired:
+        del failed_attempts[key]
+    first_failure, failures = failed_attempts.get(username, (now, 0))
+    if failures >= 5:
+        raise HTTPException(429, "Muitas tentativas para este usuário. Aguarde um minuto.")
+    with ExitStack() as queries:
+        db = queries.enter_context(accounts.connect_api())
+        ordinary = db.execute(
+            """
+            SELECT password_hash FROM naap_auth.credential
+            WHERE username = %s AND enabled
+              AND (temporary_admin_until IS NULL OR temporary_admin_until > clock_timestamp())
+            """,
+            (username,),
+        ).fetchone()
+        admin_db = None
+        general_hash = None
+        previous_general = read_token(request, GENERAL_COOKIE) if general_allowed(request) else None
+        if general_allowed(request) and (not ordinary or previous_general):
+            admin_db = queries.enter_context(accounts.connect_general_admin())
+            if not ordinary:
+                general_hash = admin_db.execute(
+                    "SELECT naap_auth.general_admin_password(%s)", (username,)
+                ).fetchone()[0]
+        if not accounts.verify_password(credentials.password, ordinary[0] if ordinary else general_hash):
+            failed_attempts[username] = (first_failure, failures + 1)
+            raise HTTPException(401, "Usuário ou senha inválidos.")
+        if general_hash:
+            ready = admin_db.execute(
+                "SELECT naap_auth.general_admin_login_ready(%s, %s)", (username, general_hash),
+            ).fetchone()[0]
+        else:
+            ready = db.execute(
+                "SELECT naap_auth.ordinary_login_ready(%s, %s)", (username, ordinary[0]),
+            ).fetchone()[0]
+        if not ready:
+            raise HTTPException(401, "Usuário ou senha inválidos.")
+        failed_attempts.pop(username, None)
+        previous = read_token(request)
+        if previous:
+            db.execute("DELETE FROM naap_auth.session WHERE token_digest = %s", (previous,))
+        if previous_general:
+            admin_db.execute("DELETE FROM naap_auth.general_session WHERE token_digest = %s", (previous_general,))
+        token = secrets.token_urlsafe(32)
+        session_db = admin_db if general_hash else db
+        table = "naap_auth.general_session" if general_hash else "naap_auth.session"
+        session_db.execute(f"DELETE FROM {table} WHERE expires_at <= CURRENT_TIMESTAMP")
+        session_db.execute(
+            f"INSERT INTO {table} (token_digest, username, expires_at) "
+            "VALUES (%s, %s, CURRENT_TIMESTAMP + %s * INTERVAL '1 second')",
+            (accounts.session_digest(token), username, SESSION_SECONDS),
+        )
+    active_cookie = GENERAL_COOKIE if general_hash else COOKIE
+    inactive_cookie = COOKIE if general_hash else GENERAL_COOKIE
+    if inactive_cookie in request.cookies:
+        response.delete_cookie(inactive_cookie, path="/", secure=secure_cookie(request), httponly=True, samesite="lax")
+    response.set_cookie(active_cookie, token, max_age=SESSION_SECONDS, httponly=True,
+                        samesite="lax", secure=secure_cookie(request), path="/")
 
 
 @router.delete("/api/sessao", status_code=204)
@@ -245,7 +270,12 @@ def portfolios(request: Request):
         profile = general_profile(general_digest)
         if profile:
             require_browser_session(request, Session(general_digest, general=True))
-            return {"account": profile, "group": "Administração geral", "municipalities": [], "general_admin": True}
+            result = {"account": profile, "group": "Administração geral", "municipalities": [], "general_admin": True}
+            with accounts.connect_general_admin() as db:
+                # Senha provisória (cadastro ou redefinição por outro administrador): troca obrigatória antes de usar.
+                if db.execute("SELECT naap_auth.general_admin_password_pending(%s)", (general_digest,)).fetchone()[0]:
+                    result["must_change_password"] = True
+            return result
     digest = read_token(request)
     if not digest:
         raise HTTPException(401, "Entre para consultar suas carteiras.")
