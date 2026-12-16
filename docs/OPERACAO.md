@@ -371,3 +371,19 @@ SELECT a.display_name, u.tool, u.step, u.total_tokens, u.cost_usd, u.created_at
 FROM naap_auth.ai_usage AS u JOIN naap_portfolio.account AS a USING (tenant_id, account_id)
 ORDER BY u.created_at DESC LIMIT 50;
 ```
+
+## 9. Perfis e permissões (migração 0029)
+
+Em **Gestão > Perfis e permissões** (`/gestao/permissoes`) a administração liga ou desliga cada função por perfil (contador, contador-líder, diretor financeiro) e abre ajustes por pessoa (Liberar, Bloquear ou Padrão do perfil). O perfil da pessoa muda em **Pessoas e acessos > Perfil**, e o cadastro de nova pessoa já oferece "Diretor financeiro". A chave de cada cartão em **Ferramentas** continua desligando a ferramenta para todos.
+
+Atenção no primeiro deploy: contadores e líderes deixam de ver Licitações e de receber alertas de licitação, conforme a reunião de requisitos. Antes de liberar o sistema, cadastre o diretor financeiro (ou mude o perfil dele) e libere Licitações e Alertas de licitações só para os contadores que precisam.
+
+Conferir quem tem o quê:
+
+```sql
+SELECT c.username, naap_auth.access_profile_of(c) AS perfil, naap_auth.allowed_features(c.username) AS funcoes
+FROM naap_auth.credential AS c
+WHERE c.enabled AND NOT c.general_admin AND c.temporary_admin_until IS NULL ORDER BY 1;
+
+SELECT username, feature_key, enabled, updated_by, updated_at FROM naap_auth.account_feature ORDER BY 1, 2;
+```

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BellRing, Hash, Link2, Mail, MessageCircle, Save, Send, Unlink } from "lucide-react";
 import { api } from "../api.js";
+import { canUse, useProfile } from "../App.jsx";
 import { Badge, Button, Callout, Card, LoadingCard, timeAgo, useToast } from "./ui.jsx";
 
 export const TOPICS = [
@@ -31,8 +32,14 @@ function formOf(data) {
   return { preferences: { ...data.preferences }, channels };
 }
 
+// Alertas de licitação dependem da função "alertas-licitacoes"; solicitações, da função "solicitacoes".
+const BID_TOPICS = ["publications", "changes", "deadlines", "contracts"];
+
 export default function NotificationSettings() {
   const toast = useToast();
+  const profile = useProfile();
+  const topics = TOPICS.filter(([key]) => (BID_TOPICS.includes(key) ? canUse(profile, "alertas-licitacoes")
+    : key === "requests" ? canUse(profile, "solicitacoes") : true));
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
   const [error, setError] = useState("");
@@ -134,7 +141,7 @@ export default function NotificationSettings() {
 
         <section aria-labelledby="notify-what">
           <h3 id="notify-what" className="overline" style={{ marginBottom: 4 }}>O que acompanhar</h3>
-          {TOPICS.map(([key, label, hint]) => (
+          {topics.map(([key, label, hint]) => (
             <div key={key} className="pref-row">
               <label htmlFor={`topic-${key}`} className="grow">
                 <strong>{label}</strong>
@@ -210,7 +217,7 @@ export default function NotificationSettings() {
                   {ready && (
                     <>
                       <div className="chips" role="group" aria-label={`Alertas enviados por ${channel.label}`}>
-                        {TOPICS.map(([topic]) => (
+                        {topics.map(([topic]) => (
                           <button key={topic} type="button" className="chip" aria-pressed={value.topics.includes(topic)} disabled={!prefs[topic]} onClick={() => toggleTopic(channel.key, topic)}>
                             {SHORT[topic]}
                           </button>

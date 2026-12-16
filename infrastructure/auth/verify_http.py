@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 
 from backend.mvp.accounts import connect_api, connection, hash_password, session_digest
 from backend.mvp.auth import GENERAL_COOKIE, normalize_origin
+from backend.mvp.permissions import FEATURES
 from backend.mvp.provision import manage
 
 
@@ -23,6 +24,11 @@ def operator():
 
 def as_operator(db, command, password=None, **arguments):
     return manage(db, Namespace(command=command, **arguments), password)
+
+
+def grant_bids(db, *usernames):
+    db.cursor().executemany("INSERT INTO naap_auth.account_feature (username, feature_key, enabled) VALUES (%s, %s, true)",
+                   [(name, feature) for name in usernames for feature in ("consulta-pncp", "alertas-licitacoes")])
 
 
 def spa(client, path):
@@ -94,7 +100,8 @@ def verify_demo_admin(settings, foreign_group, stored, password):
 
         expect(member.post("/api/sessao", json={"username": payload["username"], "password": password}), 204)
         assert expect(member.get("/api/minhas-carteiras"), 200).json() == {
-            "account": "Contador", "group": "Grupo Novo", "municipalities": []
+            "account": "Contador", "group": "Grupo Novo", "municipalities": [], "profile": "contador",
+            "features": [feature for feature in FEATURES if feature not in ("consulta-pncp", "alertas-licitacoes")],
         }
         expect(member.get(path), 403)
         expect(member.post(path + "/grupos", headers=origin, json={"name": "Grupo indevido"}), 403)
@@ -207,7 +214,7 @@ def verify_general_admin(settings, foreign_group, stored, password):
         assigned = expect(admin.get(path, params={"group_id": group}), 200).json()
         assignment = assigned["assignments"][0]["id"]
         assert assigned["users"] == [{"username": user["username"], "name": "Conta", "enabled": True,
-                                     "change_on_login": True}]
+                                     "change_on_login": True, "exceptions": 0}]
         assert len(assigned["entities"]) == 2
         expect(member.post("/api/sessao", json={"username": user["username"], "password": password}), 204)
         expect(member.get("/api/gestao/visao-geral"), 403)
@@ -1302,6 +1309,128 @@ def verify_balance_notes(settings, tenant, stored, password):
     print("PASS: notas explicativas próprias: valores da análise, ficha, modelos, conferência, versões e .docx.")
 
 
+def verify_access_profiles(settings, group, password):
+    """Perfil de diretor financeiro, padrões por perfil, ajustes por pessoa, chave geral e alertas (migração 0029)."""
+    management = "/api/gestao"
+    matrix = "/api/gestao/permissoes"
+    director, plain = "fixture-director", "fixture-plain"
+    with httpx.Client(**settings) as admin, httpx.Client(**settings) as boss, httpx.Client(**settings) as accountant, \
+            httpx.Client(**{**settings, "headers": {"Host": "monitor.example.invalid"}}) as tunnel:
+        def login(client, name):
+            expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
+
+        def put(client, path, status=204, **payload):
+            return expect(client.put(path, json=payload, headers=browser_headers(client)), status)
+
+        def features(client):
+            return expect(client.get("/api/minhas-carteiras"), 200).json()["features"]
+
+        expect(admin.get(matrix), 401)
+        expect(tunnel.get(matrix), 404)
+        login(admin, "fixture-general")
+        for name, role in ((director, "finance-director"), (plain, "accountant")):
+            expect(admin.post(management, headers=browser_headers(admin), json={
+                "operation": "create-account", "group_id": group, "username": name, "name": f"Conta {name}",
+                "password": password, "role": role, "change_on_login": False}), 204)
+        expect(admin.post(management, headers=browser_headers(admin), json={
+            "operation": "create-account", "group_id": group, "username": "fixture-bad-role", "name": "Inválida",
+            "password": password, "role": "gerente", "change_on_login": False}), 422)
+        users = {row["username"]: row for row in expect(admin.get(management, params={"group_id": group}), 200).json()["users"]}
+        assert users[director]["role"] == "finance-director" and "role" not in users[plain]
+        login(boss, director)
+        login(accountant, plain)
+
+        profile = expect(boss.get("/api/minhas-carteiras"), 200).json()
+        assert profile["profile"] == "diretor-financeiro" and "team_lead" not in profile
+        assert {"consulta-pncp", "alertas-licitacoes", "prazos-licitacao", "solicitacoes"} <= set(profile["features"])
+        assert not {"analise-balancos", "notas-explicativas", "rotinas"} & set(profile["features"])
+        assert expect(accountant.get("/api/minhas-carteiras"), 200).json()["profile"] == "contador"
+        assert "consulta-pncp" not in features(accountant) and "analise-balancos" in features(accountant)
+        expect(boss.get("/api/licitacoes", params=SEARCH), 200)
+        expect(boss.get("/api/solicitacoes"), 200)
+        expect(boss.get("/api/rotinas"), 403)
+        tools = expect(boss.get("/api/ferramentas"), 200).json()
+        assert tools["consulta-pncp"] and not tools["analise-balancos"] and not tools["indices-constitucionais"]
+        expect(accountant.get("/api/licitacoes", params=SEARCH), 403)
+        expect(accountant.get("/api/licitacoes/ficha/00000000000101/2026/1"), 403)
+        expect(accountant.post("/api/licitacoes/atualizar", headers=browser_headers(accountant), json=SEARCH), 403)
+        assert not expect(accountant.get("/api/ferramentas"), 200).json()["consulta-pncp"]
+        expect(accountant.get("/api/rotinas"), 200)
+        expect(accountant.get(matrix, headers=browser_headers(accountant)), 403)
+        put(accountant, f"{matrix}/pessoas/{plain}/consulta-pncp", 403, enabled=True)
+
+        data = expect(admin.get(matrix), 200).json()
+        assert data["features"] == list(FEATURES)
+        assert data["profiles"]["diretor-financeiro"]["consulta-pncp"] and not data["profiles"]["contador"]["consulta-pncp"]
+        people = {row["username"]: row for row in data["people"]}
+        assert people[director]["profile"] == "diretor-financeiro" and people[plain]["overrides"] == {}
+        assert "fixture-general" not in people
+
+        # Ajuste por pessoa: libera para um contador, bloqueia para o diretor e volta ao padrão.
+        expect(admin.put(f"{matrix}/pessoas/{plain}/consulta-pncp", json={"enabled": True}), 403)
+        expect(admin.put(f"{matrix}/pessoas/{plain}/consulta-pncp", headers=ORIGIN, json={"enabled": True}), 409)
+        put(admin, f"{matrix}/pessoas/{plain}/consulta-pncp", enabled=True)
+        expect(accountant.get("/api/licitacoes", params=SEARCH), 200)
+        assert "consulta-pncp" in features(accountant) and "alertas-licitacoes" not in features(accountant)
+        put(admin, f"{matrix}/pessoas/{director}/consulta-pncp", enabled=False)
+        expect(boss.get("/api/licitacoes", params=SEARCH), 403)
+        put(admin, f"{matrix}/pessoas/{director}/consulta-pncp", enabled=None)
+        expect(boss.get("/api/licitacoes", params=SEARCH), 200)
+        people = {row["username"]: row for row in expect(admin.get(matrix), 200).json()["people"]}
+        assert people[plain]["overrides"] == {"consulta-pncp": True} and people[director]["overrides"] == {}
+        assert expect(admin.get(management, params={"group_id": group}), 200).json()["users"][-1]["exceptions"] in (0, 1)
+        put(admin, f"{matrix}/pessoas/{plain}/inexistente", 422, enabled=True)
+        put(admin, f"{matrix}/pessoas/{plain}/rotinas", 422, enabled="sim")
+        put(admin, f"{matrix}/pessoas/ninguem-aqui/rotinas", 404, enabled=True)
+        put(admin, f"{matrix}/pessoas/fixture-general/rotinas", 404, enabled=True)
+
+        # Padrão do perfil vale para todos do perfil; a chave geral da ferramenta vale acima de tudo.
+        put(admin, f"{matrix}/perfis/contador/rotinas", enabled=False)
+        expect(accountant.get("/api/rotinas"), 403)
+        put(admin, f"{matrix}/perfis/contador/rotinas", enabled=True)
+        expect(accountant.get("/api/rotinas"), 200)
+        put(admin, f"{matrix}/perfis/gerente/rotinas", 422, enabled=True)
+        put(admin, "/api/ferramentas/consulta-pncp", enabled=False)
+        expect(boss.get("/api/licitacoes", params=SEARCH), 403)
+        expect(admin.get("/api/licitacoes", params=SEARCH), 200)
+        assert expect(admin.get(matrix), 200).json()["global"]["consulta-pncp"] is False
+        put(admin, "/api/ferramentas/consulta-pncp", enabled=True)
+        expect(boss.get("/api/licitacoes", params=SEARCH), 200)
+
+        # Alertas de licitação só chegam a quem tem a função; avisos continuam para todos.
+        with operator() as db:
+            def alert(user, topic):
+                return db.execute("SELECT naap_auth.raise_alert(%s, %s, %s, 'Teste', '', 'Cliente', NULL)",
+                                  (user, topic, f"perfil:{topic}:{secrets.token_hex(4)}")).fetchone()[0]
+            assert alert(director, "publications") and not alert(plain, "publications") and alert(plain, "notices")
+            assert not alert(plain, "deadlines")
+
+        # Troca de perfil pela Gestão: diretor vira líder e volta; líder e diretor não acumulam.
+        for role, expected in (("team-lead", "lider"), ("finance-director", "diretor-financeiro"), ("accountant", "contador")):
+            expect(admin.post(management, headers=browser_headers(admin), json={
+                "operation": "set-role", "group_id": group, "username": director, "role": role}), 204)
+            assert expect(boss.get("/api/minhas-carteiras"), 200).json()["profile"] == expected
+        expect(boss.get("/api/licitacoes", params=SEARCH), 403)
+        expect(admin.post(management, headers=browser_headers(admin), json={
+            "operation": "set-role", "group_id": group, "username": director, "role": "finance-director"}), 204)
+        with operator() as db:
+            try:
+                db.execute("UPDATE naap_auth.credential SET team_lead = true WHERE username = %s", (director,))
+            except psycopg.errors.CheckViolation:
+                pass
+            else:
+                raise AssertionError("Diretor financeiro aceitou liderança ao mesmo tempo.")
+        with operator() as db:
+            actions = dict(db.execute(
+                "SELECT action, count(*) FROM naap_portfolio.audit_event WHERE action LIKE 'access.%%' "
+                "OR action = 'profile.changed' GROUP BY action").fetchall())
+            assert actions["access.account_granted"] >= 1 and actions["access.account_revoked"] >= 1
+            assert actions["access.account_reset"] >= 1 and actions["profile.changed"] >= 2
+            assert actions["access.profile_revoked"] >= 1 and actions["access.profile_granted"] >= 1
+        spa(admin, "/gestao/permissoes")
+    print("PASS: perfil de diretor financeiro, permissões por perfil e por pessoa, chave geral e alertas de licitação.")
+
+
 def main():
     assert normalize_origin("https://Portal.example.invalid:443") == "https://portal.example.invalid"
     for origin in ("http://example.invalid", "https://example.invalid:99999", "https://example.invalid/path"):
@@ -1327,6 +1456,8 @@ def main():
         as_operator(db, "entity", tenant=b, ibge="0000002", cnpj="00000000000103", name="Entidade B")
         as_operator(db, "assign", username=users[0], ibge="0000001", cnpj="00000000000101")
         as_operator(db, "assign", username=users[2], ibge="0000002", cnpj=None)
+        # Licitações e seus alertas saem do padrão do contador (migração 0029): as contas de teste recebem ajuste próprio.
+        grant_bids(db, *users)
 
     settings = {"base_url": "http://mvp:8010", "headers": {"Host": "127.0.0.1:8010"}, "timeout": 10}
     with httpx.Client(**settings) as client_a, httpx.Client(**settings) as colleague, httpx.Client(**settings) as client_b:
@@ -1430,6 +1561,7 @@ def main():
     verify_backup(settings, password)
     verify_clients(settings, stored, password)
     verify_balance_notes(settings, a, stored, password)
+    verify_access_profiles(settings, a, password)
 
 
 if __name__ == "__main__":

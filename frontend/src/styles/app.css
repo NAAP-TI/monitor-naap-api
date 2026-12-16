@@ -260,12 +260,13 @@ button.metric { font: inherit; text-align: left; cursor: pointer; }
 .badge.admin { background: var(--plum-700); color: #fff; }
 .badge.lider { background: var(--gold-100); color: var(--warning-fg); border-color: var(--warning-border); }
 .badge.contador { background: var(--wine-50); color: var(--wine-600); border-color: var(--wine-100); }
+.badge.diretor { background: var(--info-bg); color: var(--info-fg); border-color: var(--info-border); }
 .badge.success { background: var(--success-bg); color: var(--success-fg); border-color: var(--success-border); }
 .badge.warning { background: var(--warning-bg); color: var(--warning-fg); border-color: var(--warning-border); }
 .badge.danger { background: var(--danger-bg); color: var(--danger-fg); border-color: var(--danger-border); }
 .badge.info { background: var(--info-bg); color: var(--info-fg); border-color: var(--info-border); }
 .badge.neutral { background: var(--neutral-bg); color: var(--neutral-fg); border-color: var(--neutral-border); }
-.sidebar .badge.lider, .sidebar .badge.contador { background: rgba(255,255,255,.1); color: var(--gold-500); border-color: transparent; }
+.sidebar .badge.lider, .sidebar .badge.contador, .sidebar .badge.diretor { background: rgba(255,255,255,.1); color: var(--gold-500); border-color: transparent; }
 .sidebar .badge.admin { background: var(--gold-500); color: var(--plum-900); }
 
 /* ---------- Lists & tables ---------- */
@@ -938,4 +939,22 @@ button.metric:focus-visible { outline-offset: 3px; border-radius: var(--r-lg); }
   .balance-print th, .balance-print td { border: 1px solid #999; padding: 2pt 4pt; }
   .balance-print mark { background: #ffef9f; }
   @page { size: A4; margin: 2cm 2cm 2cm 3cm; }
+}
+
+/* Gestão > Perfis e permissões */
+.table th.c, .table td.c { text-align: center; }
+.permission-matrix td.c .switch { vertical-align: middle; }
+.permission-matrix .matrix-group th { position: static; background: var(--surface); color: var(--wine-600); padding-top: var(--s5); border-top: 1px solid var(--border-subtle); }
+.permission-matrix tbody:first-of-type .matrix-group th { border-top: 0; }
+.permission-matrix .muted-row .primary-cell { opacity: .72; }
+.permission-row { flex-wrap: wrap; }
+.permission-row .grow { cursor: default; }
+.permission-row .badge, .permission-row span.badge { display: inline-flex; }
+.permission-row .metric-icon { display: grid; flex: none; }
+.permission-row small { display: block; margin-top: 6px; padding-left: 48px; }
+@media (max-width: 720px) {
+  .permission-matrix .matrix-group { display: block; padding: var(--s4) var(--s4) 0; }
+  .permission-matrix .matrix-group th { display: block; padding: 0; background: none; }
+  .table.responsive td.c { text-align: right; }
+  .permission-row small { padding-left: 0; }
 }

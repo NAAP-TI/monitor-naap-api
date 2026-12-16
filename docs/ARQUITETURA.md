@@ -21,7 +21,16 @@ Um só contêiner (`mvp`) serve a API e a interface. O Dockerfile compila a SPA 
 | --- | --- | --- |
 | Administrador geral | `credential.general_admin` (criado com `bootstrap-admin` ou pela tela Administradores) | Início com visão de todos os grupos e atividade das equipes, Mapa de grupos (cria grupos e pessoas), Pessoas e acessos, Clientes (prefeituras e entidades de cada grupo), Log de atividade, Administradores, Cópias de segurança, Avisos globais e comunicados do sistema, e liga/desliga de ferramentas. Só funciona quando `NAAP_PUBLIC_ORIGIN` está vazio, ou seja, em rede privada ou por túnel SSH. Pelo endereço de `NAAP_TUNNEL_ORIGIN` (Cloudflare Tunnel) o login do administrador geral e a Gestão só funcionam com token válido do Cloudflare Access e e-mail em `NAAP_ACCESS_ADMIN_EMAILS` (`backend/mvp/access.py`); sem essa configuração ficam indisponíveis. |
 | Contador-líder | `credential.team_lead` dentro de um grupo | Tudo do contador, mais Equipe (carteiras dos colegas) e Relatórios (exportação em CSV e impressão). |
-| Contador | conta comum de um grupo | Início, Carteira (adiciona e remove clientes e faz anotações), Licitações, Avisos, Solicitações, Ferramentas e Perfil. |
+| Contador | conta comum de um grupo | Início, Carteira (adiciona e remove clientes e faz anotações), Avisos, Ferramentas e Perfil, mais as funções liberadas para o perfil (abaixo). |
+| Diretor financeiro | `credential.staff_profile = 'diretor-financeiro'` dentro de um grupo (não acumula liderança) | Painel, Carteira e Avisos, com Licitações e contratos em primeiro plano: consulta ao PNCP, ficha de pontos de atenção, alertas de licitações e calculadoras de licitação. O resto só aparece se a Gestão liberar. |
+
+### Perfis e permissões (`/gestao/permissoes`, migração 0029)
+
+Funções controladas (`naap_auth.feature`): `consulta-pncp` (Licitações e ficha), `alertas-licitacoes` (publicações, alterações, prazos e contratos no sino e nos canais), `analise-balancos`, `notas-explicativas`, `rotinas`, `solicitacoes` (tela e alertas de solicitação) e as calculadoras `prazos-licitacao`, `limites-dispensa`, `reajuste-contratual`, `indices-constitucionais`, `validador-cnpj`. Ferramentas usam a mesma chave da `tool_setting`.
+
+Regra única, em `naap_auth.feature_allowed(usuario, funcao)`: **chave geral da ferramenta** (página Ferramentas, vale para todos) **E** (**ajuste da pessoa** em `account_feature`, se houver, **OU padrão do perfil** em `profile_feature`). O perfil efetivo é `diretor-financeiro`, `lider` (`team_lead`) ou `contador`. Padrões da migração, conforme a reunião de requisitos: contador e líder sem Licitações e sem alertas de licitação (quem precisa recebe ajuste individual); diretor financeiro com Licitações, alertas, solicitações e as calculadoras de licitação, sem balanços, notas, rotinas e índices. A Gestão muda tudo na matriz.
+
+Onde a regra é conferida: rotas de licitação (`app.py`, `bid_review.py`), Rotinas (`routines.py`) e Solicitações (`workspace.py`) pela dependência `permissions.require_feature`; análise de balanços e notas explicativas no banco (`balance_actor`, `notes_actor`); `member_tools` devolve só o que a pessoa pode usar; `raise_alert` descarta alertas de licitação e de solicitação de quem não tem a função. `GET /api/minhas-carteiras` devolve `profile` e `features`, usados pela SPA para montar o menu e as rotas (`canUse` em `App.jsx`). A administração geral sempre vê tudo. Contas temporárias de demonstração seguem só a chave geral.
 
 Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O aviso do administrador pode ser global ou de um grupo. Arquivar só esconde o aviso (`archived_at`); a administração geral vê os arquivados em Avisos > Arquivados e pode restaurar ou excluir de vez, junto com os alertas do sino gerados por ele (migração 0027, `notice_archive.sql`).
 
@@ -65,11 +74,12 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET/POST/DELETE /api/sessao` | Todos |
 | `GET /api/minhas-carteiras`, `PUT /api/perfil/carteiras/{ibge}/anotacao`, `POST /api/perfil/senha` | Membros (senha só com troca obrigatória pendente; administrador geral sempre) |
 | `POST /api/minhas-carteiras/clientes`, `.../clientes/remover` | Membros |
-| `GET /api/licitacoes`, `POST /api/licitacoes/atualizar`, `GET /api/licitacoes/documentos` | Membros |
-| `GET /api/licitacoes/ficha/{cnpj}/{ano}/{sequencial}` | Todos (ficha de pontos de atenção; carteira só define os clientes exibidos) |
+| `GET /api/licitacoes`, `POST /api/licitacoes/atualizar`, `GET /api/licitacoes/documentos` | Membros com a função `consulta-pncp` e administrador geral |
+| `GET /api/licitacoes/ficha/{cnpj}/{ano}/{sequencial}` | Membros com `consulta-pncp` e administrador geral (ficha de pontos de atenção; carteira só define os clientes exibidos) |
 | `GET/POST /api/avisos`, `DELETE /api/avisos/{id}` | Todos (o escopo depende do papel) |
 | `GET/POST /api/gestao/avisos-arquivados` (`restore`, `delete`, `delete-all`) | Administrador geral |
-| `GET /api/pessoas`, `GET/POST /api/solicitacoes`, `POST /api/solicitacoes/{id}/resposta` | Membros |
+| `GET /api/pessoas` | Membros |
+| `GET/POST /api/solicitacoes`, `POST /api/solicitacoes/{id}/resposta` | Membros com a função `solicitacoes` |
 | `GET /api/perfil/equipe`, `GET /api/perfil/equipe/relatorio` | Contador-líder |
 | `GET/PUT /api/perfil/notificacoes`, `POST .../telegram`, `POST .../{canal}/teste` | Membros |
 | `GET /api/alertas`, `POST /api/alertas/lidos` | Membros (sino do topo) |
@@ -81,6 +91,7 @@ Todos os papéis criam avisos. O aviso de um membro vale para o grupo dele. O av
 | `GET /api/gestao/sugestoes`, `GET/PATCH .../{id}`, `POST .../{id}/comentarios`, `GET .../{id}/arquivos/{arquivo}` | Administrador geral (quadro de sugestões) |
 | `GET /api/rotinas`, `GET /api/rotinas/resumo`, `POST /api/rotinas/itens`, `GET/PUT/DELETE .../itens/{id}`, `POST .../itens/{id}/proposta`, `GET/POST /api/rotinas/execucoes`, `PATCH/DELETE .../execucoes/{id}`, `GET/POST /api/rotinas/perguntas` | Membros (rotinas, POPs e base de conhecimento; publicar no grupo, atribuir e propor padrão só o contador-líder) |
 | `GET /api/gestao/rotinas`, `POST /api/gestao/rotinas/{id}` (aprovar, recusar, retirar) | Administrador geral (procedimentos padrão) |
+| `GET /api/gestao/permissoes`, `PUT .../perfis/{perfil}/{funcao}` (`{"enabled": bool}`), `PUT .../pessoas/{usuario}/{funcao}` (`{"enabled": true/false/null}`, null volta ao padrão) | Administrador geral (perfis e permissões; perfil da pessoa por `set-role` em `POST /api/gestao` com `accountant`, `team-lead` ou `finance-director`) |
 | `GET /api/gestao/ia?mes=AAAA-MM`, `PUT /api/gestao/ia/limite`, `PUT /api/gestao/ia/pessoas/{usuario}` | Administrador geral (consumo de IA e limites mensais) |
 | `GET/POST /api/gestao/backups`, `GET .../{id}/arquivo`, `POST .../enviar`, `POST .../{id}/restaurar`, `DELETE .../{id}`, `PUT .../agenda` | Administrador geral (cópias de segurança) |
 | `GET /api/municipios`, `GET /api/cnpj?numero=` | Todos (tabela do IBGE e consulta de CNPJ para os formulários) |

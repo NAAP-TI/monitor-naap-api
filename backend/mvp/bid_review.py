@@ -17,7 +17,7 @@ from typing import Annotated
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Path
 
-from . import accounts, auth, pncp
+from . import accounts, auth, permissions, pncp
 
 router = APIRouter(prefix="/api")
 BRT = timezone(timedelta(hours=-3), "BRT")
@@ -429,7 +429,7 @@ CnpjPath = Annotated[str, Path(pattern=r"^[A-Z0-9]{12}[0-9]{2}$")]
 @router.get("/licitacoes/ficha/{cnpj}/{year}/{sequence}")
 async def review(cnpj: CnpjPath, year: Annotated[int, Path(ge=2000, le=2200)],
                  sequence: Annotated[int, Path(ge=1, le=9_999_999_999)],
-                 session: Annotated[auth.Session, Depends(auth.require_session)]):
+                 session: Annotated[auth.Session, Depends(permissions.require_feature("consulta-pncp"))]):
     if session.temporary:
         raise HTTPException(403, "Seu perfil não permite esta consulta.")
     data = await asyncio.to_thread(stored, session, cnpj, year, sequence)

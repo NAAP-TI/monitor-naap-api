@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Ban, Briefcase, Crown, Eye, EyeOff, KeyRound, Lightbulb, Link2, Plus, Search, Sparkles, Trash2, UserPlus } from "lucide-react";
+import { Ban, Briefcase, Eye, EyeOff, IdCard, KeyRound, Lightbulb, Link2, Plus, Search, SlidersHorizontal, Sparkles, Trash2, UserPlus } from "lucide-react";
 import { api } from "../../api.js";
 import { Link } from "../../router.jsx";
 import {
@@ -106,6 +106,50 @@ function Access({ group, person, onClose, onDone }) {
   );
 }
 
+// Perfil da pessoa no grupo. As ferramentas de cada perfil ficam em Gestão > Perfis e permissões.
+export const ROLE_OPTIONS = [
+  ["accountant", "Contador", "contador", "Carteira, produção contábil, avisos, solicitações e rotinas."],
+  ["team-lead", "Contador-líder", "lider", "Tudo do contador, mais a equipe e os relatórios do grupo."],
+  ["finance-director", "Diretor financeiro", "diretor", "Licitações, alertas de licitações, contratos e calculadoras de licitação."],
+];
+export const roleKey = (person) => (person.role === "team-lead" ? "lider" : person.role === "finance-director" ? "diretor" : "contador");
+
+function ProfileChoice({ group, person, onClose, onDone }) {
+  const toast = useToast();
+  const current = person.role ?? "accountant";
+  const [role, setRole] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await change({ operation: "set-role", group_id: group.id, username: person.username, role });
+      const label = ROLE_OPTIONS.find(([key]) => key === role)[1].toLowerCase();
+      toast(`${displayName(person.name)} agora tem o perfil de ${label}.`);
+      onDone();
+    } catch (failure) {
+      toast(failure.message, "error");
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={`Perfil · ${displayName(person.name)}`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon={IdCard} loading={busy} disabled={role === current} onClick={submit}>Salvar perfil</Button></>}>
+      <div className="stack" role="radiogroup" aria-label="Perfil">
+        {ROLE_OPTIONS.map(([key, label, , summary]) => (
+          <label key={key} className="check-card">
+            <input type="radio" name="profile" checked={role === key} onChange={() => setRole(key)} />
+            <span><strong>{label}</strong><small>{summary}</small></span>
+          </label>
+        ))}
+        <p className="subtle" style={{ fontSize: 13 }}>
+          As funções de cada perfil e os ajustes por pessoa ficam em <Link to={`/gestao/permissoes?pessoa=${person.username}`}>Perfis e permissões</Link>.
+          {person.exceptions > 0 && ` ${displayName(person.name)} tem ${person.exceptions} ${person.exceptions === 1 ? "ajuste próprio, que continua valendo" : "ajustes próprios, que continuam valendo"}.`}
+        </p>
+      </div>
+    </Dialog>
+  );
+}
+
 function RemoveAccount({ group, person, onClose, onDone }) {
   const toast = useToast();
   const [typed, setTyped] = useState("");
@@ -155,6 +199,7 @@ export default function People() {
   const [assigning, setAssigning] = useState(null);
   const [access, setAccess] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  const [profiling, setProfiling] = useState(null);
   const data = directory.data;
 
   const names = useMemo(() => {
@@ -192,7 +237,7 @@ export default function People() {
         <div>
           <p className="overline">Administração</p>
           <h1>Pessoas e acessos</h1>
-          <p>Cadastre contadores e líderes, defina papéis e distribua as carteiras de clientes de cada grupo.</p>
+          <p>Cadastre contadores, líderes e a diretoria, defina o perfil de cada pessoa e distribua as carteiras de clientes de cada grupo.</p>
         </div>
         <Button variant="primary" icon={UserPlus} disabled={!group} onClick={() => setCreating(true)}>Nova pessoa</Button>
       </header>
@@ -211,16 +256,17 @@ export default function People() {
         <div className="grid grid-auto enter">
           {people.map((person) => {
             const assignments = data.assignments.filter((item) => item.username === person.username);
-            const lead = person.role === "team-lead";
+            const role = roleKey(person);
             return (
               <article key={person.username} className="card client-card" style={person.enabled ? undefined : { opacity: .7 }}>
                 <header>
-                  <span className={`avatar ${lead ? "" : "plum"}`} aria-hidden="true">{initials(person.name)}</span>
+                  <span className={`avatar ${role === "lider" ? "" : "plum"}`} aria-hidden="true">{initials(person.name)}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <h3>{displayName(person.name)}</h3>
                     <div className="row" style={{ gap: 8, marginTop: 4 }}>
                       <span className="subtle mono">{person.username}</span>
-                      {person.enabled ? <Badge tone={lead ? "lider" : "contador"}>{lead ? "Líder" : "Contador"}</Badge> : <Badge tone="neutral">Desativada</Badge>}
+                      {person.enabled ? <Badge tone={role}>{ROLE_OPTIONS.find(([, , tone]) => tone === role)[1].replace("Contador-líder", "Líder")}</Badge> : <Badge tone="neutral">Desativada</Badge>}
+                      {person.enabled && person.exceptions > 0 && <Badge tone="info" plain>{person.exceptions === 1 ? "1 ajuste" : `${person.exceptions} ajustes`}</Badge>}
                       {person.enabled && person.change_on_login && <Badge tone="warning">Troca no próximo acesso</Badge>}
                     </div>
                   </div>
@@ -251,7 +297,8 @@ export default function People() {
                 {person.enabled && (
                   <div className="row" style={{ marginTop: "auto" }}>
                     <Button size="sm" variant="secondary" icon={Link2} onClick={() => setAssigning(person)}>Atribuir cliente</Button>
-                    <Button size="sm" variant="ghost" icon={Crown} onClick={() => run({ operation: "set-role", group_id: group.id, username: person.username, role: lead ? "accountant" : "team-lead" }, lead ? "Liderança removida." : `${displayName(person.name)} agora lidera o grupo.`)}>{lead ? "Remover liderança" : "Tornar líder"}</Button>
+                    <Button size="sm" variant="ghost" icon={IdCard} onClick={() => setProfiling(person)}>Perfil</Button>
+                    <Link className="btn ghost sm" to={`/gestao/permissoes?pessoa=${person.username}`}><SlidersHorizontal size={16} aria-hidden="true" /> Permissões</Link>
                   </div>
                 )}
               </article>
@@ -262,6 +309,7 @@ export default function People() {
 
       {creating && group && <NewPerson group={group} onClose={() => setCreating(false)} onDone={() => { setCreating(false); directory.reload(); }} />}
       {assigning && <Assign group={group} directory={data} person={assigning} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); directory.reload(); }} />}
+      {profiling && <ProfileChoice group={group} person={profiling} onClose={() => setProfiling(null)} onDone={() => { setProfiling(null); directory.reload(); }} />}
       {access && <Access group={group} person={access} onClose={() => setAccess(null)} onDone={() => { setAccess(null); directory.reload(); }} />}
       {removing && <RemoveAccount group={group} person={removing} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); directory.reload(); }} />}
       {confirm && (

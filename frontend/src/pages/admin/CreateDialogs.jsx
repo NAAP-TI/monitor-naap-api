@@ -36,7 +36,7 @@ export function NewGroup({ onClose, onDone }) {
 }
 
 /**
- * Nova pessoa (contador ou contador-líder). Com `group` o grupo é fixo; com `groups` aparece a escolha.
+ * Nova pessoa (contador, contador-líder ou diretor financeiro). Com `group` o grupo é fixo; com `groups` aparece a escolha.
  * A senha inicial é gerada e mostrada uma única vez; a administração escolhe se a pessoa a troca no primeiro acesso.
  */
 export function NewPerson({ group, groups, onClose, onDone }) {
@@ -61,7 +61,7 @@ export function NewPerson({ group, groups, onClose, onDone }) {
     setError("");
     try {
       await change({ operation: "create-account", group_id: target.id, username: login, name: name.trim(), password, role, change_on_login: changeOnLogin });
-      setCreated({ name: name.trim(), username: login, password, group: target.name, lead: role === "team-lead", provisional: changeOnLogin });
+      setCreated({ name: name.trim(), username: login, password, group: target.name, role, provisional: changeOnLogin });
     } catch (failure) {
       setError(failure.message);
       setBusy(false);
@@ -83,7 +83,7 @@ export function NewPerson({ group, groups, onClose, onDone }) {
       <Dialog title="Acesso criado" onClose={onDone}
         footer={<><Button icon={Copy} onClick={copy}>Copiar acesso</Button><Button variant="primary" onClick={onDone}>Concluir</Button></>}>
         <div className="stack">
-          <p>{created.name} entrou no {created.group} como <strong>{created.lead ? "contador-líder" : "contador"}</strong>.</p>
+          <p>{created.name} entrou no {created.group} como <strong>{{ "team-lead": "contador-líder", "finance-director": "diretor financeiro" }[created.role] ?? "contador"}</strong>.</p>
           <dl className="access-sheet">
             <dt>Login</dt><dd className="mono">{created.username}</dd>
             <dt>{label}</dt><dd className="mono">{created.password}</dd>
@@ -108,10 +108,11 @@ export function NewPerson({ group, groups, onClose, onDone }) {
               </select>
             </Field>
           )}
-          <Field label="Papel">
+          <Field label="Perfil">
             <select className="select" value={role} onChange={(event) => setRole(event.target.value)}>
               <option value="accountant">Contador</option>
               <option value="team-lead">Contador-líder</option>
+              <option value="finance-director">Diretor financeiro</option>
             </select>
           </Field>
           <Field label="Login" hint="Sugerido pelo nome; pode ser qualquer login. Minúsculas, números, ponto ou hífen.">

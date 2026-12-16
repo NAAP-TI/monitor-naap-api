@@ -1,29 +1,31 @@
 import { useEffect, useState } from "react";
 import {
   Bell, BarChart3, Briefcase, Building2, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, FileText, Home, Inbox, LayoutGrid,
-  ClipboardCheck, History, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, Users, Wrench,
+  ClipboardCheck, History, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, SlidersHorizontal, Users, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
-import { useProfile } from "../App.jsx";
+import { canUse, useProfile } from "../App.jsx";
 import { Link, useRouter } from "../router.jsx";
 import AlertsMenu from "./AlertsMenu.jsx";
 import { IconButton, RoleBadge, displayName, initials } from "./ui.jsx";
 
 // Menu agrupado pelo ciclo de trabalho: entrada e carteira, produzir, falar com a equipe e consultar.
-// Grupo sem título (null) fica no topo, sem rótulo.
+// Grupo sem título (null) fica no topo, sem rótulo. Link: [href, rótulo, ícone, contador, função exigida].
+// Links cuja função não está liberada para a pessoa somem; grupo sem links também.
 const CARTEIRA = ["/carteira", "Minha carteira", Briefcase];
+const BIDS = ["/licitacoes", "Licitações", FileSearch, null, "consulta-pncp"];
 const WORK = {
   producao: ["Produção contábil", [
-    ["/balancos", "Análise de balanços", FileSpreadsheet],
-    ["/notas", "Notas explicativas", FileText],
-    ["/licitacoes", "Licitações", FileSearch],
+    ["/balancos", "Análise de balanços", FileSpreadsheet, null, "analise-balancos"],
+    ["/notas", "Notas explicativas", FileText, null, "notas-explicativas"],
+    BIDS,
   ]],
   equipe: ["Equipe", [
     ["/avisos", "Avisos", Megaphone, "notices"],
-    ["/solicitacoes", "Solicitações", Inbox, "requests"],
+    ["/solicitacoes", "Solicitações", Inbox, "requests", "solicitacoes"],
   ]],
   consulta: ["Consulta", [
-    ["/rotinas", "Rotinas e POPs", ListChecks, "routines"],
+    ["/rotinas", "Rotinas e POPs", ListChecks, "routines", "rotinas"],
     ["/ferramentas", "Ferramentas", Wrench],
   ]],
 };
@@ -34,6 +36,7 @@ const NAV = {
     ["Pessoas e clientes", [
       ["/gestao/mapa", "Mapa de grupos", Network],
       ["/gestao/pessoas", "Pessoas e acessos", Users],
+      ["/gestao/permissoes", "Perfis e permissões", SlidersHorizontal],
       ["/gestao/estrutura", "Clientes", Building2],
     ]],
     ["Comunicação", [
@@ -68,18 +71,30 @@ const NAV = {
     WORK.equipe,
     WORK.consulta,
   ],
+  // Diretor financeiro: licitações e contratos em primeiro plano; o resto aparece se a Gestão liberar.
+  diretor: [
+    [null, [["/", "Painel", Home], CARTEIRA]],
+    ["Licitações e contratos", [BIDS, ["/ferramentas", "Ferramentas", Wrench]]],
+    ["Produção contábil", WORK.producao[1].filter((link) => link !== BIDS)],
+    WORK.equipe,
+    ["Consulta", WORK.consulta[1].filter(([href]) => href !== "/ferramentas")],
+  ],
 };
 
 // Barra inferior do celular (o restante fica em "Menu").
 const TABS = {
   admin: [["/", "Início", LayoutGrid], ["/gestao/pessoas", "Pessoas", Users], ["/gestao/estrutura", "Clientes", Building2], ["/avisos", "Avisos", Megaphone, "notices"]],
-  lider: [["/", "Painel", Home], ["/equipe", "Equipe", Users], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests"]],
-  contador: [["/", "Meu dia", Home], ["/carteira", "Carteira", Briefcase], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests"]],
+  lider: [["/", "Painel", Home], ["/equipe", "Equipe", Users], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests", "solicitacoes"]],
+  contador: [["/", "Meu dia", Home], ["/carteira", "Carteira", Briefcase], ["/avisos", "Avisos", Megaphone, "notices"], ["/solicitacoes", "Pedidos", Inbox, "requests", "solicitacoes"]],
+  diretor: [["/", "Painel", Home], ["/licitacoes", "Licitações", FileSearch, null, "consulta-pncp"], ["/carteira", "Carteira", Briefcase], ["/avisos", "Avisos", Megaphone, "notices"]],
 };
 
 export const SEEN_KEY = "naap-avisos-vistos";
 
-function useCounts(role, path) {
+function useCounts(profile, path) {
+  const { role } = profile;
+  const requestsOn = canUse(profile, "solicitacoes");
+  const routinesOn = canUse(profile, "rotinas");
   const [counts, setCounts] = useState({ notices: 0, requests: 0, suggestions: 0, routines: 0 });
   useEffect(() => {
     let active = true;
@@ -89,7 +104,7 @@ function useCounts(role, path) {
         const notices = await api("/api/avisos");
         const unseen = notices.filter((item) => !item.mine && new Date(item.created_at).getTime() > seen).length;
         let requests = 0;
-        if (role !== "admin") {
+        if (role !== "admin" && requestsOn) {
           const data = await api("/api/solicitacoes");
           requests = data.received.filter((item) => item.status === "pending").length;
         }
@@ -99,7 +114,7 @@ function useCounts(role, path) {
         // Rotinas: para a Gestão, propostas de padrão pendentes; para o contador, rotinas atribuídas em aberto.
         const routines = role === "admin"
           ? (await api("/api/gestao/rotinas").catch(() => [])).filter((item) => item.proposal === "pendente").length
-          : (await api("/api/rotinas/resumo").catch(() => ({ assigned_open: 0 }))).assigned_open;
+          : routinesOn ? (await api("/api/rotinas/resumo").catch(() => ({ assigned_open: 0 }))).assigned_open : 0;
         if (active) setCounts({ notices: path === "/avisos" ? 0 : unseen, requests, suggestions, routines });
       } catch { /* contadores são opcionais */ }
     };
@@ -113,7 +128,7 @@ function useCounts(role, path) {
       window.removeEventListener("naap-sugestoes", load);
       window.removeEventListener("naap-rotinas", load);
     };
-  }, [role, path]);
+  }, [role, path, requestsOn, routinesOn]);
   return counts;
 }
 
@@ -123,7 +138,9 @@ export default function Shell({ title, children }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("naap-nav") === "collapsed");
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const counts = useCounts(profile.role, path);
+  const counts = useCounts(profile, path);
+  const visible = (links) => links.filter((link) => canUse(profile, link[4]));
+  const nav = NAV[profile.role].map(([group, links]) => [group, visible(links)]).filter(([, links]) => links.length);
   const isCurrent = (href) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
 
   useEffect(() => { setOpen(false); }, [path]);
@@ -163,7 +180,7 @@ export default function Shell({ title, children }) {
           <span className="brand-name">NAAP <b>Monitor</b></span>
         </Link>
         <nav>
-          {NAV[profile.role].map(([group, links], index) => (
+          {nav.map(([group, links], index) => (
             <div className={`nav-group${group ? "" : " top"}`} key={group ?? index}>
               {group && <span className="overline">{group}</span>}
               {links.map(([href, label, Icon, badge]) => (
@@ -245,7 +262,7 @@ export default function Shell({ title, children }) {
       </div>
 
       <nav className="tabbar" aria-label="Atalhos">
-        {TABS[profile.role].map(([href, label, Icon, badge]) => (
+        {visible(TABS[profile.role]).map(([href, label, Icon, badge]) => (
           <Link key={href} to={href} aria-current={isCurrent(href) ? "page" : undefined}>
             <Icon size={22} strokeWidth={1.75} aria-hidden="true" />
             {label}

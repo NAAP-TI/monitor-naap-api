@@ -27,7 +27,7 @@ function ToolPage({ tool, enabled }) {
           <p>{tool.summary}</p>
         </div>
       </header>
-      {enabled ? <Component /> : <Card><Empty title="Ferramenta desativada">A administração desligou esta ferramenta temporariamente.</Empty></Card>}
+      {enabled ? <Component /> : <Card><Empty title="Ferramenta indisponível">Esta ferramenta está desligada ou não foi liberada para o seu perfil. Peça à administração.</Empty></Card>}
       <p className="subtle" style={{ fontSize: 13 }}>Resultado de apoio. Confira a legislação municipal e as orientações do tribunal de contas do estado antes de decidir.</p>
     </div>
   );
@@ -65,7 +65,7 @@ export default function Tools() {
         <div>
           <p className="overline">Feitas para a contabilidade pública</p>
           <h1>Ferramentas</h1>
-          <p>Cálculos e conferências da rotina, com a regra legal ao lado do resultado. {admin ? "Como administrador, você escolhe quais ficam disponíveis para as equipes." : ""}</p>
+          <p>Cálculos e conferências da rotina, com a regra legal ao lado do resultado. {admin ? <>A chave de cada cartão liga ou desliga a ferramenta para todos. Quem usa cada uma (por perfil ou pessoa) fica em <Link to="/gestao/permissoes">Perfis e permissões</Link>.</> : ""}</p>
         </div>
       </header>
       {visible.length === 0 ? <Card><Empty title="Nenhuma ferramenta disponível">A administração ainda não liberou ferramentas para o seu perfil.</Empty></Card> : (
@@ -87,7 +87,7 @@ export default function Tools() {
                 <h3>{tool.name}</h3>
                 <p>{tool.summary}</p>
                 {admin && tool.members
-                  ? <p className="subtle" style={{ fontSize: 13 }}>Usada nas contas de contador e liderança, com a carteira de cada um.</p>
+                  ? <p className="subtle" style={{ fontSize: 13 }}>Usada nas contas da equipe, com a carteira de cada um.</p>
                   : <Link to={href} className="btn secondary" style={{ justifySelf: "start", marginTop: 4 }}>Abrir <ArrowRight size={16} aria-hidden="true" /></Link>}
               </article>
             );

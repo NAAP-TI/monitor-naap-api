@@ -5,6 +5,7 @@ export const ROLE = {
   admin: { label: "Administrador geral", short: "Admin" },
   lider: { label: "Contador-líder", short: "Líder" },
   contador: { label: "Contador", short: "Contador" },
+  diretor: { label: "Diretor financeiro", short: "Diretor" },
 };
 
 export function initials(name = "") {

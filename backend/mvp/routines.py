@@ -21,11 +21,12 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, auth, balance_ai
+from . import accounts, auth, balance_ai, permissions
 
 router = APIRouter(prefix="/api/rotinas")
 admin_router = APIRouter(prefix="/api/gestao/rotinas")
-Session = Annotated[auth.Session, Depends(auth.require_session)]
+# Rotinas e POPs é uma função controlada por perfil (Gestão > Perfis e permissões); a Gestão sempre acessa.
+Session = Annotated[auth.Session, Depends(permissions.require_feature("rotinas"))]
 log = logging.getLogger("naap.routines")
 ASKING = BoundedSemaphore(3)
 MAX_CONTEXT_CHARS = 400_000

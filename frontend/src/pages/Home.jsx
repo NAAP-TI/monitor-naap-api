@@ -3,7 +3,7 @@ import {
   Network, Plus, Users, Wrench,
 } from "lucide-react";
 import { api } from "../api.js";
-import { useProfile } from "../App.jsx";
+import { canUse, useProfile } from "../App.jsx";
 import { Link, useRouter } from "../router.jsx";
 import {
   Badge, Bars, Button, Card, Empty, LoadingCard, Metric, ROLE, displayName, formatDate, number, useLoad,
@@ -99,7 +99,7 @@ function ToolShortcuts() {
       <ul className="list">
         {enabled.map((tool) => (
           <li key={tool.key}>
-            <Link to={`/ferramentas/${tool.key}`} className="list-item">
+            <Link to={tool.href ?? `/ferramentas/${tool.key}`} className="list-item">
               <span className="metric-icon"><tool.icon size={18} aria-hidden="true" /></span>
               <div className="grow"><strong>{tool.name}</strong><div className="meta">{tool.summary}</div></div>
               <ArrowRight size={16} aria-hidden="true" className="subtle" />
@@ -115,15 +115,18 @@ function MemberHome() {
   const profile = useProfile();
   const { navigate } = useRouter();
   const lead = profile.role === "lider";
+  const director = profile.role === "diretor";
+  const bids = canUse(profile, "consulta-pncp");
+  const requestsOn = canUse(profile, "solicitacoes");
   const data = useLoad(async () => {
     const [notices, requests, report] = await Promise.all([
-      api("/api/avisos"), api("/api/solicitacoes"), lead ? api("/api/perfil/equipe/relatorio") : null,
+      api("/api/avisos"), requestsOn ? api("/api/solicitacoes") : null, lead ? api("/api/perfil/equipe/relatorio") : null,
     ]);
     return { notices, requests, report };
   });
   const cities = profile.municipalities.length;
   const entities = profile.municipalities.reduce((sum, city) => sum + city.entities.length, 0);
-  const pending = data.data?.requests.received.filter((item) => item.status === "pending").length ?? 0;
+  const pending = data.data?.requests?.received.filter((item) => item.status === "pending").length ?? 0;
   const urgent = data.data?.notices.filter((item) => item.severity === "critico").length ?? 0;
   const members = data.data?.report?.members ?? [];
   const groupClients = members.reduce((sum, member) => sum + member.municipalities, 0);
@@ -138,8 +141,10 @@ function MemberHome() {
             <button type="button" className="btn highlight lg" onClick={() => navigate("/carteira?novo=1")}><Plus size={18} aria-hidden="true" /> Adicionar primeiro cliente</button>
           ) : (
             <>
-              <Link to="/licitacoes" className="btn highlight lg"><FileSearch size={18} aria-hidden="true" /> Consultar licitações</Link>
-              <Link to={lead ? "/relatorios" : "/carteira"}>{lead ? "Abrir relatório da equipe" : "Ver minha carteira"}</Link>
+              {bids
+                ? <Link to="/licitacoes" className="btn highlight lg"><FileSearch size={18} aria-hidden="true" /> Consultar licitações</Link>
+                : <Link to="/carteira" className="btn highlight lg"><Briefcase size={18} aria-hidden="true" /> Ver minha carteira</Link>}
+              {(lead || bids) && <Link to={lead ? "/relatorios" : "/carteira"}>{lead ? "Abrir relatório da equipe" : "Ver minha carteira"}</Link>}
             </>
           )}
         >
@@ -148,8 +153,12 @@ function MemberHome() {
             : pending > 0
               ? `Você tem ${pending} ${pending === 1 ? "solicitação esperando" : "solicitações esperando"} sua resposta.`
               : cities === 0
-                ? "Sua carteira ainda está vazia. Adicione as prefeituras e entidades que você atende."
-                : "Tudo em dia por aqui. Confira os avisos e as licitações dos seus clientes."}
+                ? director
+                  ? "Adicione à carteira as prefeituras e entidades que você acompanha para receber os alertas de licitações e contratos."
+                  : "Sua carteira ainda está vazia. Adicione as prefeituras e entidades que você atende."
+                : director
+                  ? "Acompanhe as licitações, os prazos de propostas e os contratos das entidades da sua carteira."
+                  : bids ? "Tudo em dia por aqui. Confira os avisos e as licitações dos seus clientes." : "Tudo em dia por aqui. Confira os avisos e a sua carteira."}
         </Hero>
         <div className="metrics enter">
           {lead ? (
@@ -163,7 +172,7 @@ function MemberHome() {
               <Metric icon={Building2} label="Entidades" value={number.format(entities)} tone="info" onClick={() => navigate("/carteira")} />
             </>
           )}
-          <Metric icon={Inbox} tone="gold" label="Solicitações pendentes" value={number.format(pending)} onClick={() => navigate("/solicitacoes")} />
+          {requestsOn && <Metric icon={Inbox} tone="gold" label="Solicitações pendentes" value={number.format(pending)} onClick={() => navigate("/solicitacoes")} />}
           <Metric icon={AlertTriangle} tone={urgent ? "gold" : "success"} label="Avisos críticos" value={number.format(urgent)} onClick={() => navigate("/avisos")} />
         </div>
       </div>

@@ -12,6 +12,9 @@ router = APIRouter(prefix="/api/gestao")
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 IBGE = Annotated[str, StringConstraints(pattern=r"^[0-9]{7}$")]
 CNPJ = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9]{12}[0-9]{2}$")]
+# Perfil da conta no grupo (migração 0029): contador, contador-líder ou diretor financeiro.
+Role = Literal["accountant", "team-lead", "finance-director"]
+PROFILE_OF_ROLE = {"accountant": "contador", "team-lead": "lider", "finance-director": "diretor-financeiro"}
 
 
 class Change(BaseModel):
@@ -47,13 +50,13 @@ class CreateAccount(UserChange):
     operation: Literal["create-account"]
     name: Name
     password: str = Field(min_length=8, max_length=128)
-    role: Literal["accountant", "team-lead"] = "accountant"
+    role: Role = "accountant"
     change_on_login: bool = True
 
 
 class SetRole(UserChange):
     operation: Literal["set-role"]
-    role: Literal["accountant", "team-lead"]
+    role: Role
 
 
 class SetPassword(UserChange):
@@ -247,7 +250,7 @@ def group_map(request: Request):
 def change(command: ManagementChange, request: Request):
     validate_write_origin(request)
     digest = session_digest(request, required=isinstance(command, (SetRole, SetPassword, DeleteAccount, DeleteClient)) or
-                            isinstance(command, CreateAccount) and command.role == "team-lead")
+                            isinstance(command, CreateAccount) and command.role != "accountant")
     data = command.model_dump(mode="json", exclude={"operation", "password", "role", "admin_password", "change_on_login",
                                                     "confirm_name"})
     if isinstance(command, CreateMunicipality):
@@ -278,9 +281,9 @@ def change(command: ManagementChange, request: Request):
                 # A administração escolhe se a senha inicial é provisória (troca obrigatória no primeiro acesso).
                 db.execute("SELECT naap_auth.general_admin_require_password_change(%s, %s, %s)",
                            (digest, command.group_id, command.username))
-            if isinstance(command, SetRole) or isinstance(command, CreateAccount) and command.role == "team-lead":
-                db.execute("SELECT naap_auth.general_admin_set_leadership(%s, %s, %s, %s)",
-                           (digest, command.group_id, command.username, command.role == "team-lead"))
+            if isinstance(command, SetRole) or isinstance(command, CreateAccount) and command.role != "accountant":
+                db.execute("SELECT naap_auth.general_admin_set_profile(%s, %s, %s, %s)",
+                           (digest, command.group_id, command.username, PROFILE_OF_ROLE[command.role]))
     except psycopg.errors.InsufficientPrivilege as exc:
         raise HTTPException(403, "A sessão ou o grupo não permite esta operação.") from exc
     except psycopg.errors.ObjectNotInPrerequisiteState as exc:

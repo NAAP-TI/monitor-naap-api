@@ -25,6 +25,7 @@ import AiUsage from "./pages/admin/AiUsage.jsx";
 import Backups from "./pages/admin/Backups.jsx";
 import SuggestionBoard from "./pages/admin/SuggestionBoard.jsx";
 import RoutineStandards from "./pages/admin/RoutineStandards.jsx";
+import Permissions from "./pages/admin/Permissions.jsx";
 import Profile from "./pages/Profile.jsx";
 import FirstAccess from "./pages/FirstAccess.jsx";
 import { Empty, Button } from "./components/ui.jsx";
@@ -34,22 +35,32 @@ export const useProfile = () => useContext(ProfileContext);
 
 function roleOf(profile) {
   if (profile.general_admin) return "admin";
+  if (profile.profile === "diretor-financeiro") return "diretor";
   return profile.team_lead ? "lider" : "contador";
 }
 
-// Rotas da SPA por papel. A primeira entrada de cada lista vale como página inicial.
+// Funções liberadas para a conta (padrão do perfil + exceções definidas em Gestão > Perfis e permissões).
+// A administração geral vê tudo. O servidor confere a mesma regra em cada rota.
+export function canUse(profile, feature) {
+  return !feature || profile.role === "admin" || Boolean(profile.features?.includes(feature));
+}
+
+const MEMBERS = ["lider", "contador", "diretor"];
+const EVERYONE = ["admin", ...MEMBERS];
+
+// Rotas da SPA por papel; `feature` exige também a função liberada para a pessoa.
 const ROUTES = {
-  "/": { title: "Início", element: Home, roles: ["admin", "lider", "contador"] },
-  "/carteira": { title: "Minha carteira", element: Portfolio, roles: ["lider", "contador"] },
-  "/licitacoes": { title: "Licitações", element: Bids, roles: ["admin", "lider", "contador"] },
-  "/licitacoes/ficha": { title: "Pontos de atenção", element: BidReview, roles: ["admin", "lider", "contador"], prefix: true },
-  "/avisos": { title: "Avisos", element: Notices, roles: ["admin", "lider", "contador"] },
-  "/solicitacoes": { title: "Solicitações", element: Requests, roles: ["lider", "contador"] },
+  "/": { title: "Início", element: Home, roles: EVERYONE },
+  "/carteira": { title: "Minha carteira", element: Portfolio, roles: MEMBERS },
+  "/licitacoes": { title: "Licitações", element: Bids, roles: EVERYONE, feature: "consulta-pncp" },
+  "/licitacoes/ficha": { title: "Pontos de atenção", element: BidReview, roles: EVERYONE, feature: "consulta-pncp", prefix: true },
+  "/avisos": { title: "Avisos", element: Notices, roles: EVERYONE },
+  "/solicitacoes": { title: "Solicitações", element: Requests, roles: MEMBERS, feature: "solicitacoes" },
   "/equipe": { title: "Minha equipe", element: Team, roles: ["lider"] },
   "/relatorios": { title: "Relatórios", element: Reports, roles: ["lider"] },
-  "/ferramentas": { title: "Ferramentas", element: Tools, roles: ["admin", "lider", "contador"], prefix: true },
-  "/balancos": { title: "Análise de balanços", element: Balances, roles: ["lider", "contador"], prefix: true },
-  "/notas": { title: "Notas explicativas", element: Notes, roles: ["lider", "contador"], prefix: true },
+  "/ferramentas": { title: "Ferramentas", element: Tools, roles: EVERYONE, prefix: true },
+  "/balancos": { title: "Análise de balanços", element: Balances, roles: MEMBERS, feature: "analise-balancos", prefix: true },
+  "/notas": { title: "Notas explicativas", element: Notes, roles: MEMBERS, feature: "notas-explicativas", prefix: true },
   "/gestao/mapa": { title: "Mapa de grupos", element: GroupMap, roles: ["admin"] },
   "/gestao/pessoas": { title: "Pessoas e acessos", element: People, roles: ["admin"] },
   "/gestao/estrutura": { title: "Clientes", element: Structure, roles: ["admin"] },
@@ -59,9 +70,10 @@ const ROUTES = {
   "/gestao/ia": { title: "Consumo de IA", element: AiUsage, roles: ["admin"] },
   "/gestao/sugestoes": { title: "Sugestões", element: SuggestionBoard, roles: ["admin"] },
   "/gestao/rotinas": { title: "Procedimentos padrão", element: RoutineStandards, roles: ["admin"] },
-  "/rotinas": { title: "Rotinas e POPs", element: Routines, roles: ["lider", "contador"] },
-  "/sugestoes": { title: "Sugestões", element: Suggestions, roles: ["lider", "contador"] },
-  "/perfil": { title: "Meu perfil", element: Profile, roles: ["admin", "lider", "contador"] },
+  "/gestao/permissoes": { title: "Perfis e permissões", element: Permissions, roles: ["admin"] },
+  "/rotinas": { title: "Rotinas e POPs", element: Routines, roles: MEMBERS, feature: "rotinas" },
+  "/sugestoes": { title: "Sugestões", element: Suggestions, roles: MEMBERS },
+  "/perfil": { title: "Meu perfil", element: Profile, roles: EVERYONE },
 };
 
 // Endereços da versão anterior continuam funcionando.
@@ -111,7 +123,7 @@ export default function App() {
     return <FirstAccess profile={profile} onDone={loadProfile} />;
   }
   const route = matchRoute(path);
-  const allowed = route && route.roles.includes(profile.role);
+  const allowed = route && route.roles.includes(profile.role) && canUse(profile, route.feature);
   const Page = allowed ? route.element : null;
 
   return (
@@ -120,7 +132,7 @@ export default function App() {
         {Page ? <Page key={path} /> : (
           <div className="card">
             <Empty
-              title={route ? "Esta área não faz parte do seu perfil" : "Página não encontrada"}
+              title={!route ? "Página não encontrada" : route.roles.includes(profile.role) ? "Esta função não está liberada para você" : "Esta área não faz parte do seu perfil"}
               action={<Button variant="primary" onClick={() => navigate("/")}>Voltar ao início</Button>}
             >
               {route ? "Peça à administração caso precise deste acesso." : "O endereço pode ter mudado na nova versão do NAAP Monitor."}

@@ -255,6 +255,8 @@ def portfolios(request: Request):
             raise HTTPException(401, "Sua sessão encerrou. Entre novamente.")
         require_browser_session(request, Session(digest))
         tenant, account, temporary_admin, team_lead, must_change_password = scope
+        # Perfil efetivo e funções liberadas (padrão do perfil + exceções da pessoa, migração 0029).
+        access = db.execute("SELECT naap_auth.member_access(%s)", (digest,)).fetchone()[0]
         db.execute("SET LOCAL ROLE naap_portfolio_runtime")
         db.execute("SELECT set_config('naap.tenant_id', %s, true)", (str(tenant),))
         profile = db.execute(
@@ -299,7 +301,8 @@ def portfolios(request: Request):
             municipality["entities"].append(
                 {"cnpj": cnpj, "name": entity, "monitoring_enabled": enabled}
             )
-    result = {"account": profile[0], "group": profile[1], "municipalities": list(cities.values())}
+    result = {"account": profile[0], "group": profile[1], "municipalities": list(cities.values()),
+              "profile": access["profile"], "features": access["features"]}
     if LOCAL_ADMIN_DEMO and temporary_admin:
         result["temporary_admin"] = True
     if team_lead:

@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (access, accounts, ai_usage, auth, backup, balance, bid_review, demo_admin, general_admin,
-               notes, notification_preferences, notifier, pncp, portfolio_notes, routines, storage, suggestions, validation,
+               notes, notification_preferences, notifier, permissions, pncp, portfolio_notes, routines, storage, suggestions, validation,
                workspace)
 
 
@@ -34,7 +34,7 @@ FRONTEND = Path(os.environ.get("NAAP_FRONTEND_DIR", Path(__file__).resolve().par
 SPA_ROUTES = {
     "/", "/carteira", "/licitacoes", "/avisos", "/solicitacoes", "/equipe", "/relatorios", "/ferramentas", "/perfil", "/balancos", "/sugestoes", "/rotinas", "/notas",
     "/gestao", "/gestao/mapa", "/gestao/pessoas", "/gestao/estrutura", "/gestao/atividade", "/gestao/administradores", "/gestao/backup",
-    "/gestao/sugestoes", "/gestao/rotinas", "/gestao/ia",
+    "/gestao/sugestoes", "/gestao/rotinas", "/gestao/ia", "/gestao/permissoes",
 }
 # Rotas com parâmetros no caminho (ex.: ficha de pontos de atenção /licitacoes/ficha/CNPJ/ANO/SEQUENCIAL).
 SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/", "/notas/")
@@ -71,11 +71,13 @@ if not auth.PUBLIC_ORIGIN:
     app.include_router(ai_usage.router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(suggestions.admin_router, dependencies=[Depends(auth.require_local_access)])
     app.include_router(routines.admin_router, dependencies=[Depends(auth.require_local_access)])
+    app.include_router(permissions.admin_router, dependencies=[Depends(auth.require_local_access)])
 if auth.LOCAL_ADMIN_DEMO:
     app.include_router(demo_admin.router, dependencies=[Depends(auth.require_local_access)])
 if (FRONTEND / "index.html").is_file():
     app.mount("/static", Assets(directory=FRONTEND), name="static")
 fetch_lock = Lock()
+Bids = Depends(permissions.require_feature("consulta-pncp"))
 documents_lock = Lock()
 last_attempt = float("-inf")
 last_documents_attempt = float("-inf")
@@ -134,14 +136,14 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/api/licitacoes", dependencies=[Depends(auth.require_session)])
+@app.get("/api/licitacoes", dependencies=[Bids])
 def read_cache(search: Annotated[pncp.Search, Query()]):
     return {"result": storage.load(search)}
 
 
 @app.get("/api/licitacoes/documentos")
 async def list_documents(control: Annotated[str, Query(pattern=pncp.DOCUMENT_CONTROL_PATTERN)],
-                         request: Request, session: Annotated[auth.Session, Depends(auth.require_session)]):
+                         request: Request, session: Annotated[auth.Session, Bids]):
     global last_documents_attempt
     auth.require_browser_session(request, session, required=True)
     if not documents_lock.acquire(blocking=False):
@@ -157,7 +159,7 @@ async def list_documents(control: Annotated[str, Query(pattern=pncp.DOCUMENT_CON
         documents_lock.release()
 
 
-@app.post("/api/licitacoes/atualizar", dependencies=[Depends(auth.require_session)])
+@app.post("/api/licitacoes/atualizar", dependencies=[Bids])
 async def refresh(search: pncp.Search, request: Request):
     global last_attempt
     auth.require_origin(request, required=True)

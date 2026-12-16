@@ -9,10 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import accounts, auth, validation
+from . import accounts, auth, permissions, validation
 
 router = APIRouter(prefix="/api")
 Session = Annotated[auth.Session, Depends(auth.require_session)]
+RequestsSession = Annotated[auth.Session, Depends(permissions.require_feature("solicitacoes"))]
 Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=140)]
 Optional140 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=140)]
 Long = Annotated[str, StringConstraints(max_length=2000)]
@@ -137,13 +138,13 @@ def people(session: Session):
 
 
 @router.get("/solicitacoes")
-def requests(session: Session):
+def requests(session: RequestsSession):
     member(session)
     return call(accounts.connect_api, "SELECT naap_auth.member_requests(%s)", session.digest)
 
 
 @router.post("/solicitacoes", status_code=201)
-def create_request(payload: RequestIn, session: Session, request: Request):
+def create_request(payload: RequestIn, session: RequestsSession, request: Request):
     writing(request, session)
     member(session)
     return call(accounts.connect_api, "SELECT naap_auth.member_request_create(%s, %s)",
@@ -151,7 +152,7 @@ def create_request(payload: RequestIn, session: Session, request: Request):
 
 
 @router.post("/solicitacoes/{target}/resposta")
-def answer_request(target: UUID, payload: AnswerIn, session: Session, request: Request):
+def answer_request(target: UUID, payload: AnswerIn, session: RequestsSession, request: Request):
     writing(request, session)
     member(session)
     return call(accounts.connect_api, "SELECT naap_auth.member_request_answer(%s, %s, %s, %s)",

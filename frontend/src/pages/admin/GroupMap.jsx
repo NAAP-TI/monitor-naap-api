@@ -236,7 +236,7 @@ function Member({ member, highlight }) {
         <summary>
           <span className={`avatar sm ${member.lead ? "" : "plum"}`} aria-hidden="true">{initials(member.name)}</span>
           <span className="map-member-name">
-            <strong>{displayName(member.name)}</strong>
+            <strong>{displayName(member.name)}{member.director && <> <Badge tone="diretor">Diretor</Badge></>}</strong>
             <span className="subtle mono">{member.username}</span>
           </span>
           <span className="map-count" title={`${clients.length} ${clients.length === 1 ? "cliente atribuído" : "clientes atribuídos"}`}>
