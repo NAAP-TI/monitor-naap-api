@@ -63,7 +63,7 @@ const ROUTES = {
   "/solicitacoes": { title: "Solicitações", element: Requests, roles: MEMBERS, feature: "solicitacoes" },
   "/equipe": { title: "Minha equipe", element: Team, roles: ["lider"] },
   "/organograma": { title: "Organograma", element: OrgChart, roles: EVERYONE, feature: "organograma" },
-  "/situacao-fiscal": { title: "Situação fiscal", element: FiscalStatus, roles: EVERYONE, feature: "situacao-fiscal" },
+  "/situacao-fiscal": { title: "Situação fiscal", element: FiscalStatus, roles: MEMBERS, feature: "situacao-fiscal" },
   "/relatorios": { title: "Relatórios", element: Reports, roles: ["lider"] },
   "/ferramentas": { title: "Ferramentas", element: Tools, roles: EVERYONE, prefix: true },
   "/balancos": { title: "Análise de balanços", element: Balances, roles: MEMBERS, feature: "analise-balancos", prefix: true },

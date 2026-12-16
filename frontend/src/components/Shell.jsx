@@ -43,7 +43,6 @@ const NAV = {
       ["/gestao/permissoes", "Perfis e permissões", SlidersHorizontal],
       ["/organograma", "Organograma", Workflow],
       ["/gestao/estrutura", "Clientes", Building2],
-      ["/situacao-fiscal", "Situação fiscal", Landmark],
     ]],
     ["Comunicação", [
       ["/avisos", "Avisos", Megaphone, "notices"],

@@ -1164,6 +1164,33 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .map-directors .map-member-name { display: grid; }
 
 /* ---------- Área do administrador geral: central técnica (grafite + verde-água) ---------- */
+/* Paleta inteira trocada nos tokens: toda tela que o admin abre (Gestão, Ferramentas, Avisos, Organograma,
+   diálogos, tabelas, botões, foco) herda grafite + verde-água sem regra por página. */
+.app.role-admin {
+  --plum-950: #0d1115; --plum-900: #151b21; --plum-800: #1c252b; --plum-700: #24323a;
+  --wine-600: #17705d; --wine-500: #1d8a72; --wine-400: #3cc7a4; --wine-100: #dcf1ea; --wine-50: #f0f8f5;
+  --gold-500: #5fd4b5; --gold-600: #17705d; --gold-100: #dcf1ea;
+  --canvas: #f3f5f5; --sunken: #e9eeed; --inverse: #151b21; --overlay: rgba(10, 14, 17, .5);
+  --border-subtle: #e1e7e6; --border: #cfd8d6; --border-strong: #84938f;
+  --text: #151b21; --text-2: #46535a; --text-3: #5f6d74; --text-disabled: #9ea9ad;
+  --on-brand-muted: #cfe0dc; --link: #17705d; --focus: #1d8a72;
+  --neutral-fg: #46535a; --neutral-bg: #e9eeed; --neutral-border: #cfd8d6; --neutral: #5f6d74;
+  --e1: 0 1px 2px rgba(13, 17, 21, .05), 0 1px 1px rgba(13, 17, 21, .03);
+  --e2: 0 2px 4px rgba(13, 17, 21, .04), 0 8px 24px -8px rgba(28, 37, 43, .16);
+  --e3: 0 4px 8px rgba(13, 17, 21, .05), 0 20px 48px -12px rgba(28, 37, 43, .28);
+  --float: 0 24px 64px -16px rgba(10, 14, 17, .40);
+  background: var(--canvas); color: var(--text);
+}
+.app.role-admin ::selection { background: var(--wine-100); }
+.app.role-admin .topbar { background: rgba(243, 245, 245, .82); }
+.app.role-admin .btn.primary { box-shadow: 0 1px 0 rgba(255,255,255,.18) inset, 0 6px 14px -8px rgba(23, 112, 93, .8); }
+.app.role-admin .btn.highlight { box-shadow: 0 10px 24px -10px rgba(95, 212, 181, .7); }
+.app.role-admin .hero::after { background: radial-gradient(closest-side, rgba(95, 212, 181, .28), transparent); }
+.app.role-admin .tool-card .tool-icon { box-shadow: 0 10px 20px -12px rgba(13, 17, 21, .8); }
+.app.role-admin .nav-link.nav-quiet { color: rgba(207, 224, 220, .7); }
+.app.role-admin .empty-art i:nth-child(3) { background: #a8e3d2; }
+.app.role-admin .skeleton { background: linear-gradient(90deg, var(--sunken) 25%, #f6f8f8 50%, var(--sunken) 75%); background-size: 200% 100%; }
+.app.role-admin .org-card.lider .org-avatar, .app.role-admin .org-card.diretor .org-avatar { box-shadow: 0 0 0 3px rgba(95, 212, 181, .45); }
 .app.role-admin .sidebar {
   background:
     radial-gradient(120% 60% at 0% 0%, rgba(45, 180, 150, .2), transparent 60%),

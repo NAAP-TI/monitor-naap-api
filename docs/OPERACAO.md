@@ -406,7 +406,7 @@ FROM naap_auth.credential AS c WHERE enabled AND NOT general_admin ORDER BY 1;
 
 ## 11. Situação fiscal dos municípios (migração 0035)
 
-Menu **Situação fiscal** (contador, líder, diretor e administração). Mostra, para cada município da carteira (ou de toda a empresa, para o diretor), as exigências do CAUC e as entregas no Siconfi, e avisa no sino e nos canais quando surge uma pendência, quando uma é regularizada ou quando uma comprovação vence em até 15 dias. As duas fontes são dados abertos do Tesouro Nacional, sem custo e sem certificado digital.
+Menu **Situação fiscal** (contador, líder e diretor; a administração geral não vê, porque não é contador). Mostra, para cada município da carteira (ou de toda a empresa, para o diretor), as exigências do CAUC e as entregas no Siconfi, e avisa no sino e nos canais quando surge uma pendência, quando uma é regularizada ou quando uma comprovação vence em até 15 dias. As duas fontes são dados abertos do Tesouro Nacional, sem custo e sem certificado digital.
 
 **Saída de rede.** O servidor precisa alcançar `www.tesourotransparente.gov.br` (CSV diário do CAUC, cerca de 2 MB) e `apidatalake.tesouro.gov.br` (Siconfi). A primeira coleta acontece 30 s depois da API subir; depois, a cada 3 horas, só baixa o CSV quando o Tesouro publica um novo (dias úteis, de manhã). Para desligar: `NAAP_FISCAL_MONITOR=0` no ambiente do contêiner.
 

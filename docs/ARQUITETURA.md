@@ -59,6 +59,7 @@ O administrador geral tem visual próprio (grafite e verde-azulado, `.app.role-a
 - **Demais painéis:** banco (versão, tamanho, conexões, migração aplicada, maiores tabelas), sessões e presença, contas (senha provisória, nunca acessaram), notificações por canal em 7 dias e fila, backups, consumo de IA no mês, acessos negados e ações administrativas na auditoria, configuração da API (laços ligados, canais, Zero Trust).
 - **Logs técnicos:** `GET /api/gestao/sistema/logs?tipo=acessos|envios|administracao&antes=&limite=` (`general_admin_console_log`), paginado pela data.
 - **Senha provisória de administrador:** `create-administrator` aceita `change_on_login` (padrão verdadeiro) e a operação `set-administrator-password` redefine a senha de outro administrador (encerra as sessões dele). `require_general_admin` recusa toda a Gestão com `must_change_password` até a troca em Meu perfil (`general_admin_own_credential` continua liberada); a regra vale no servidor, não só na tela.
+- **Tema e menu:** a paleta do admin é trocada nos tokens em `.app.role-admin` (app.css), então toda tela que ele abre herda grafite e verde-água. Situação fiscal não aparece para o admin (rota só para membros).
 - **Comunicados do administrador:** só tipos de sistema (`manutencao`, `indisponibilidade`, `novidade`, `atualizacao`, `ferramenta`; `naap_auth.system_notice_kind`) e sempre para todos os usuários. Tipos de trabalho (licitação, prazo, serviço crítico, geral) ficam para contador, líder e diretor.
 
 ### Organograma (`/organograma`, migração 0030)
