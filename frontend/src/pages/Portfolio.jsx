@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BellOff, Building2, ChevronRight, Landmark, NotebookPen, Plus, Search, Trash2 } from "lucide-react";
+import { Archive, BellOff, Building2, ChevronRight, Landmark, NotebookPen, Plus, Search, Trash2 } from "lucide-react";
 import { api } from "../api.js";
 import { useProfile } from "../App.jsx";
 import { clientPath } from "./ClientPanel.jsx";
@@ -112,18 +112,25 @@ function NoteDrawer({ target, onClose }) {
     }
   };
 
+  // Cliente que saiu da carteira: a anotação continua sua, só para leitura (migração 0047).
+  const locked = note?.editable === false;
+
   return (
     <Dialog
       drawer
       title={`Anotações · ${target.name}`}
       onClose={onClose}
-      footer={<><Button onClick={onClose}>Fechar</Button><Button variant="primary" onClick={save} loading={busy} disabled={!note || text === note.content}>Salvar</Button></>}
+      footer={locked ? <Button onClick={onClose}>Fechar</Button> : <><Button onClick={onClose}>Fechar</Button><Button variant="primary" onClick={save} loading={busy} disabled={!note || text === note.content}>Salvar</Button></>}
     >
       <div className="stack">
-        <p className="muted" style={{ fontSize: 14 }}>Só você vê estas anotações. Use para contatos, pendências de prestação de contas e combinados com o cliente.</p>
+        <p className="muted" style={{ fontSize: 14 }}>
+          {locked
+            ? "Este cliente não está mais na sua carteira. A anotação continua sua e só você a vê, mas fica apenas para consulta."
+            : "Só você vê estas anotações. Use para contatos, pendências de prestação de contas e combinados com o cliente."}
+        </p>
         {error && <div className="callout danger" role="alert">{error}</div>}
-        <Field label="Anotação particular" hint={`${text.length} de 2.000 caracteres`}>
-          <textarea className="textarea" style={{ minHeight: 280 }} value={text} maxLength={2000} disabled={!note} onChange={(event) => setText(event.target.value)} autoFocus />
+        <Field label="Anotação particular" hint={locked ? undefined : `${text.length} de 2.000 caracteres`}>
+          <textarea className="textarea" style={{ minHeight: 280 }} value={text} maxLength={2000} disabled={!note} readOnly={locked} onChange={(event) => setText(event.target.value)} autoFocus={!locked} />
         </Field>
       </div>
     </Dialog>
@@ -145,6 +152,9 @@ export default function Portfolio() {
   // Clientes com alertas de licitação desligados pela pessoa (migração 0043).
   const [mutes, setMutes] = useState([]);
   useEffect(() => { api("/api/carteira/cliente/alertas").then(setMutes, () => setMutes([])); }, []);
+  // Anotações de clientes que saíram da carteira (passagem de carteira, mudança de grupo): só leitura.
+  const [kept, setKept] = useState([]);
+  useEffect(() => { api("/api/perfil/carteiras/anotacoes-guardadas").then(setKept, () => setKept([])); }, [cities]);
   const muted = (ibge, cnpj = null) => mutes.some((item) => item.ibge === ibge && (item.cnpj === null || item.cnpj === cnpj));
   const entities = cities.reduce((sum, city) => sum + city.entities.length, 0);
   const monitored = cities.reduce((sum, city) => sum + city.entities.filter((entity) => entity.monitoring_enabled).length, 0);
@@ -240,6 +250,28 @@ export default function Portfolio() {
             </article>
           ))}
         </div>
+      )}
+
+      {kept.length > 0 && (
+        <Card>
+          <div className="row" style={{ gap: 10, marginBottom: 8 }}>
+            <Archive size={18} aria-hidden="true" className="subtle" />
+            <h2 style={{ fontSize: 16, margin: 0 }}>Anotações de clientes que saíram da sua carteira</h2>
+          </div>
+          <p className="subtle" style={{ fontSize: 14, marginBottom: 12 }}>Continuam suas e só você as vê. Ficam disponíveis para consulta.</p>
+          <ul className="entity-list">
+            {kept.map((item) => (
+              <li key={`${item.ibge}-${item.cnpj ?? ""}`}>
+                <NotebookPen size={18} aria-hidden="true" className="subtle" />
+                <div>
+                  <strong>{item.name}</strong>
+                  <span className="subtle">{item.cnpj ? `${item.city} · ${formatCnpj(item.cnpj)}` : `IBGE ${item.ibge}`}</span>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => setNote({ ibge: item.ibge, cnpj: item.cnpj, name: item.name })}>Ler</Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
 
       {adding && <AddClient director={director} onClose={() => { setAdding(false); history.replaceState(null, "", "/carteira"); }} onDone={async () => { setAdding(false); history.replaceState(null, "", "/carteira"); await profile.reload(); }} />}

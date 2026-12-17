@@ -18,6 +18,21 @@ class Note(BaseModel):
     revision: Annotated[int, Field(ge=0, le=2147483647)]
 
 
+class NoteView(BaseModel):
+    content: str
+    revision: int
+    # Falso quando o cliente saiu da carteira: a dona ainda lê a anotação, mas não edita (migração 0047).
+    editable: bool = True
+
+
+class KeptNote(BaseModel):
+    ibge: str
+    cnpj: str | None
+    city: str
+    name: str
+    content: str
+
+
 def note(session: auth.Session, municipality: str, cnpj: str | None, update: Note | None = None):
     if session.general or session.temporary:
         raise HTTPException(403, "As anotações pertencem à carteira do contador.")
@@ -34,13 +49,26 @@ def note(session: auth.Session, municipality: str, cnpj: str | None, update: Not
         raise HTTPException(409, "A anotação foi alterada em outra tela. Carregue a versão salva.") from exc
 
 
-@router.get("/{municipality}/anotacao", response_model=Note)
+@router.get("/anotacoes-guardadas", response_model=list[KeptNote])
+def kept_notes(session: Session, request: Request):
+    """Anotações da pessoa sobre clientes que não estão mais na carteira dela (só leitura)."""
+    auth.require_browser_session(request, session, required=True)
+    if session.general or session.temporary:
+        return []
+    try:
+        with accounts.connect_api() as db:
+            return db.execute("SELECT naap_auth.portfolio_notes_kept(%s)", (session.digest,)).fetchone()[0]
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(401, "Sua sessão encerrou. Entre novamente.") from exc
+
+
+@router.get("/{municipality}/anotacao", response_model=NoteView)
 def read_note(municipality: Municipality, session: Session, request: Request, cnpj: Cnpj = None):
     auth.require_browser_session(request, session, required=True)
     return note(session, municipality, cnpj)
 
 
-@router.put("/{municipality}/anotacao", response_model=Note)
+@router.put("/{municipality}/anotacao", response_model=NoteView)
 def save_note(municipality: Municipality, payload: Note, session: Session, request: Request, cnpj: Cnpj = None):
     auth.require_origin(request, required=True)
     auth.require_browser_session(request, session, required=True)

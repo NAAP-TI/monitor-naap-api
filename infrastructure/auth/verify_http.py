@@ -598,8 +598,14 @@ def verify_staff_roles(settings, group, foreign_group, password):
 
 def verify_portfolio_notes(owner, colleague, other_group):
     headers = browser_headers(owner)
+
+    def body(response):
+        data = response.json()
+        assert data.pop("editable") is True, data
+        return data
+
     empty = {"content": "", "revision": 0}
-    assert expect(owner.get(NOTE_A, headers=headers), 200).json() == empty
+    assert body(expect(owner.get(NOTE_A, headers=headers), 200)) == empty
     expect(owner.get(NOTE_A), 409)
     expect(owner.get(NOTE_A.replace("00000000000101", "00000000000102"), headers=headers), 404)
     expect(owner.get(NOTE_A.split("?")[0], headers=headers), 404)
@@ -608,23 +614,23 @@ def verify_portfolio_notes(owner, colleague, other_group):
     expect(owner.put(NOTE_A, headers=headers, json={**empty, "content": "x\u0000"}), 422)
     first = {"content": "Anotação de teste da primeira conta", "revision": 0}
     saved = {**first, "revision": 1}
-    assert expect(owner.put(NOTE_A, headers=headers, json=first), 200).json() == saved
+    assert body(expect(owner.put(NOTE_A, headers=headers, json=first), 200)) == saved
     expect(owner.put(NOTE_A, headers=headers, json={**first, "content": "Criada em outra tela"}), 409)
-    assert expect(owner.get(NOTE_A, headers=headers), 200).json() == saved
+    assert body(expect(owner.get(NOTE_A, headers=headers), 200)) == saved
     expect(other_group.get(NOTE_A, headers=browser_headers(other_group)), 404)
     colleague_headers = browser_headers(colleague)
-    assert expect(colleague.get(NOTE_A, headers=colleague_headers), 200).json() == empty
+    assert body(expect(colleague.get(NOTE_A, headers=colleague_headers), 200)) == empty
     expect(colleague.put(NOTE_A, headers=colleague_headers, json={**empty, "content": "Outra conta"}), 200)
     city = NOTE_A.split("?")[0]
-    assert expect(colleague.get(city, headers=colleague_headers), 200).json() == empty
+    assert body(expect(colleague.get(city, headers=colleague_headers), 200)) == empty
     municipal = {"content": "Anotação municipal", "revision": 1}
-    assert expect(colleague.put(city, headers=colleague_headers, json={**municipal, "revision": 0}), 200).json() == municipal
-    assert expect(colleague.get(city, headers=colleague_headers), 200).json() == municipal
-    assert expect(owner.get(NOTE_A, headers=headers), 200).json() == saved
+    assert body(expect(colleague.put(city, headers=colleague_headers, json={**municipal, "revision": 0}), 200)) == municipal
+    assert body(expect(colleague.get(city, headers=colleague_headers), 200)) == municipal
+    assert body(expect(owner.get(NOTE_A, headers=headers), 200)) == saved
     cleared = {"content": "", "revision": 2}
-    assert expect(owner.put(NOTE_A, headers=headers, json={**cleared, "revision": 1}), 200).json() == cleared
+    assert body(expect(owner.put(NOTE_A, headers=headers, json={**cleared, "revision": 1}), 200)) == cleared
     expect(owner.put(NOTE_A, headers=headers, json=saved), 409)
-    assert expect(owner.get(NOTE_A, headers=headers), 200).json() == cleared
+    assert body(expect(owner.get(NOTE_A, headers=headers), 200)) == cleared
     with operator() as db:
         rows = db.execute("SELECT resource_key FROM naap_portfolio.audit_event "
                           "WHERE action = 'portfolio_note.updated'").fetchall()
@@ -2552,7 +2558,10 @@ def main():
                        (users[2],))
         assert expect(client_a.get("/api/minhas-carteiras"), 200).json()["municipalities"] == []
         revoked_headers = browser_headers(client_a)
-        expect(client_a.get(NOTE_A, headers=revoked_headers), 404)
+        # Cliente fora da carteira: a anotação continua da dona, só para leitura (migração 0047).
+        assert expect(client_a.get(NOTE_A, headers=revoked_headers), 200).json() == \
+            {"content": "", "revision": 2, "editable": False}
+        expect(client_a.get(NOTE_A.replace("00000000000101", "00000000000102"), headers=revoked_headers), 404)
         expect(client_a.put(NOTE_A, headers=revoked_headers, json={"content": "Revogada", "revision": 2}), 404)
         expect(client_b.get("/api/minhas-carteiras"), 401)
         expect(client_b.get("/api/licitacoes", params=SEARCH), 401)

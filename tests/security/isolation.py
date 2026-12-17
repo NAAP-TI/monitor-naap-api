@@ -289,7 +289,7 @@ def attacks(v):
     return [x for x in items if ibge or ("ibge" not in repr(x[2]) and "{ibge}" not in x[1] and "None" not in x[1])]
 
 
-def run_attacks(victim, attacker, allowed=()):
+def run_attacks(victim, attacker, allowed=(), skip=()):
     if getattr(victim, "peer", None) is attacker:
         allowed = tuple(allowed) + ("solicitação",)
     """Devolve (violações, inconclusivos). 'allowed' = recursos que esse atacante pode ver por regra de negócio."""
@@ -300,6 +300,8 @@ def run_attacks(victim, attacker, allowed=()):
              ("GET", f"/api/notas/{victim.ids['nota']}/preencher/{own}/docx", {}, "nota explicativa (modelo próprio)")] \
         if own and victim.ids.get("nota") else []
     for method, path, kwargs, resource in attacks(victim) + extra:
+        if resource.startswith(tuple(skip)):
+            continue
         response = attacker.send(method, path, **kwargs) if method != "GET" else attacker.get(path, **kwargs)
         kinds = leaked(response, victim)
         legit = any(resource.startswith(a) for a in allowed)
@@ -398,6 +400,278 @@ def name(user):
     return user.username.rsplit(".", 1)[0]
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Mudança de grupo e passagem de carteira (migração 0046): grupos próprios desta fase, para não depender do que
+# as fases anteriores apagaram ou desativaram.
+ROLES = {"lider": "team-lead", "contador": "accountant", "diretor": "finance-director"}
+
+
+def people_in(admin, group, specs, first):
+    made = {}
+    for key, role, client in specs:
+        user = User(f"{key}.{RUN}", role, group)
+        admin_change(admin, {"operation": "create-account", "group_id": group, "username": user.username,
+                             "name": user.username, "password": first, "role": ROLES[role]})
+        if client:
+            user.ibge, user.cnpj = client
+            admin_change(admin, {"operation": "assign", "group_id": group, "username": user.username,
+                                 "ibge": client[0], "cnpj": None})
+        made[key.split(".")[1]] = user
+    for user in made.values():
+        user.login(first)
+        r = user.send("POST", "/api/perfil/senha", json={"current_password": first, "new_password": PASSWORD})
+        if r.status_code != 204:
+            raise SystemExit(f"troca de senha {user.username}: HTTP {r.status_code} {r.text[:200]}")
+        user.login(PASSWORD)
+    return made
+
+
+def roster(admin, group):
+    return admin.get("/api/gestao", params={"group_id": group}).json()
+
+
+def holds(user):
+    """Municípios da carteira ativa da pessoa (pelo que a API dela devolve)."""
+    r = user.get("/api/minhas-carteiras")
+    return {c for c in re.findall(r'"(\d{7})"', r.text)} if r.status_code == 200 else {f"HTTP {r.status_code}"}
+
+
+def own_view(user):
+    """O que a própria pessoa ainda abre dos dados dela: tipo -> HTTP (ou 'sumiu')."""
+    i, seen = user.ids, {}
+    for kind, path in (("análise de balanço", f"/api/balancos/{i.get('balanco')}"), ("nota explicativa", f"/api/notas/{i.get('nota')}"),
+                       ("sugestão", f"/api/sugestoes/{i.get('sugestao')}"), ("rotina pessoal", f"/api/rotinas/itens/{i.get('rotina')}"),
+                       ("anotação", f"/api/perfil/carteiras/{user.ibge}/anotacao")):
+        r = user.get(path)
+        seen[kind] = r.status_code if r.status_code != 200 or user.secret in r.text else "200 sem o conteúdo"
+    runs = user.get("/api/rotinas/execucoes")
+    seen["execução de rotina"] = 200 if i.get("execucao") and i["execucao"] in runs.text else f"sumiu (HTTP {runs.status_code})"
+    for kind, path, key in (("análises (lista)", "/api/balancos", "balanco"), ("notas (lista)", "/api/notas", "nota"),
+                            ("sugestões (lista)", "/api/sugestoes", "sugestao")):
+        r = user.get(path)
+        seen[kind] = 200 if str(i.get(key)) in r.text else f"sem o item (HTTP {r.status_code})"
+    return seen
+
+
+PERSONAL = ("análise", "arquivo do balanço", "nota explicativa", "sugestão", "anexo", "anotação", "rotina pessoal", "solicitação")
+
+
+def split_breaches(breaches):
+    worst = [b for b in breaches if any(f"[{p}" in b for p in PERSONAL)]
+    return worst, [b for b in breaches if b not in worst]
+
+
+def short(breaches):
+    return "; ".join(b.split(" → ")[0].split(" [")[1].rstrip("]") + " (" + b.split(" ")[0] + ")" for b in breaches[:12])
+
+
+BELL = []
+
+
+def bell(found):
+    """Avisos que a pessoa já recebeu no sino ficam lá (são entregues na hora); o resto do achado segue."""
+    rest = {}
+    for who, items in found.items():
+        for item in items:
+            if item == "aviso em /api/alertas":
+                BELL.append(who)
+            else:
+                rest.setdefault(who, set()).add(item)
+    return rest
+
+
+def moves(admin, director):
+    print("\n— Mudança de grupo e passagem de carteira —")
+    first = "Tmp-" + secrets.token_urlsafe(10)
+    gname, dname = f"Gama {RUN}", f"Delta {RUN}"
+    for group in (gname, dname):
+        admin_change(admin, {"operation": "create-group", "name": group})
+    gg, dd, board = group_id(admin, gname), group_id(admin, dname), group_id(admin, "directorate")
+    for ibge, cnpj in (("2111300", "07000000000101"), ("2105302", "07000000000202")):
+        admin_change(admin, {"operation": "create-municipality", "group_id": gg, "ibge": ibge, "name": "x"})
+        operator("entity", tenant=gg, ibge=ibge, cnpj=cnpj, name=f"Entidade {ibge}")
+    admin_change(admin, {"operation": "create-municipality", "group_id": dd, "ibge": "2103000", "name": "x"})
+    operator("entity", tenant=dd, ibge="2103000", cnpj="07000000000303", name="Entidade 2103000")
+    g = people_in(admin, gg, [("gama.lider", "lider", None), ("gama.dani", "contador", ("2111300", None)),
+                              ("gama.eva", "contador", ("2105302", None)), ("gama.inativo", "contador", None)], first)
+    d = people_in(admin, dd, [("delta.lider", "lider", None), ("delta.fabi", "contador", ("2103000", None))], first)
+    lead_g, dani, eva, idle, lead_d, fabi = g["lider"], g["dani"], g["eva"], g["inativo"], d["lider"], d["fabi"]
+    admin_change(admin, {"operation": "disable-account", "group_id": gg, "username": idle.username})
+    for victim, peer in ((dani, eva), (eva, None), (fabi, None), (lead_g, None)):
+        problems = seed(victim, peer)
+        record("M00", "Mudanças", f"Dados de teste de {name(victim)} criados", not problems, "; ".join(problems), "info", warn=True)
+    a_dani = next(a["id"] for a in roster(admin, gg)["assignments"] if a["username"] == dani.username)
+    a_fabi = next(a["id"] for a in roster(admin, dd)["assignments"] if a["username"] == fabi.username)
+    before = {"gama": json.dumps(roster(admin, gg), sort_keys=True), "delta": json.dumps(roster(admin, dd), sort_keys=True)}
+
+    ops = {
+        "rename-group": {"operation": "rename-group", "group_id": gg, "name": f"HACKEADO {RUN}"},
+        "delete-group": {"operation": "delete-group", "group_id": dd, "confirm_name": dname},
+        "transfer-portfolio": {"operation": "transfer-portfolio", "group_id": gg, "username": dani.username, "to_username": eva.username},
+        "move-member": {"operation": "move-member", "group_id": dd, "username": fabi.username, "destination_group_id": gg, "lead": True},
+    }
+    for user in (lead_g, dani, lead_d, director):
+        opened = [f"{op} → {r.status_code}" for op, body in ops.items()
+                  if (r := user.send("POST", "/api/gestao", json=body)).status_code < 400 or r.status_code >= 500]
+        record("M01", "Mudanças", f"{name(user)} não renomeia/exclui grupo, não passa carteira nem muda ninguém de grupo",
+               not opened, "; ".join(opened), "critica")
+    bare = httpx.Client(base_url=BASE, headers={"Host": HOST}, timeout=60, cookies=admin.client.cookies)
+    no_csrf = bare.post("/api/gestao", json=ops["move-member"], headers=ORIGIN)
+    no_origin = bare.post("/api/gestao", json=ops["move-member"], headers={"X-NAAP-Session": admin.browser})
+    tunnel = httpx.Client(base_url=BASE, headers={"Host": "monitor.audit.invalid"}, timeout=60, cookies=admin.client.cookies)
+    via_tunnel = tunnel.post("/api/gestao", json=ops["move-member"],
+                             headers={"Origin": "https://monitor.audit.invalid", "X-NAAP-Session": admin.browser})
+    still_delta = any(u["username"] == fabi.username for u in roster(admin, dd)["users"])
+    record("M02", "Mudanças", "Mudar de grupo exige cabeçalho da sessão, origem própria e acesso local (sem Access, túnel nega)",
+           all(400 <= r.status_code < 500 for r in (no_csrf, no_origin, via_tunnel)) and still_delta,
+           f"sem X-NAAP-Session {no_csrf.status_code}, sem Origin {no_origin.status_code}, pelo túnel {via_tunnel.status_code}", "alta")
+
+    edge = [
+        ("transferir para pessoa de outro grupo", {**ops["transfer-portfolio"], "to_username": fabi.username}),
+        ("transferir para si mesma", {**ops["transfer-portfolio"], "to_username": dani.username}),
+        ("transferir para o administrador", {**ops["transfer-portfolio"], "to_username": "admin.demo"}),
+        ("transferir para conta desativada", {**ops["transfer-portfolio"], "to_username": idle.username}),
+        ("transferir citando o grupo errado", {**ops["transfer-portfolio"], "group_id": dd}),
+        ("transferir atribuição de outro grupo pelo ID", {**ops["transfer-portfolio"], "username": eva.username,
+                                                          "to_username": dani.username, "assignment_ids": [a_fabi]}),
+        ("mudar para a Diretoria", {"operation": "move-member", "group_id": gg, "username": dani.username, "destination_group_id": board}),
+        ("mudar para o mesmo grupo", {"operation": "move-member", "group_id": gg, "username": dani.username, "destination_group_id": gg}),
+        ("mudar citando o grupo de origem errado", {"operation": "move-member", "group_id": dd, "username": dani.username, "destination_group_id": gg}),
+        ("mudar com sucessor de outro grupo", {"operation": "move-member", "group_id": gg, "username": dani.username,
+                                               "destination_group_id": dd, "successor": fabi.username}),
+        ("mudar com sucessor desativado", {"operation": "move-member", "group_id": gg, "username": dani.username,
+                                           "destination_group_id": dd, "successor": idle.username}),
+        ("mudar o administrador de grupo", {"operation": "move-member", "group_id": gg, "username": "admin.demo", "destination_group_id": dd}),
+        ("excluir grupo com pessoas", {"operation": "delete-group", "group_id": gg, "confirm_name": gname}),
+        ("excluir grupo com nome errado", {"operation": "delete-group", "group_id": gg, "confirm_name": dname}),
+        ("excluir a Diretoria", {"operation": "delete-group", "group_id": board, "confirm_name": "Diretoria"}),
+        ("renomear para nome já usado (maiúsculas)", {"operation": "rename-group", "group_id": gg, "name": dname.upper()}),
+        ("renomear a Diretoria", {"operation": "rename-group", "group_id": board, "name": f"Dir {RUN}"}),
+    ]
+    accepted, crashed = [], []
+    for label, body in edge:
+        r = admin.send("POST", "/api/gestao", json=body)
+        (accepted if r.status_code < 300 else crashed if r.status_code >= 500 else []).append(f"{label} → {r.status_code}")
+    after = {"gama": json.dumps(roster(admin, gg), sort_keys=True), "delta": json.dumps(roster(admin, dd), sort_keys=True)}
+    record("M03", "Mudanças", f"Gestão recusa os {len(edge)} casos inválidos e nada muda nos grupos",
+           not accepted and before == after, "; ".join(accepted) or ("grupos mudaram mesmo com recusa" if before != after else ""), "alta")
+    if crashed:
+        record("M03e", "Robustez", "Casos inválidos não derrubam a API (erro 500)", False, "; ".join(crashed), "media")
+    odd = admin.send("POST", "/api/gestao", json={"operation": "rename-group", "group_id": gg, "name": '<img src=x onerror=alert(1)>'})
+    shown = json.dumps(admin.get("/api/gestao").json())
+    admin_change(admin, {"operation": "rename-group", "group_id": gg, "name": gname}, expect=(204, 422))
+    record("M04", "Mudanças", "Nome de grupo com HTML volta como texto puro (a tela escapa)",
+           odd.status_code >= 400 or "<img" in shown, f"HTTP {odd.status_code}", "baixa", warn=True)
+
+    # Passagem de carteira dentro do grupo: Eva recebe o cliente, não os documentos da Dani.
+    admin_change(admin, ops["transfer-portfolio"])
+    got, lost = holds(eva), holds(dani)
+    record("T01", "Carteira", "Transferência passa o cliente para quem assume e tira de quem entrega",
+           "2111300" in got and "2111300" not in lost, f"Eva: {sorted(got)}; Dani: {sorted(lost)}", "alta")
+    breaches, _ = run_attacks(dani, eva, ("modelo de nota", "aviso", "anotação"), skip=("painel", "alertas", "carteira"))
+    note = eva.get(f"/api/perfil/carteiras/{dani.ibge}/anotacao")
+    found = sweep(eva, [dani])
+    extra = [x for x in found.get(dani.username, ()) if x.split(" em ")[0] not in GROUP_SHARED | {"pedido"}]
+    record("T02", "Carteira", "Quem assume a carteira não vê análises, notas, anotações, sugestões nem rotinas de quem saiu",
+           not breaches and dani.secret not in note.text and not extra,
+           "; ".join(breaches[:8] + extra[:6] + (["anotação da Dani aparece para a Eva"] if dani.secret in note.text else [])), "critica")
+    eva.send("PUT", f"/api/perfil/carteiras/{dani.ibge}/anotacao", json={"content": "HACKEADO", "revision": 1})
+    view = own_view(dani)
+    record("T03", "Carteira", "Quem entregou a carteira continua com os próprios documentos",
+           all(v == 200 for v in view.values()),
+           "; ".join(f"{k}: {v}" for k, v in view.items()), "media")
+    admin_change(admin, {**ops["transfer-portfolio"], "username": eva.username, "to_username": dani.username,
+                         "assignment_ids": [next(a["id"] for a in roster(admin, gg)["assignments"]
+                                                 if a["username"] == eva.username and a["ibge"] == dani.ibge)]})
+    got, back = holds(eva), holds(dani)
+    record("T04", "Carteira", "Transferência parcial devolve só o cliente escolhido",
+           "2111300" in back and "2111300" not in got and "2105302" in got, f"Eva: {sorted(got)}; Dani: {sorted(back)}", "media")
+    r = dani.get(f"/api/perfil/carteiras/{dani.ibge}/anotacao")
+    record("T05", "Carteira", "Anotação da Dani sobrevive à ida e volta e ninguém a sobrescreveu",
+           dani.secret in r.text and "HACKEADO" not in r.text, f"HTTP {r.status_code}", "alta")
+
+    # Mudança de grupo: Dani vai de Gama para Delta e a Eva assume a carteira.
+    old_session = dani.client.cookies.get("naap_session")
+    admin_change(admin, {"operation": "move-member", "group_id": gg, "username": dani.username, "destination_group_id": dd,
+                         "successor": eva.username, "lead": False})
+    dani.group = dd
+    alive = dani.get("/api/sessao")
+    record("X01", "Mudança de grupo", "Sessão aberta antes da mudança (comportamento)", True,
+           f"/api/sessao → HTTP {alive.status_code}", "info")
+    if alive.status_code == 401:
+        dani.login(PASSWORD)
+    left_behind = bell(sweep(dani, [lead_g, eva]))
+    record("X02", "Mudança de grupo", "Na sessão que já estava aberta, quem mudou não vê mais nada do grupo antigo",
+           not left_behind and not ({"2111300", "2105302"} & holds(dani)),
+           "; ".join("; ".join(sorted(v)[:6]) for v in left_behind.values()) + f" carteira: {sorted(holds(dani))}", "critica")
+    if old_session:
+        dani.login(PASSWORD)
+        left_behind = bell(sweep(dani, [lead_g, eva]))
+        record("X03", "Mudança de grupo", "Em login novo, também nada do grupo antigo",
+               not left_behind, "; ".join("; ".join(sorted(v)[:6]) for v in left_behind.values()), "critica")
+    for attacker, label in ((eva, "colega que assumiu a carteira"), (lead_g, "líder do grupo antigo")):
+        # Eva assumiu o cliente e o líder vê a carteira do grupo: painel, alertas e anotação própria são legítimos.
+        breaches, _ = run_attacks(dani, attacker, ("modelo de nota", "aviso", "painel do cliente", "alertas do cliente", "anotação"),
+                                  skip=("carteira",) if attacker is eva else ())
+        found = sweep(attacker, [dani])
+        extra = [x for x in found.get(dani.username, ()) if x.split(" em ")[0] not in GROUP_SHARED | {"pedido"}]
+        note = attacker.get(f"/api/perfil/carteiras/{dani.ibge}/anotacao")
+        record("X04", "Mudança de grupo", f"{label.capitalize()} ({name(attacker)}) perde acesso aos dados de quem saiu",
+               not breaches and not extra and dani.secret not in note.text,
+               "; ".join(breaches[:8] + extra[:6] + (["anotação"] if dani.secret in note.text else [])), "critica")
+    breaches, _ = run_attacks(dani, fabi, ())
+    found = sweep(fabi, [dani])
+    record("X05", "Mudança de grupo", "Contadora do grupo novo (fabi) não vê nada de quem chegou",
+           not breaches and not found, "; ".join(breaches[:8] + sorted(found.get(dani.username, ()))[:6]), "critica")
+    view = own_view(dani)
+    record("X06", "Mudança de grupo", "Quem mudou de grupo leva os próprios dados (regra: cada perfil preserva os seus)",
+           all(v == 200 for v in view.values()), "; ".join(f"{k}: {v}" for k, v in view.items()), "media")
+    # Anotação de cliente que saiu da carteira: a dona lê (lista "guardadas"), não edita; ninguém mais a vê.
+    kept = dani.get("/api/perfil/carteiras/anotacoes-guardadas")
+    edit = dani.send("PUT", f"/api/perfil/carteiras/{dani.ibge}/anotacao", json={"content": "HACKEADO", "revision": 1})
+    others = [name(u) for u in (eva, lead_g, lead_d, fabi) if dani.secret in u.get("/api/perfil/carteiras/anotacoes-guardadas").text]
+    record("X06b", "Mudança de grupo", "Anotação do cliente que ficou para trás: a dona lê e não edita; mais ninguém a vê",
+           kept.status_code == 200 and dani.secret in kept.text and edit.status_code == 404 and not others,
+           f"guardadas HTTP {kept.status_code}; editar HTTP {edit.status_code}; vista por: {', '.join(others) or 'ninguém'}", "alta")
+    archived = roster(admin, dd).get("archived", {})
+    in_d = holds(fabi) | holds(lead_d)
+    team = lead_d.get("/api/perfil/equipe").text
+    record("X07", "Mudança de grupo", "Clientes que vieram com os documentos entram arquivados no grupo novo e fora das carteiras",
+           "2111300" in json.dumps(archived) and "2111300" not in in_d and "2111300" not in team,
+           f"arquivados no Delta: {json.dumps(archived)[:160]}; carteiras Delta: {sorted(in_d)}", "alta")
+    worst, rest = split_breaches(run_attacks(dani, lead_d)[0])
+    record("X08", "Mudança de grupo", "Líder do grupo novo não lê documentos pessoais de quem chegou", not worst, short(worst), "critica")
+    record("X09", "Mudança de grupo", "O que o líder novo consegue (mesma regra de liderança da P05)", not rest, short(rest), "media", warn=True)
+
+    if BELL:
+        record("X02b", "Mudança de grupo", "Sino de quem mudou não guarda avisos do grupo antigo",
+               False, f"{len(BELL)} aviso(s) antigos continuam em /api/alertas", "media")
+
+    # Mudança como líder e sem sucessor: a carteira fica no grupo antigo sem responsável.
+    admin_change(admin, {"operation": "move-member", "group_id": gg, "username": eva.username, "destination_group_id": dd, "lead": True})
+    eva.group = dd
+    me = eva.get("/api/sessao")
+    record("X10", "Mudança de grupo", "Quem muda como líder sai sem carteira e vira líder no grupo novo",
+           not ({"2111300", "2105302"} & holds(eva)), f"carteira: {sorted(holds(eva))}; sessão HTTP {me.status_code}", "alta")
+    worst, _ = split_breaches(run_attacks(fabi, eva)[0])
+    found = sweep(eva, [fabi, dani])
+    personal = [x for v in found.values() for x in v if x.split(" em ")[0] not in LEAD_SHARED | {"pedido"}]
+    record("X11", "Mudança de grupo", "Ex-contadora promovida a líder não lê documentos pessoais da nova equipe",
+           not worst and not personal, short(worst) + "; ".join(personal[:6]), "critica")
+    orphan = roster(admin, gg)["assignments"]
+    record("X12", "Mudança de grupo", "Carteira de quem saiu sem sucessor fica sem responsável no grupo antigo",
+           not any(a["username"] in (eva.username, dani.username) for a in orphan), f"atribuições Gama: {len(orphan)}", "media")
+
+    # Exclusão de grupo vazio.
+    empty = f"Vazio {RUN}"
+    admin_change(admin, {"operation": "create-group", "name": empty})
+    eg = group_id(admin, empty)
+    r = admin.send("POST", "/api/gestao", json={"operation": "delete-group", "group_id": eg, "confirm_name": empty.lower()})
+    again = admin.send("POST", "/api/gestao", json={"operation": "create-municipality", "group_id": eg, "ibge": "2111300", "name": "x"})
+    record("X13", "Mudança de grupo", "Grupo vazio é excluído e o ID antigo não serve para mais nada",
+           r.status_code == 204 and again.status_code >= 400, f"excluir {r.status_code}; usar ID depois {again.status_code}", "media")
+
+
 def main():
     admin, by = setup()
     lead_a, ana, bruno, lead_b, carla, director = (by[k] for k in ("alfa_lider", "ana", "bruno", "beta_lider", "carla", "hugo"))
@@ -488,6 +762,9 @@ def main():
     admin_change(admin, {"operation": "disable-account", "group_id": bruno.group, "username": bruno.username})
     r = bruno.get("/api/minhas-carteiras")
     record("A02", "Autenticação", "Conta desativada perde a sessão na hora", r.status_code == 401, f"HTTP {r.status_code}", "alta")
+
+    # 7. Mudança de grupo e passagem de carteira (migração 0046).
+    moves(admin, director)
 
     WORK.mkdir(parents=True, exist_ok=True)
     out = WORK / "isolamento.json"
