@@ -2335,6 +2335,125 @@ def verify_admin_console(settings, password):
     print("PASS: central técnica, registro de entradas e rotinas, logs paginados e senha provisória de administrador.")
 
 
+def verify_group_edit(settings, stored, password):
+    """Editar grupo, transferir carteira e mover pessoa de grupo (migração 0046), sem misturar dados de perfis."""
+    path = "/api/gestao"
+    with httpx.Client(**settings) as admin, httpx.Client(**settings) as leaver, httpx.Client(**settings) as heir:
+        expect(admin.post("/api/sessao", json={"username": "fixture-general", "password": password}), 204)
+        headers = browser_headers(admin)
+
+        def change(operation, status=204, **fields):
+            return expect(admin.post(path, headers=headers, json={"operation": operation, **fields}), status)
+
+        def group_named(name):
+            return next((item["id"] for item in expect(admin.get(path), 200).json() if item["name"] == name), None)
+
+        change("create-group", name="Grupo de origem")
+        change("create-group", name="Grupo de destino")
+        change("create-group", 409, name="grupo de DESTINO ")
+        origin, target = group_named("Grupo de origem"), group_named("Grupo de destino")
+        with operator() as db:
+            for username, name in (("fixture-move-leaver", "Quem muda"), ("fixture-move-heir", "Quem assume"),
+                                   ("fixture-move-third", "Terceira pessoa")):
+                as_operator(db, "account", stored, tenant=origin, username=username, name=name)
+            as_operator(db, "account", stored, tenant=target, username="fixture-move-local", name="Já no destino")
+            as_operator(db, "municipality", tenant=origin, ibge="0000004", name="Prefeitura de origem")
+            as_operator(db, "entity", tenant=origin, ibge="0000004", cnpj="00000000000104", name="Entidade de origem")
+            directorate = str(db.execute("SELECT tenant_id FROM naap_portfolio.tenant WHERE directorate").fetchone()[0])
+        change("assign", group_id=origin, username="fixture-move-leaver", ibge="0000004", cnpj=None)
+        change("assign", group_id=origin, username="fixture-move-leaver", ibge="0000004", cnpj="00000000000104")
+        with operator() as db:
+            leaver_account = db.execute("SELECT account_id FROM naap_auth.credential WHERE username = 'fixture-move-leaver'"
+                                        ).fetchone()[0]
+            db.execute("INSERT INTO naap_auth.portfolio_note (tenant_id, account_id, municipality_code, cnpj, content) "
+                       "VALUES (%s, %s, '0000004', '00000000000104', 'Anotação pessoal')", (origin, leaver_account))
+            db.execute("INSERT INTO naap_auth.balance_analysis (tenant_id, account_id, municipality_code, cnpj, "
+                       "client_name, fiscal_year) VALUES (%s, %s, '0000004', '00000000000104', 'Entidade de origem', 2025)",
+                       (origin, leaver_account))
+        expect(leaver.post("/api/sessao", json={"username": "fixture-move-leaver", "password": password}), 204)
+        expect(heir.post("/api/sessao", json={"username": "fixture-move-heir", "password": password}), 204)
+
+        # Renomear: nome único, só grupos de trabalho, só a administração.
+        change("rename-group", group_id=origin, name="  Grupo   de origem renomeado ")
+        assert group_named("Grupo de origem renomeado") == origin
+        change("rename-group", 409, group_id=origin, name="GRUPO DE DESTINO")
+        change("rename-group", 409, group_id=directorate, name="Outra diretoria")
+        change("rename-group", 422, group_id=origin, name="   ")
+        expect(heir.post(path, headers=browser_headers(heir),
+                         json={"operation": "rename-group", "group_id": origin, "name": "Invadido"}), 403)
+
+        # Transferir carteira: só para alguém ativo do mesmo grupo; quem assume não vê os dados de quem entregou.
+        cities = expect(admin.get(path, params={"group_id": origin}), 200).json()
+        mine = [row for row in cities["assignments"] if row["username"] == "fixture-move-leaver"]
+        assert len(mine) == 2, cities["assignments"]
+        whole = next(row["id"] for row in mine if row.get("cnpj") is None)
+        move = {"group_id": origin, "username": "fixture-move-leaver"}
+        change("transfer-portfolio", 409, **move, to_username="fixture-move-local")
+        change("transfer-portfolio", 409, **move, to_username="fixture-move-leaver")
+        expect(admin.post(path, headers=ORIGIN, json={"operation": "transfer-portfolio", **move,
+                                                      "to_username": "fixture-move-heir"}), 409)
+        change("transfer-portfolio", **move, to_username="fixture-move-heir", assignment_ids=[whole])
+        held = expect(heir.get("/api/minhas-carteiras"), 200).json()["municipalities"]
+        assert [city["name"] for city in held] == ["Prefeitura de origem"] and held[0]["municipal_scope"], held
+        assert expect(heir.get("/api/balancos"), 200).json()["analyses"] == []
+        assert len(expect(leaver.get("/api/balancos"), 200).json()["analyses"]) == 1
+        change("transfer-portfolio", **move, to_username="fixture-move-heir")
+        change("transfer-portfolio", 409, **move, to_username="fixture-move-heir")
+        assert expect(leaver.get("/api/minhas-carteiras"), 200).json()["municipalities"] == []
+
+        # Mudar de grupo: a pessoa leva os próprios dados; a carteira fica no grupo de origem.
+        change("move-member", 409, **move, destination_group_id=origin)
+        change("move-member", 409, **move, destination_group_id=directorate)
+        change("move-member", **move, destination_group_id=target)
+        with operator() as db:
+            assert str(db.execute("SELECT tenant_id FROM naap_auth.credential WHERE username = 'fixture-move-leaver'"
+                                  ).fetchone()[0]) == target
+            assert str(db.execute("SELECT tenant_id FROM naap_auth.balance_analysis WHERE account_id = %s",
+                                  (leaver_account,)).fetchone()[0]) == target
+            assert db.execute("SELECT count(*) FROM naap_auth.portfolio_note WHERE account_id = %s AND tenant_id = %s",
+                              (leaver_account, target)).fetchone() == (1,)
+            copies = db.execute("SELECT archived_at IS NOT NULL FROM naap_portfolio.municipality WHERE tenant_id = %s "
+                                "UNION ALL SELECT archived_at IS NOT NULL AND NOT monitoring_enabled "
+                                "FROM naap_portfolio.organization WHERE tenant_id = %s", (target, target)).fetchall()
+            assert copies == [(True,), (True,)], copies
+            assert db.execute("SELECT archived_at FROM naap_portfolio.municipality WHERE tenant_id = %s",
+                              (origin,)).fetchone() == (None,)
+        assert len(expect(leaver.get("/api/balancos"), 200).json()["analyses"]) == 1
+        mapped = {group["id"]: group for group in expect(admin.get(path + "/mapa"), 200).json()}
+        assert "fixture-move-leaver" not in [m["username"] for m in mapped[origin]["members"]]
+        assert "fixture-move-leaver" in [m["username"] for m in mapped[target]["members"]]
+        assert mapped[target]["municipalities"] == 0 and not mapped[origin]["deletable"]
+
+        # Mudar com sucessor: a carteira passa para quem fica e a pessoa chega como líder no destino.
+        change("move-member", 409, group_id=origin, username="fixture-move-heir", destination_group_id=target,
+               successor="fixture-move-local")
+        change("move-member", group_id=origin, username="fixture-move-heir", destination_group_id=target,
+               successor="fixture-move-third", lead=True)
+        mapped = {group["id"]: group for group in expect(admin.get(path + "/mapa"), 200).json()}
+        third = next(m for m in mapped[origin]["members"] if m["username"] == "fixture-move-third")
+        assert len(third["clients"]) == 2, third
+        heir_row = next(m for m in mapped[target]["members"] if m["username"] == "fixture-move-heir")
+        assert heir_row["lead"] and heir_row["clients"] == []
+        assert expect(heir.get("/api/minhas-carteiras"), 200).json()["team_lead"]
+
+        # Excluir grupo: só vazio e com o nome digitado.
+        change("delete-group", 409, group_id=origin, confirm_name="Grupo de origem renomeado")
+        change("create-group", name="Grupo vazio")
+        empty = group_named("Grupo vazio")
+        assert {group["id"]: group for group in expect(admin.get(path + "/mapa"), 200).json()}[empty]["deletable"]
+        change("delete-group", 422, group_id=empty, confirm_name="Outro nome")
+        change("delete-group", 409, group_id=directorate, confirm_name="Diretoria")
+        change("delete-group", group_id=empty, confirm_name="grupo vazio")
+        assert group_named("Grupo vazio") is None
+        with operator() as db:
+            actions = [row[0] for row in db.execute(
+                "SELECT action FROM naap_portfolio.audit_event WHERE action IN ('group.renamed', 'portfolio.transferred', "
+                "'account.moved', 'account.moved_out', 'group.deleted') ORDER BY occurred_at").fetchall()]
+        assert actions.count("portfolio.transferred") == 3 and actions.count("account.moved_out") == 2, actions
+        assert "group.renamed" in actions and "group.deleted" in actions
+    print("PASS: editar e excluir grupo, transferir carteira e mover pessoa de grupo sem misturar dados de perfis.")
+
+
 def main():
     assert normalize_origin("https://Portal.example.invalid:443") == "https://portal.example.invalid"
     for origin in ("http://example.invalid", "https://example.invalid:99999", "https://example.invalid/path"):
@@ -2472,6 +2591,7 @@ def main():
     verify_client_panel(settings, password)
     verify_fiscal_monitor(settings, a, password)
     verify_admin_console(settings, password)
+    verify_group_edit(settings, stored, password)
 
 
 if __name__ == "__main__":

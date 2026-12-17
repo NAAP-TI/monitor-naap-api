@@ -142,9 +142,38 @@ class DeleteClient(ClientChange):
     admin_password: str = Field(min_length=1, max_length=128)
 
 
+class RenameGroup(GroupChange):
+    operation: Literal["rename-group"]
+    name: Name
+
+
+class DeleteGroup(GroupChange):
+    operation: Literal["delete-group"]
+    confirm_name: str = Field(min_length=1, max_length=140)
+
+
+class TransferPortfolio(UserChange):
+    # Passa a carteira (atribuições ativas) de `username` para `to_username`, no mesmo grupo.
+    operation: Literal["transfer-portfolio"]
+    to_username: str = Field(min_length=3, max_length=64)
+    assignment_ids: list[UUID] | None = Field(default=None, max_length=500)
+
+
+class MoveMember(UserChange):
+    # Leva `username` para outro grupo; a carteira fica no grupo atual, com `successor` ou sem responsável.
+    operation: Literal["move-member"]
+    destination_group_id: UUID
+    successor: str | None = Field(default=None, min_length=3, max_length=64)
+    lead: bool = False
+
+
+GROUP_OPERATIONS = (RenameGroup, DeleteGroup, TransferPortfolio, MoveMember)
+
+
 ManagementChange = Annotated[
     Union[CreateGroup, CreateAccount, SetRole, SetJobTitle, SetPassword, CreateMunicipality, CreateEntity, Assign, Revoke,
-          DisableAccount, DeleteAccount, ArchiveClient, RestoreClient, DeleteClient],
+          DisableAccount, DeleteAccount, ArchiveClient, RestoreClient, DeleteClient, RenameGroup, DeleteGroup,
+          TransferPortfolio, MoveMember],
     Field(discriminator="operation"),
 ]
 AdministratorChange = Annotated[Union[CreateAdministrator, RevokeAdministrator, SetAdministratorPassword],
@@ -217,12 +246,42 @@ CLIENT_STATE_MESSAGES = {
     "Choose the destination group": "Escolha o grupo para onde a pessoa vai ao sair da diretoria.",
     "The directorate has no clients": "Os clientes da Diretoria são escolhidos pelo próprio diretor, em Minha carteira. Escolha um grupo de trabalho.",
     "Directorate holds only finance directors": "Na Diretoria ficam só diretores. Cadastre a pessoa em um grupo ou com o perfil de diretor financeiro.",
+    "The directorate is not a work group": "A Diretoria não é um grupo de trabalho: quem entra ou sai dela muda pelo perfil de diretor.",
+    "Group not empty": "O grupo ainda tem pessoas (inclusive desativadas), clientes (inclusive arquivados) ou documentos. Mova ou exclua o que resta antes de excluir o grupo.",
+    "Same group": "A pessoa já está nesse grupo.",
+    "Choose an active colleague in the same group": "Escolha uma pessoa ativa do mesmo grupo para assumir a carteira.",
+    "Nothing to transfer": "Essa pessoa não tem carteira ativa para transferir.",
 }
 
 
 def state_conflict(exc: psycopg.Error) -> HTTPException:
     message = exc.diag.message_primary or ""
     return HTTPException(409, CLIENT_STATE_MESSAGES.get(message, "Desative a conta antes de excluí-la."))
+
+
+def group_change(db, digest, command):
+    # Editar grupo, mover pessoa de grupo e transferir carteira (migração 0046).
+    try:
+        if isinstance(command, RenameGroup):
+            db.execute("SELECT naap_auth.general_admin_rename_group(%s, %s, %s)", (digest, command.group_id, command.name))
+        elif isinstance(command, DeleteGroup):
+            db.execute("SELECT naap_auth.general_admin_delete_group(%s, %s, %s)",
+                       (digest, command.group_id, command.confirm_name))
+        elif isinstance(command, TransferPortfolio):
+            db.execute("SELECT naap_auth.general_admin_transfer_portfolio(%s, %s, %s, %s, %s)",
+                       (digest, command.group_id, command.username, command.to_username.strip().lower(),
+                        command.assignment_ids))
+        else:
+            db.execute("SELECT naap_auth.general_admin_move_member(%s, %s, %s, %s, %s, %s)",
+                       (digest, command.group_id, command.username, command.destination_group_id,
+                        command.successor.strip().lower() if command.successor else None, command.lead))
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(409, "Já existe um grupo com esse nome.") from exc
+    except psycopg.errors.InvalidParameterValue as exc:
+        message = "O nome digitado não confere com o nome do grupo." if isinstance(command, DeleteGroup) else "Informe um nome de grupo válido."
+        raise HTTPException(422, message) from exc
+    except psycopg.errors.NoDataFound as exc:
+        raise HTTPException(404, "Pessoa ou grupo não encontrado. Atualize a página.") from exc
 
 
 def client_change(db, digest, command):
@@ -268,7 +327,7 @@ def group_map(request: Request):
 @router.post("", status_code=204)
 def change(command: ManagementChange, request: Request):
     validate_write_origin(request)
-    digest = session_digest(request, required=isinstance(command, (SetRole, SetJobTitle, SetPassword, DeleteAccount, DeleteClient)) or
+    digest = session_digest(request, required=isinstance(command, (SetRole, SetJobTitle, SetPassword, DeleteAccount, DeleteClient, DeleteGroup, TransferPortfolio, MoveMember)) or
                             isinstance(command, CreateAccount) and command.role != "accountant")
     data = command.model_dump(mode="json", exclude={"operation", "password", "role", "admin_password", "change_on_login",
                                                     "confirm_name"})
@@ -278,6 +337,12 @@ def change(command: ManagementChange, request: Request):
         validation.verify_entity(command.cnpj, command.ibge)
     try:
         with accounts.connect_general_admin() as db:
+            if isinstance(command, CreateGroup) and db.execute(
+                    "SELECT naap_auth.general_admin_group_name_taken(%s, %s)", (digest, command.name)).fetchone()[0]:
+                raise HTTPException(409, "Já existe um grupo com esse nome.")
+            if isinstance(command, GROUP_OPERATIONS):
+                group_change(db, digest, command)
+                return Response(status_code=204)
             if isinstance(command, (ArchiveClient, RestoreClient, DeleteClient)):
                 client_change(db, digest, command)
                 return Response(status_code=204)

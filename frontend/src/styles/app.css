@@ -1355,3 +1355,11 @@ body:has(.app.role-admin) .toast { background: #151b21; }
 @media (max-width: 640px) { .bid-filters .select, .bid-filters .input-icon { flex: 1 1 100%; max-width: none; } }
 .client-sections { align-self: flex-start; }
 .client-sections button { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Editar grupo e mudanças de pessoa (migração 0046) */
+.danger-zone{display:grid;gap:8px;padding:14px 16px;border:1px solid var(--danger-border, var(--border));border-radius:12px;background:var(--danger-bg)}
+.danger-zone strong{font-size:14px}
+.danger-zone p{font-size:13.5px;margin:0}
+.map-group-head .map-edit{margin:-6px -6px 0 auto;flex:none}
+.map-member-actions{display:flex;flex-wrap:wrap;gap:6px;padding:8px 2px 2px}
+.check-list{border:0;padding:0;margin:0;min-width:0}.check-list legend{padding:0 0 4px}

@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Briefcase, Building2, Copy, Crown, FileUp, FolderPlus, Landmark, Search, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Briefcase, Building2, Copy, Crown, FileUp, FolderPlus, Handshake, Landmark, Pencil, Search, UserPlus, Users } from "lucide-react";
 import { api } from "../../api.js";
 import { Link } from "../../router.jsx";
 import {
-  Badge, Button, Callout, Card, Dialog, Empty, Field, LoadingCard, Metric, displayName, initials, number, useLoad, useToast,
+  Badge, Button, Callout, Card, Dialog, Empty, Field, IconButton, LoadingCard, Metric, displayName, initials, number, useLoad, useToast,
 } from "../../components/ui.jsx";
 import { change, usernameFor } from "./shared.jsx";
 import { NewGroup, NewPerson } from "./CreateDialogs.jsx";
+import { EditGroup, MoveMember, TransferPortfolio } from "./MemberMoves.jsx";
 import { generatePassword } from "../../components/PasswordForm.jsx";
 
 // ---------- Texto livre -> estrutura ----------
@@ -227,7 +228,7 @@ function ImportDialog({ map, onClose, onDone }) {
 
 // ---------- Mapa ----------
 
-function Member({ member, highlight }) {
+function Member({ member, highlight, onAction }) {
   const clients = member.clients;
   const cities = new Set(clients.map((client) => client.city)).size;
   return (
@@ -251,12 +252,18 @@ function Member({ member, highlight }) {
           </ul>
         ) : <p className="subtle map-empty">Sem carteira atribuída.</p>}
         {clients.length > 0 && <p className="subtle map-empty">{number.format(cities)} {cities === 1 ? "município" : "municípios"} na carteira.</p>}
+        {onAction && (
+          <div className="map-member-actions">
+            <Button size="sm" variant="ghost" icon={ArrowRightLeft} onClick={() => onAction("move", member)}>Mudar de grupo</Button>
+            {clients.length > 0 && <Button size="sm" variant="ghost" icon={Handshake} onClick={() => onAction("transfer", member)}>Passar carteira</Button>}
+          </div>
+        )}
       </details>
     </li>
   );
 }
 
-function GroupColumn({ group, index, query }) {
+function GroupColumn({ group, index, query, onAction }) {
   const members = [...group.members].sort((a, b) => byName.compare(a.name, b.name));
   const leads = members.filter((member) => member.lead);
   const team = members.filter((member) => !member.lead);
@@ -272,18 +279,19 @@ function GroupColumn({ group, index, query }) {
             {number.format(group.members.length)} {group.members.length === 1 ? "pessoa" : "pessoas"} · {number.format(group.municipalities)} mun. · {number.format(group.entities)} ent.
           </p>
         </div>
+        <IconButton className="map-edit" label={`Editar ${group.name}`} icon={Pencil} onClick={() => onAction("edit", null)} />
       </header>
 
       <section aria-label="Liderança">
         <p className="map-label"><Crown size={14} aria-hidden="true" /> Liderança</p>
-        {leads.length ? <ul className="map-list">{leads.map((member) => <Member key={member.username} member={member} highlight={hit(member)} />)}</ul> : (
+        {leads.length ? <ul className="map-list">{leads.map((member) => <Member key={member.username} member={member} highlight={hit(member)} onAction={onAction} />)}</ul> : (
           <p className="map-warning"><AlertTriangle size={16} aria-hidden="true" /> Sem líder definido</p>
         )}
       </section>
 
       <section aria-label="Contadores">
         <p className="map-label"><Users size={14} aria-hidden="true" /> Contadores · {number.format(team.length)}</p>
-        {team.length ? <ul className="map-list">{team.map((member) => <Member key={member.username} member={member} highlight={hit(member)} />)}</ul> : (
+        {team.length ? <ul className="map-list">{team.map((member) => <Member key={member.username} member={member} highlight={hit(member)} onAction={onAction} />)}</ul> : (
           <p className="subtle map-empty">Nenhum contador neste grupo.</p>
         )}
       </section>
@@ -296,14 +304,14 @@ function GroupColumn({ group, index, query }) {
   );
 }
 
-// Diretoria: fora dos grupos de trabalho, sem carteira nem clientes.
+// Diretoria: fora dos grupos de trabalho; cada diretor tem a própria carteira em Minha carteira.
 function Directorate({ group, query }) {
   const members = [...group.members].sort((a, b) => byName.compare(a.name, b.name));
   return (
     <section className="card map-directorate" aria-label="Diretoria">
       <div>
         <p className="map-label"><Landmark size={14} aria-hidden="true" /> Diretoria</p>
-        <p className="subtle">Fora dos grupos de trabalho. Acompanha as licitações de todos os clientes da empresa, sem carteira.</p>
+        <p className="subtle">Fora dos grupos de trabalho. Acompanha as licitações de todos os clientes da empresa e mantém a própria carteira em Minha carteira.</p>
       </div>
       {members.length ? (
         <ul className="map-directors">
@@ -326,6 +334,7 @@ export default function GroupMap() {
   const [query, setQuery] = useState("");
   const [importing, setImporting] = useState(false);
   const [creating, setCreating] = useState(null);
+  const [acting, setActing] = useState(null);
   const finish = () => {
     setCreating(null);
     map.reload();
@@ -380,12 +389,20 @@ export default function GroupMap() {
 
           {visible.length ? (
             <div className="map-board enter">
-              {visible.map((group) => <GroupColumn key={group.id} group={group} index={groups.indexOf(group)} query={needle} />)}
+              {visible.map((group) => <GroupColumn key={group.id} group={group} index={groups.indexOf(group)} query={needle}
+                onAction={(kind, member) => setActing({ kind, group, member })} />)}
             </div>
           ) : <Card><Empty title="Ninguém corresponde à busca">Tente parte do nome ou o login.</Empty></Card>}
         </>
       )}
 
+      {acting?.kind === "edit" && <EditGroup group={acting.group} onClose={() => setActing(null)} onDone={() => { setActing(null); map.reload(); }} />}
+      {acting?.kind === "move" && (
+        <MoveMember group={acting.group} groups={all} person={acting.member} onClose={() => setActing(null)} onDone={() => { setActing(null); map.reload(); }} />
+      )}
+      {acting?.kind === "transfer" && (
+        <TransferPortfolio group={acting.group} person={acting.member} onClose={() => setActing(null)} onDone={() => { setActing(null); map.reload(); }} />
+      )}
       {creating === "group" && <NewGroup onClose={() => setCreating(null)} onDone={finish} />}
       {creating === "person" && <NewPerson groups={all} onClose={() => setCreating(null)} onDone={finish} />}
       {importing && map.data && (

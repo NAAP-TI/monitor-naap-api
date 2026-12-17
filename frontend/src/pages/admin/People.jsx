@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Ban, Briefcase, Eye, EyeOff, IdCard, KeyRound, Lightbulb, Link2, Plus, Search, SlidersHorizontal, Sparkles, Trash2, UserPlus } from "lucide-react";
+import { ArrowRightLeft, Ban, Briefcase, Eye, EyeOff, Handshake, IdCard, KeyRound, Lightbulb, Link2, Plus, Search, SlidersHorizontal, Sparkles, Trash2, UserPlus } from "lucide-react";
 import { api } from "../../api.js";
 import { Link } from "../../router.jsx";
 import {
@@ -8,6 +8,7 @@ import {
 import { GroupPicker, change, useGroups, useSelectedGroup } from "./shared.jsx";
 import { StrengthMeter, generatePassword } from "../../components/PasswordForm.jsx";
 import { NewPerson } from "./CreateDialogs.jsx";
+import { MoveMember, TransferPortfolio } from "./MemberMoves.jsx";
 
 function Assign({ group, directory, person, onClose, onDone }) {
   const toast = useToast();
@@ -226,6 +227,8 @@ export default function People() {
   const [access, setAccess] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [profiling, setProfiling] = useState(null);
+  const [moving, setMoving] = useState(null);
+  const [handing, setHanding] = useState(null);
   const data = directory.data;
 
   const names = useMemo(() => {
@@ -327,6 +330,13 @@ export default function People() {
                     {!group.directorate && <Button size="sm" variant="secondary" icon={Link2} onClick={() => setAssigning(person)}>Atribuir cliente</Button>}
                     <Button size="sm" variant="ghost" icon={IdCard} onClick={() => setProfiling(person)}>Perfil e cargo</Button>
                     <Link className="btn ghost sm" to={`/gestao/permissoes?pessoa=${person.username}`}><SlidersHorizontal size={16} aria-hidden="true" /> Permissões</Link>
+                    {!group.directorate && <Button size="sm" variant="ghost" icon={ArrowRightLeft} onClick={() => setMoving(person)}>Mudar de grupo</Button>}
+                    {!group.directorate && assignments.length > 0 && <Button size="sm" variant="ghost" icon={Handshake} onClick={() => setHanding(person)}>Passar carteira</Button>}
+                  </div>
+                )}
+                {!person.enabled && !group.directorate && assignments.length > 0 && (
+                  <div className="row" style={{ marginTop: "auto" }}>
+                    <Button size="sm" variant="secondary" icon={Handshake} onClick={() => setHanding(person)}>Passar carteira</Button>
                   </div>
                 )}
               </article>
@@ -338,6 +348,8 @@ export default function People() {
       {creating && group && <NewPerson group={group} onClose={() => setCreating(false)} onDone={() => { setCreating(false); directory.reload(); }} />}
       {assigning && <Assign group={group} directory={data} person={assigning} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); directory.reload(); }} />}
       {profiling && <ProfileChoice group={group} groups={groups} person={profiling} onClose={() => setProfiling(null)} onDone={() => { setProfiling(null); directory.reload(); }} />}
+      {moving && <MoveMember group={group} groups={groups} person={moving} directory={data} onClose={() => setMoving(null)} onDone={() => { setMoving(null); directory.reload(); }} />}
+      {handing && <TransferPortfolio group={group} person={handing} directory={data} onClose={() => setHanding(null)} onDone={() => { setHanding(null); directory.reload(); }} />}
       {access && <Access group={group} person={access} onClose={() => setAccess(null)} onDone={() => { setAccess(null); directory.reload(); }} />}
       {removing && <RemoveAccount group={group} person={removing} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); directory.reload(); }} />}
       {confirm && (
