@@ -397,7 +397,7 @@ Desde a migração 0036 os diretores ficam na **Diretoria**, que não é grupo: 
 
 Desde a migração 0041 o diretor tem **Minha carteira**: adiciona ali prefeituras e entidades que quer acompanhar além dos clientes da empresa. Elas aparecem no painel dele (como "Minha carteira"), em Prazos e contratos, na Situação fiscal e nos alertas dele; outros diretores e os grupos não veem. Remover da carteira só tira o acompanhamento próprio.
 
-**Painel do cliente (migração 0042).** Na carteira, o nome da prefeitura ou da entidade e o botão **Licitações e contratos** abrem o painel do cliente (quem tem Licitações liberada em Perfis e permissões). A tela junta o que o monitor gravou com uma consulta ao PNCP feita na hora; se o PNCP não responder, aparece um aviso e a lista do monitor. Cliente que ninguém acompanha com alertas de licitação ligados não entra no monitor: nesse caso o painel depende só da consulta na hora.
+**Painel do cliente (migração 0042).** Na carteira, o nome da prefeitura ou da entidade e o botão **Licitações e contratos** abrem o painel do cliente (quem tem Licitações liberada em Perfis e permissões). A tela junta o que o monitor gravou com uma consulta ao PNCP feita na hora; se o PNCP não responder, aparece um aviso e a lista do monitor. Cliente que ninguém acompanha com alertas de licitação ligados não entra no monitor: nesse caso o painel depende só da consulta na hora. No painel, **Desligar alertas** para os alertas de licitação e contrato só daquele cliente (a prefeitura vale para as entidades dela); o cliente continua na carteira e no painel, e a carteira marca "Alertas desligados". Para religar, use **Ligar alertas** no mesmo painel.
 
 ## 10. Organograma e presença (migração 0030)
 

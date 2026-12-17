@@ -2009,7 +2009,40 @@ def verify_client_panel(settings, password):
         expect(accountant.get(f"{path}/pncp", params={"ibge": "0000009"}), 403)
         live = expect(holder.get(f"{path}/pncp", params={"ibge": "0000009"}, timeout=60), 200).json()
         assert isinstance(live["records"], list) and (live["ok"] or live["message"])
-    print("PASS: painel do cliente (licitações gravadas, consulta ao vivo, carteira, diretor e permissões).")
+        # Alertas por cliente (migração 0043): desligar a prefeitura silencia só ela, e as entidades dela.
+        alerts = f"{path}/alertas"
+        now = datetime.now(UTC)
+
+        def publish(seq):
+            control = f"00000000000909-1-00000{seq}/2026"
+            with operator() as db:
+                db.execute("SELECT naap_auth.notifier_ingest(%s)", (Jsonb([{
+                    "kind": "compra", "control": control, "cnpj": "00000000000909", "ibge": "0000009",
+                    "title": f"Compra {seq}", "status": "Divulgada no PNCP", "published": now.isoformat(),
+                    "updated": now.isoformat(), "deadline": (now + timedelta(days=20)).isoformat(),
+                    "summary": "Pregão", "link": None, "snapshot": {"organization": "Fundo Municipal de Saúde"}}]),))
+                return {row[0] for row in db.execute("SELECT username FROM naap_auth.alert WHERE dedupe_key = %s",
+                                                     (f"pub:{control}",)).fetchall()}
+
+        expect(holder.put(alerts, params={"ibge": "0000009"}, json={"enabled": False}), 403)  # sem cabeçalhos do navegador
+        expect(holder.put(alerts, params={"ibge": "0000003"}, headers=browser_headers(holder), json={"enabled": False}), 403)
+        expect(holder.put(alerts, params={"ibge": "0000009"}, headers=browser_headers(holder), json={"enabled": "no"}), 422)
+        expect(holder.put(alerts, params={"ibge": "0000009"}, headers=browser_headers(holder), json={"enabled": False}), 204)
+        assert expect(holder.get(alerts), 200).json() == [{"ibge": "0000009", "cnpj": None}]
+        assert expect(holder.get(path, params={"ibge": "0000009"}), 200).json()["muted"]
+        assert expect(holder.get(path, params={"ibge": "0000009", "cnpj": "00000000000909"}), 200).json()["muted_by_city"]
+        got = publish(3)
+        assert owner not in got and director in got, got
+        expect(holder.put(alerts, params={"ibge": "0000009"}, headers=browser_headers(holder), json={"enabled": True}), 204)
+        assert owner in publish(4)
+        # Só a entidade.
+        expect(holder.put(alerts, params={"ibge": "0000009", "cnpj": "00000000000909"}, headers=browser_headers(holder),
+                          json={"enabled": False}), 204)
+        assert owner not in publish(5)
+        expect(holder.put(alerts, params={"ibge": "0000009", "cnpj": "00000000000909"}, headers=browser_headers(holder),
+                          json={"enabled": True}), 204)
+        assert expect(holder.get(alerts), 200).json() == []
+    print("PASS: painel do cliente (licitações gravadas, consulta ao vivo, alertas por cliente, diretor e permissões).")
 
 
 CAUC_ITEMS = ("1.1", "1.2", "1.3", "3.3", "4.2")

@@ -1,16 +1,19 @@
-// Painel do cliente da carteira (migração 0042): licitações em aberto, publicadas e atualizadas
-// recentemente e contratos de uma prefeitura ou entidade. Junta o que o monitor do PNCP gravou com
-// uma consulta ao PNCP feita na hora (sem gravar nem gerar alertas).
+// Painel do cliente da carteira (migrações 0042 e 0043): licitações em aberto, publicadas e atualizadas
+// recentemente e contratos de uma prefeitura ou entidade, com filtros, ordenação e páginas. Junta o que o
+// monitor do PNCP gravou com uma consulta ao PNCP feita na hora (sem gravar nem gerar alertas). A pessoa
+// pode desligar os alertas de licitação só deste cliente.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarClock, ExternalLink, FileSearch, Handshake, Landmark, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, CalendarClock, ExternalLink, FileSearch, Handshake, Landmark, RefreshCw, Search, X } from "lucide-react";
 import { api } from "../api.js";
 import { Link, useRouter } from "../router.jsx";
 import { BidRow } from "./BidAgenda.jsx";
-import { Badge, Button, Callout, Card, Empty, LoadingCard, Metric, formatCnpj, number, timeAgo, useLoad } from "../components/ui.jsx";
+import { Badge, Button, Card, Empty, LoadingCard, Metric, formatCnpj, number, timeAgo, useLoad, useToast } from "../components/ui.jsx";
 
 const DAY = 86400000;
-const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const PAGE = 15;
+const fold = (text) => (text ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const stamp = (item) => new Date(item.updated_at ?? item.published_at ?? 0).getTime();
+const SPHERES = { M: "Municipal", E: "Estadual", F: "Federal", D: "Distrital" };
 
 export function clientPath(ibge, cnpj) {
   return `/carteira/cliente/${ibge}${cnpj ? `/${cnpj}` : ""}`;
@@ -27,14 +30,35 @@ function merge(stored, live) {
   return [...all.values()];
 }
 
+// Opções de um filtro com a quantidade de cada valor, da mais frequente para a menos.
+function options(items, pick) {
+  const counts = new Map();
+  for (const item of items) {
+    const value = pick(item);
+    if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+const WINDOWS = [["", "Qualquer prazo"], ["7", "Até 7 dias"], ["30", "8 a 30 dias"], ["more", "Mais de 30 dias"]];
+const SORTS = {
+  open: [["deadline", "Prazo mais próximo"], ["value", "Maior valor"]],
+  recent: [["recent", "Mais recentes"], ["value", "Maior valor"]],
+  contracts: [["recent", "Mais recentes"], ["value", "Maior valor"]],
+};
+
 export default function ClientPanel() {
   const { path } = useRouter();
+  const toast = useToast();
   const [, ibge, cnpj] = path.match(/^\/carteira\/cliente\/([0-9]{7})(?:\/([A-Z0-9]{14}))?\/?$/) ?? [];
   const query = `ibge=${ibge}${cnpj ? `&cnpj=${cnpj}` : ""}`;
   const stored = useLoad(() => (ibge ? api(`/api/carteira/cliente?${query}`) : Promise.reject(new Error("Endereço de cliente inválido."))), [query]);
   const [live, setLive] = useState({ loading: true });
   const [view, setView] = useState("open");
-  const [term, setTerm] = useState("");
+  const [filters, setFilters] = useState({ term: "", org: "", modality: "", status: "", window: "", local: true, sort: "" });
+  const [shown, setShown] = useState(PAGE);
+  const [muted, setMuted] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!ibge) return;
@@ -47,16 +71,18 @@ export default function ClientPanel() {
     }
   }, [ibge, query]);
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { setShown(PAGE); }, [view, filters]);
+  useEffect(() => { if (stored.data) setMuted(stored.data.muted); }, [stored.data]);
 
   const data = stored.data;
   const records = useMemo(() => merge(data?.records ?? [], live.records ?? []), [data, live.records]);
   const now = Date.now();
   const lists = useMemo(() => ({
-    open: records.filter((item) => item.kind === "compra" && item.deadline_at && new Date(item.deadline_at).getTime() > now)
-      .sort((a, b) => new Date(a.deadline_at) - new Date(b.deadline_at)),
-    recent: records.filter((item) => item.kind === "compra" && stamp(item) > now - 30 * DAY).sort((a, b) => stamp(b) - stamp(a)),
-    contracts: records.filter((item) => item.kind === "contrato" && stamp(item) > now - 60 * DAY).sort((a, b) => stamp(b) - stamp(a)),
-  }), [records, now]);
+    open: records.filter((item) => item.kind === "compra" && item.deadline_at && new Date(item.deadline_at).getTime() > now),
+    recent: records.filter((item) => item.kind === "compra" && stamp(item) > now - 30 * DAY),
+    contracts: records.filter((item) => item.kind === "contrato" && stamp(item) > now - 60 * DAY),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [records]);
 
   if (stored.loading && !data) return <div className="page"><LoadingCard lines={8} /></div>;
   if (stored.error && !data) {
@@ -69,7 +95,31 @@ export default function ClientPanel() {
 
   const client = data.client;
   const name = client.entity ?? client.city ?? `IBGE ${client.ibge}`;
-  const closing = lists.open.filter((item) => new Date(item.deadline_at).getTime() <= now + 7 * DAY).length;
+  // Por município, o PNCP traz também órgãos estaduais e federais sediados nele: por padrão ficam só os municipais.
+  const mixed = !client.cnpj && records.some((item) => item.sphere && item.sphere !== "M");
+  const local = (item) => !mixed || !filters.local || !item.sphere || item.sphere === "M";
+  const base = lists[view].filter(local);
+  const orgs = options(base, (item) => item.organization);
+  const modalities = options(base, (item) => item.modality);
+  const statuses = options(base, (item) => item.status);
+  const sort = filters.sort || SORTS[view][0][0];
+  const inWindow = (item) => {
+    if (view !== "open" || !filters.window) return true;
+    const days = (new Date(item.deadline_at).getTime() - now) / DAY;
+    return filters.window === "7" ? days <= 7 : filters.window === "30" ? days > 7 && days <= 30 : days > 30;
+  };
+  const items = base
+    .filter((item) => (!filters.org || item.organization === filters.org) && (!filters.modality || item.modality === filters.modality)
+      && (!filters.status || item.status === filters.status) && inWindow(item)
+      && (!filters.term.trim() || fold(`${item.title} ${item.organization} ${item.modality}`).includes(fold(filters.term.trim()))))
+    .sort(sort === "value" ? (a, b) => (Number(b.value) || 0) - (Number(a.value) || 0)
+      : sort === "deadline" ? (a, b) => new Date(a.deadline_at) - new Date(b.deadline_at) : (a, b) => stamp(b) - stamp(a));
+  const active = Boolean(filters.term || filters.org || filters.modality || filters.status || filters.window);
+  const set = (key) => (event) => setFilters((current) => ({ ...current, [key]: event?.target ? event.target.value : event }));
+  const clear = () => setFilters((current) => ({ ...current, term: "", org: "", modality: "", status: "", window: "", sort: "" }));
+  const closing = lists.open.filter(local).filter((item) => new Date(item.deadline_at).getTime() <= now + 7 * DAY).length;
+  const count = (key) => lists[key].filter(local).length;
+
   const VIEWS = [
     ["open", "Propostas em aberto", "deadline", "Nenhuma licitação recebendo propostas agora."],
     ["recent", "Publicadas e atualizadas", "updated", "Nenhuma licitação publicada ou atualizada nos últimos 30 dias."],
@@ -78,12 +128,22 @@ export default function ClientPanel() {
       : "Os contratos são acompanhados por entidade: cadastre as entidades do município para vê-los aqui."],
   ];
   const [, label, mode, empty] = VIEWS.find(([key]) => key === view);
-  const items = lists[view].filter((item) => !term.trim() || fold(`${item.title} ${item.organization ?? ""} ${item.modality ?? ""}`).includes(fold(term.trim())));
-  const source = [
-    data.monitored ? (data.last_seen_at ? `Monitor do PNCP atualizado ${timeAgo(data.last_seen_at)}` : "Monitor do PNCP ainda sem registros")
-      : "Este cliente ainda não entra no monitor (ninguém que o acompanha tem alertas de licitação ligados)",
-    live.loading ? "consultando o PNCP agora…" : live.ok ? `PNCP consultado ${timeAgo(live.at)}` : null,
-  ].filter(Boolean).join(" · ");
+  const source = live.loading ? "Buscando as informações mais recentes do PNCP…"
+    : live.ok ? `Dados do PNCP, atualizados ${timeAgo(live.at)}. Publicações novas podem levar algumas horas para aparecer no portal.`
+      : data.last_seen_at ? `Dados do PNCP coletados ${timeAgo(data.last_seen_at)}.` : "Dados do PNCP.";
+
+  const toggleAlerts = async () => {
+    setSaving(true);
+    try {
+      await api(`/api/carteira/cliente/alertas?${query}`, { method: "PUT", body: { enabled: Boolean(muted) } });
+      setMuted(!muted);
+      toast(muted ? `Alertas de licitação de ${name} ligados.` : `Alertas de licitação de ${name} desligados. O cliente continua na carteira.`);
+    } catch (failure) {
+      toast(failure.message, "error");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="page">
@@ -99,42 +159,101 @@ export default function ClientPanel() {
             {client.entity && client.city && <span className="subtle">{client.city}</span>}
             <span className="subtle mono">{client.cnpj ? formatCnpj(client.cnpj) : `IBGE ${client.ibge}`}</span>
             <Badge tone={client.cnpj ? "info" : client.whole ? "success" : "info"}>{client.cnpj ? "Entidade" : client.whole ? "Município inteiro" : `${number.format(client.entities.length)} ${client.entities.length === 1 ? "entidade acompanhada" : "entidades acompanhadas"}`}</Badge>
+            {muted && <Badge tone="neutral"><BellOff size={12} aria-hidden="true" /> Alertas desligados</Badge>}
           </div>
         </div>
-        <Button icon={RefreshCw} onClick={refresh} loading={live.loading}>Consultar o PNCP agora</Button>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {data.muted_by_city ? (
+            <span className="subtle" style={{ fontSize: 13, maxWidth: 260 }}>Alertas desligados pela prefeitura. Para religar, abra a prefeitura.</span>
+          ) : (
+            <Button icon={muted ? Bell : BellOff} onClick={toggleAlerts} loading={saving}
+              title={muted ? "Voltar a receber alertas de licitação deste cliente" : "Parar os alertas de licitação só deste cliente"}>
+              {muted ? "Ligar alertas" : "Desligar alertas"}
+            </Button>
+          )}
+          <Button icon={RefreshCw} onClick={refresh} loading={live.loading}>Atualizar</Button>
+        </div>
       </header>
 
-      {!live.loading && live.ok === false && (
-        <Callout tone="warning">Não foi possível consultar o PNCP agora ({String(live.message ?? "sem resposta").replace(/\.$/, "")}). Abaixo está o que o monitor já tinha gravado.</Callout>
-      )}
-      {live.ok && live.partial && <Callout tone="warning">O PNCP respondeu só parte da consulta. Tente de novo em alguns minutos para completar a lista.</Callout>}
-
       <div className="client-metrics enter">
-        <Metric icon={FileSearch} label="Propostas em aberto" value={number.format(lists.open.length)} onClick={() => setView("open")} />
-        <Metric icon={CalendarClock} tone="gold" label="Prazos em 7 dias" value={number.format(closing)} hint="Fim do recebimento de propostas" onClick={() => setView("open")} />
-        <Metric icon={Landmark} tone="info" label="Publicadas ou atualizadas" value={number.format(lists.recent.length)} hint="Últimos 30 dias" onClick={() => setView("recent")} />
-        <Metric icon={Handshake} tone="success" label="Contratos" value={number.format(lists.contracts.length)} hint="Últimos 60 dias" onClick={() => setView("contracts")} />
+        <Metric icon={FileSearch} label="Propostas em aberto" value={number.format(count("open"))} onClick={() => setView("open")} />
+        <Metric icon={CalendarClock} tone="gold" label="Prazos em 7 dias" value={number.format(closing)} hint="Fim do recebimento de propostas"
+          onClick={() => { setView("open"); setFilters((current) => ({ ...current, window: "7" })); }} />
+        <Metric icon={Landmark} tone="info" label="Publicadas ou atualizadas" value={number.format(count("recent"))} hint="Últimos 30 dias" onClick={() => setView("recent")} />
+        <Metric icon={Handshake} tone="success" label="Contratos" value={number.format(count("contracts"))} hint="Últimos 60 dias" onClick={() => setView("contracts")} />
       </div>
 
-      <div className="org-toolbar">
-        <div className="segmented" role="group" aria-label="Lista">
-          {VIEWS.map(([key, text]) => (
-            <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
-              {text} <span className="subtle">{number.format(lists[key].length)}</span>
-            </button>
-          ))}
+      <Card flush className="bid-board">
+        <div className="bid-board-head">
+          <div className="segmented" role="group" aria-label="Lista">
+            {VIEWS.map(([key, text]) => (
+              <button key={key} type="button" aria-pressed={view === key} onClick={() => { setView(key); setFilters((current) => ({ ...current, status: "", window: "", sort: "" })); }}>
+                {text} <span className="subtle">{number.format(count(key))}</span>
+              </button>
+            ))}
+          </div>
+          {mixed && (
+            <div className="segmented" role="group" aria-label="Esfera dos órgãos">
+              <button type="button" aria-pressed={filters.local} onClick={() => set("local")(true)}>Só órgãos municipais</button>
+              <button type="button" aria-pressed={!filters.local} onClick={() => set("local")(false)}>Todos os órgãos</button>
+            </div>
+          )}
         </div>
-        <div className="input-icon" style={{ width: "min(300px, 100%)" }}>
-          <Search size={18} aria-hidden="true" />
-          <input className="input" type="search" placeholder="Buscar por objeto, órgão ou modalidade" value={term} onChange={(event) => setTerm(event.target.value)} aria-label="Buscar" />
+        <div className="bid-filters">
+          <div className="input-icon">
+            <Search size={18} aria-hidden="true" />
+            <input className="input" type="search" placeholder="Buscar no objeto" value={filters.term} onChange={set("term")} aria-label="Buscar no objeto" />
+          </div>
+          {orgs.length > 1 && (
+            <select className="select" value={filters.org} onChange={set("org")} aria-label="Órgão">
+              <option value="">Todos os órgãos ({number.format(orgs.length)})</option>
+              {orgs.map(([value, total]) => <option key={value} value={value}>{value} ({total})</option>)}
+            </select>
+          )}
+          {modalities.length > 1 && (
+            <select className="select" value={filters.modality} onChange={set("modality")} aria-label="Modalidade">
+              <option value="">Todas as modalidades</option>
+              {modalities.map(([value, total]) => <option key={value} value={value}>{value} ({total})</option>)}
+            </select>
+          )}
+          {view === "open" ? (
+            <select className="select" value={filters.window} onChange={set("window")} aria-label="Prazo">
+              {WINDOWS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+            </select>
+          ) : view === "recent" && statuses.length > 1 && (
+            <select className="select" value={filters.status} onChange={set("status")} aria-label="Situação">
+              <option value="">Todas as situações</option>
+              {statuses.map(([value, total]) => <option key={value} value={value}>{value} ({total})</option>)}
+            </select>
+          )}
+          <select className="select" value={sort} onChange={set("sort")} aria-label="Ordenar">
+            {SORTS[view].map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+          </select>
+          {active && <Button size="sm" variant="ghost" icon={X} onClick={clear}>Limpar filtros</Button>}
         </div>
-      </div>
-
-      <Card title={label} description={source} flush
-        action={client.cnpj ? <Link to={`/licitacoes?cnpj=${client.cnpj}`} className="btn ghost sm"><ExternalLink size={16} aria-hidden="true" /> Busca avançada</Link> : null}>
+        <div className="bid-board-meta">
+          <strong>{label}</strong>
+          <span className="subtle">{items.length === base.length ? `${number.format(items.length)} no total` : `${number.format(items.length)} de ${number.format(base.length)}`} · {source}</span>
+        </div>
         {live.loading && records.length === 0 ? <div style={{ padding: "var(--s5)" }}><LoadingCard lines={4} /></div>
-          : items.length === 0 ? <Empty title={term ? "Nada encontrado com essa busca" : "Lista vazia"}>{term ? "Mude o termo buscado." : empty}</Empty>
-            : <ul className="list">{items.map((item) => <BidRow key={`${item.kind}:${item.control}`} item={item} mode={mode} />)}</ul>}
+          : items.length === 0 ? <Empty title={active ? "Nada encontrado com esses filtros" : "Lista vazia"} action={active ? <Button size="sm" onClick={clear}>Limpar filtros</Button> : null}>{active ? "Mude ou limpe os filtros." : empty}</Empty>
+            : (
+              <>
+                <ul className="list">{items.slice(0, shown).map((item) => <BidRow key={`${item.kind}:${item.control}`} item={{ ...item, groups: mixed && item.sphere && item.sphere !== "M" ? [SPHERES[item.sphere] ?? item.sphere] : [] }} mode={mode} />)}</ul>
+                {items.length > shown && (
+                  <div className="bid-more">
+                    <span className="subtle">Mostrando {number.format(shown)} de {number.format(items.length)}</span>
+                    <Button size="sm" onClick={() => setShown((value) => value + PAGE)}>Mostrar mais {number.format(Math.min(PAGE, items.length - shown))}</Button>
+                  </div>
+                )}
+              </>
+            )}
+        {client.cnpj && (
+          <div className="bid-more">
+            <span className="subtle">Precisa de um período ou modalidade específicos?</span>
+            <Link to={`/licitacoes?cnpj=${client.cnpj}`} className="btn ghost sm"><ExternalLink size={16} aria-hidden="true" /> Busca avançada no PNCP</Link>
+          </div>
+        )}
       </Card>
 
       {!client.cnpj && client.entities.length > 0 && (

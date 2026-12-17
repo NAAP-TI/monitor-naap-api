@@ -4,6 +4,7 @@ GET /api/carteira/cliente devolve o que o monitor do PNCP já gravou para a pref
 GET /api/carteira/cliente/pncp consulta o PNCP na hora (propostas em aberto e atualizações dos últimos
 dias) só para aquele cliente, sem gravar nada nem gerar alertas: serve para o cliente que o monitor ainda
 não acompanha e para conferir o que mudou desde a última coleta.
+GET/PUT /api/carteira/cliente/alertas liga e desliga os alertas de licitação de um cliente (migração 0043).
 """
 
 import asyncio
@@ -11,7 +12,8 @@ from datetime import datetime, timedelta
 from typing import Annotated
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict
 
 from . import accounts, auth, notifier, pncp
 
@@ -19,7 +21,7 @@ router = APIRouter(prefix="/api/carteira/cliente")
 Session = Annotated[auth.Session, Depends(auth.require_session)]
 City = Annotated[str, Query(pattern=r"^[0-9]{7}$")]
 Cnpj = Annotated[str | None, Query(pattern=r"^[A-Z0-9]{12}[0-9]{2}$")]
-LIVE_SECONDS = 25
+LIVE_SECONDS = 30
 UPDATED_DAYS = 10
 MAX_ENTITIES = 4
 
@@ -45,7 +47,8 @@ def card(item: dict) -> dict:
     value = item.get("value")
     return {
         "kind": "compra", "control": item["id"], "cnpj": item["cnpj"], "title": (item.get("title") or "")[:400],
-        "organization": item.get("organization"), "status": item.get("status"), "modality": item.get("modality"),
+        "organization": item.get("organization"), "sphere": item.get("sphere"), "status": item.get("status"),
+        "modality": item.get("modality"),
         "supplier": None, "value": float(value) if value else None,
         "published_at": notifier.moment(item.get("published")), "updated_at": notifier.moment(item.get("updated")),
         "deadline_at": notifier.moment(item.get("deadline")), "link": item.get("portal_url"),
@@ -56,6 +59,7 @@ async def query(url: str, params: dict, gate: asyncio.Semaphore) -> list[dict]:
     async with gate:
         collected, page, total = [], 1, 1
         while page <= min(total, 4):
+            await asyncio.sleep(notifier.PNCP_PACE)
             items, total = await pncp.fetch_monitor_page(url, {**params, "pagina": page})
             collected.extend(items)
             page += 1
@@ -63,18 +67,32 @@ async def query(url: str, params: dict, gate: asyncio.Semaphore) -> list[dict]:
 
 
 async def live_search(scopes: list[dict]) -> dict:
+    """Propostas abertas + atualizações recentes. O PNCP recusa rajadas: o que falhar é tentado mais uma vez."""
     today = datetime.now(notifier.BRT).date()
-    gate = asyncio.Semaphore(4)
     since = (today - timedelta(days=UPDATED_DAYS)).strftime("%Y%m%d")
-    calls = []
+    specs = []
     for scope in scopes:
         base = {"tamanhoPagina": 50, **scope}
-        calls.append(query(pncp.OPEN_PROPOSALS_URL, {**base, "dataFinal": (today + timedelta(days=60)).strftime("%Y%m%d")}, gate))
-        calls += [query(pncp.UPDATES_URL, {**base, "dataInicial": since, "dataFinal": today.strftime("%Y%m%d"),
-                                           "codigoModalidadeContratacao": modality}, gate) for modality in pncp.ALL_MODALITIES]
-    if not calls:
+        specs.append((pncp.OPEN_PROPOSALS_URL, {**base, "dataFinal": (today + timedelta(days=60)).strftime("%Y%m%d")}))
+        specs += [(pncp.UPDATES_URL, {**base, "dataInicial": since, "dataFinal": today.strftime("%Y%m%d"),
+                                      "codigoModalidadeContratacao": modality}) for modality in pncp.ALL_MODALITIES]
+    if not specs:
         return {"ok": True, "partial": False, "records": [], "days": UPDATED_DAYS}
-    results = await asyncio.wait_for(asyncio.gather(*calls, return_exceptions=True), LIVE_SECONDS)
+
+    async def run(batch, width):
+        gate = asyncio.Semaphore(width)
+        return await asyncio.gather(*(query(url, params, gate) for url, params in batch), return_exceptions=True)
+
+    async def both():
+        results = await run(specs, 3)
+        failed = [index for index, result in enumerate(results) if isinstance(result, BaseException)]
+        if failed and len(failed) < len(specs):
+            await asyncio.sleep(1.5)
+            for index, result in zip(failed, await run([specs[index] for index in failed], 2)):
+                results[index] = result
+        return results
+
+    results = await asyncio.wait_for(both(), LIVE_SECONDS)
     found, failures = {}, 0
     for result in results:
         if isinstance(result, BaseException):
@@ -102,3 +120,36 @@ async def live(session: Session, ibge: City, cnpj: Cnpj = None):
     except (pncp.PncpError, TimeoutError) as exc:
         message = str(exc) if isinstance(exc, pncp.PncpError) else "O PNCP demorou para responder."
         return {"ok": False, "message": message or "O PNCP não respondeu agora.", "records": []}
+
+
+# ---------- Alertas por cliente (migração 0043) ----------
+
+class AlertsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool
+
+
+def member_only(session: auth.Session):
+    if session.general or session.temporary:
+        raise HTTPException(403, "Os alertas por cliente são das contas com carteira.")
+
+
+@router.get("/alertas")
+def mutes(session: Session):
+    member_only(session)
+    with accounts.connect_api() as db:
+        return db.execute("SELECT naap_auth.member_client_mutes(%s)", (session.digest,)).fetchone()[0]
+
+
+@router.put("/alertas", status_code=204)
+def set_alerts(payload: AlertsIn, session: Session, request: Request, ibge: City, cnpj: Cnpj = None):
+    auth.require_origin(request, required=True)
+    auth.require_browser_session(request, session, required=True)
+    member_only(session)
+    try:
+        with accounts.connect_api() as db:
+            db.execute("SELECT naap_auth.member_client_alerts(%s, %s, %s, %s)::text",
+                       (session.digest, ibge, cnpj, payload.enabled))
+    except psycopg.errors.InsufficientPrivilege as exc:
+        raise HTTPException(403, exc.diag.message_primary or "Este cliente não está na sua carteira.") from exc
+    return Response(status_code=204)

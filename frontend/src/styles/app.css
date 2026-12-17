@@ -1316,3 +1316,11 @@ body:has(.app.role-admin) .toast { background: #151b21; }
 .back-link:hover { color: var(--wine-600); }
 .client-link { color: inherit; text-decoration: none; }
 .client-link:hover, .client-link:focus-visible { color: var(--wine-600); text-decoration: underline; }
+.bid-board-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s4) var(--s5) 0; }
+.bid-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); padding: var(--s4) var(--s5); border-bottom: 1px solid var(--border-subtle); }
+.bid-filters .input-icon { flex: 1 1 220px; max-width: 320px; }
+.bid-filters .select { width: auto; max-width: 280px; flex: 0 1 auto; }
+.bid-board-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--s3); padding: var(--s3) var(--s5); background: var(--sunken); border-bottom: 1px solid var(--border-subtle); font-size: 13px; }
+.bid-board-meta strong { font-size: 14px; }
+.bid-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3) var(--s5); border-top: 1px solid var(--border-subtle); font-size: 13px; }
+@media (max-width: 640px) { .bid-filters .select, .bid-filters .input-icon { flex: 1 1 100%; max-width: none; } }

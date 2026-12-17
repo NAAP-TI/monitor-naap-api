@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Building2, ChevronRight, FileSearch, Landmark, NotebookPen, Plus, Search, Trash2 } from "lucide-react";
+import { BellOff, Building2, ChevronRight, FileSearch, Landmark, NotebookPen, Plus, Search, Trash2 } from "lucide-react";
 import { api } from "../api.js";
 import { canUse, useProfile } from "../App.jsx";
 import { clientPath } from "./ClientPanel.jsx";
@@ -142,6 +142,10 @@ export default function Portfolio() {
   const director = profile.role === "diretor";
   // Com Licitações liberada, cada prefeitura e entidade abre o painel de licitações dela (migração 0042).
   const panel = canUse(profile, "consulta-pncp");
+  // Clientes com alertas de licitação desligados pela pessoa (migração 0043).
+  const [mutes, setMutes] = useState([]);
+  useEffect(() => { api("/api/carteira/cliente/alertas").then(setMutes, () => setMutes([])); }, []);
+  const muted = (ibge, cnpj = null) => mutes.some((item) => item.ibge === ibge && (item.cnpj === null || item.cnpj === cnpj));
   const entities = cities.reduce((sum, city) => sum + city.entities.length, 0);
   const monitored = cities.reduce((sum, city) => sum + city.entities.filter((entity) => entity.monitoring_enabled).length, 0);
 
@@ -203,6 +207,7 @@ export default function Portfolio() {
                   <div className="row" style={{ gap: 8, marginTop: 6 }}>
                     <span className="subtle mono">IBGE {city.code}</span>
                     <Badge tone={city.municipal_scope ? "success" : "info"}>{city.municipal_scope ? "Município inteiro" : "Entidades específicas"}</Badge>
+                    {city.municipal_scope && muted(city.code) && <Badge tone="neutral"><BellOff size={12} aria-hidden="true" /> Alertas desligados</Badge>}
                   </div>
                 </div>
                 {city.municipal_scope && <IconButton label={`Remover ${city.name} da carteira`} icon={Trash2} onClick={() => setRemoving({ ibge: city.code, name: city.name })} />}
@@ -217,6 +222,7 @@ export default function Portfolio() {
                         <span className="subtle mono">{formatCnpj(entity.cnpj)}</span>
                       </div>
                       {entity.monitoring_enabled && <Badge tone="success" plain>Monitorado</Badge>}
+                      {!city.municipal_scope && muted(city.code, entity.cnpj) && <BellOff size={16} className="subtle" aria-label="Alertas desligados" />}
                       {!city.municipal_scope && (
                         <>
                           <IconButton label={`Anotações de ${entity.name}`} icon={NotebookPen} onClick={() => setNote({ ibge: city.code, cnpj: entity.cnpj, name: entity.name })} />

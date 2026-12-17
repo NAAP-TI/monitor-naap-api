@@ -66,6 +66,7 @@ class Unit(BaseModel):
 class Organization(BaseModel):
     cnpj: str = Field(pattern=r"^[A-Z0-9]{12}[0-9]{2}$")
     razaoSocial: str | None = None
+    esferaId: str | None = Field(default=None, max_length=2)  # M municipal, E estadual, F federal, D distrital
 
 
 class Procurement(BaseModel):
@@ -87,6 +88,7 @@ class Procurement(BaseModel):
             "id": self.numeroControlePNCP,
             "title": self.objetoCompra,
             "organization": self.orgaoEntidade.razaoSocial,
+            "sphere": self.orgaoEntidade.esferaId,
             "cnpj": self.orgaoEntidade.cnpj,
             "city": self.unidadeOrgao.municipioNome,
             "state": self.unidadeOrgao.ufSigla,
@@ -143,6 +145,7 @@ class Contract(BaseModel):
             "id": self.numeroControlePNCP,
             "title": self.objetoContrato or "Contrato sem objeto informado",
             "organization": self.orgaoEntidade.razaoSocial,
+            "sphere": self.orgaoEntidade.esferaId,
             "cnpj": self.orgaoEntidade.cnpj,
             "ibge": unit.codigoIbge,
             "city": unit.municipioNome,
