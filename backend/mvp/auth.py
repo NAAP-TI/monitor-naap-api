@@ -55,6 +55,10 @@ def via_tunnel(request: Request) -> bool:
     return TUNNEL_HOST is not None and request.url.hostname == TUNNEL_HOST
 
 
+ADMIN_BLOCKED = ("O acesso de administração não está liberado para você neste endereço. "
+                 "Entre em contato com o administrador do sistema.")
+
+
 def general_allowed(request: Request) -> bool:
     if PUBLIC_ORIGIN:
         return False
@@ -93,6 +97,7 @@ class Session:
     general: bool = False
     temporary: bool = False
     team_lead: bool = False
+    password_pending: bool = False
 
     @property
     def browser_id(self) -> str:
@@ -126,8 +131,13 @@ def active_session(request: Request) -> Session | None:
         with accounts.connect_api() as db:
             scope = ordinary_scope(db, digest)
         if scope:
-            return Session(digest, temporary=LOCAL_ADMIN_DEMO and scope[2], team_lead=scope[3])
+            return Session(digest, temporary=LOCAL_ADMIN_DEMO and scope[2], team_lead=scope[3], password_pending=scope[4])
     return None
+
+
+# Rotas que a conta com senha provisória ainda usa: conferir a sessão, trocar a senha e sair.
+# /api/minhas-carteiras não passa por aqui (lê o escopo direto e avisa a tela com must_change_password).
+PASSWORD_PENDING_ROUTES = {("GET", "/api/sessao"), ("DELETE", "/api/sessao"), ("POST", "/api/perfil/senha")}
 
 
 def require_session(request: Request) -> Session:
@@ -135,6 +145,10 @@ def require_session(request: Request) -> Session:
     if session is None:
         raise HTTPException(401, "Entre na sua conta para acessar o NAAP Monitor.")
     require_browser_session(request, session)
+    # Senha provisória de contador e líder: troca obrigatória antes de qualquer outra rota, no servidor e não só
+    # na tela (o administrador geral tem a mesma regra em naap_auth.require_general_admin, migração 0038).
+    if session.password_pending and (request.method, request.url.path) not in PASSWORD_PENDING_ROUTES:
+        raise HTTPException(403, "Crie a sua senha antes de continuar.", headers={"X-NAAP-Password-Change": "1"})
     return session
 
 
@@ -173,7 +187,7 @@ def sign_in(credentials: Credentials, request: Request, response: Response):
         _sign_in(credentials, request, response)
         outcome = "sucesso"
     except HTTPException as exc:
-        outcome = {401: "senha_incorreta", 429: "bloqueado"}.get(exc.status_code)
+        outcome = {401: "senha_incorreta", 403: "bloqueado", 429: "bloqueado"}.get(exc.status_code)
         raise
     finally:
         login_lock.release()
@@ -211,6 +225,14 @@ def _sign_in(credentials: Credentials, request: Request, response: Response):
                 ).fetchone()[0]
         if not accounts.verify_password(credentials.password, ordinary[0] if ordinary else general_hash):
             failed_attempts[username] = (first_failure, failures + 1)
+            if not ordinary and not PUBLIC_ORIGIN and via_tunnel(request) and not general_allowed(request):
+                # Administrador geral pelo endereço público sem e-mail liberado no Access. Só avisa quem acertou a
+                # senha, para a resposta não revelar quais usuários são administradores.
+                admin_hash = queries.enter_context(accounts.connect_general_admin()).execute(
+                    "SELECT naap_auth.general_admin_password(%s)", (username,)
+                ).fetchone()[0]
+                if admin_hash and accounts.verify_password(credentials.password, admin_hash):
+                    raise HTTPException(403, ADMIN_BLOCKED)
             raise HTTPException(401, "Usuário ou senha inválidos.")
         if general_hash:
             ready = admin_db.execute(

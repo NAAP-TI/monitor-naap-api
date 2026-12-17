@@ -221,6 +221,11 @@ def verify_general_admin(settings, foreign_group, stored, password):
                                      "change_on_login": True, "exceptions": 0, "job_title": None}]
         assert len(assigned["entities"]) == 2
         expect(member.post("/api/sessao", json={"username": user["username"], "password": password}), 204)
+        # Conta criada com senha provisória: nada funciona até a troca (regra no servidor). A administração
+        # tira a exigência sem trocar a senha para o resto do roteiro.
+        expect(member.post("/api/minhas-carteiras/clientes", headers=browser_headers(member), json={"ibge": "9999999", "city": "X"}), 403)
+        expect(admin.post(path, headers=browser_headers(admin),
+                          json={"operation": "set-password", **user, "change_on_login": False}), 204)
         expect(member.get("/api/gestao/visao-geral"), 403)
         expect(member.get(path), 403)
         expect(member.post(path, headers=origin, json={"operation": "create-group", "name": "Indevido"}), 403)
@@ -323,8 +328,8 @@ def verify_general_admin(settings, foreign_group, stored, password):
                 (group, username),
             ).fetchall()
             assert sorted(action for action, in events) == sorted([
-                "group.created", "account.created", "municipality.created", "municipality.created",
-                "entity.created", "entity.created",
+                "group.created", "account.created", "account.password_policy_changed", "municipality.created",
+                "municipality.created", "entity.created", "entity.created",
                 "assignment.created", "assignment.revoked", "account.disabled", "account.deleted", "account.created",
             ])
         expect(admin.delete("/api/sessao"), 204)
@@ -346,7 +351,11 @@ def verify_tunnel(settings, username, password):
         credentials = {"username": username, "password": password}
         expect(tunnel.post("/api/sessao", headers={"Origin": "http://monitor.example.invalid"}, json=credentials), 403)
         expect(tunnel.post("/api/sessao", headers={"Origin": "http://127.0.0.1:8010"}, json=credentials), 403)
-        expect(tunnel.post("/api/sessao", headers={"Origin": TUNNEL}, json={"username": "fixture-general", "password": password}), 401)
+        # Administrador geral pelo túnel sem e-mail liberado no Access: senha certa recebe o aviso para procurar a
+        # administração; senha errada continua com a resposta genérica (não revela quem é administrador).
+        barred = expect(tunnel.post("/api/sessao", headers={"Origin": TUNNEL}, json={"username": "fixture-general", "password": password}), 403)
+        assert "administrador do sistema" in barred.json()["detail"], barred.text
+        expect(tunnel.post("/api/sessao", headers={"Origin": TUNNEL}, json={"username": "fixture-general", "password": password + "x"}), 401)
         signed = expect(tunnel.post("/api/sessao", headers={"Origin": TUNNEL}, json=credentials), 204)
         cookie = signed.headers["set-cookie"].lower()
         assert cookie.startswith("naap_session=") and "; secure" in cookie and "httponly" in cookie
@@ -401,6 +410,12 @@ def verify_password_change(settings, group, password):
         for client in (person, other):
             expect(client.post("/api/sessao", json={"username": username, "password": password}), 204)
         assert expect(person.get("/api/minhas-carteiras"), 200).json()["must_change_password"] is True
+        # Senha provisória vale no servidor: até a troca, só conferir a sessão, trocar a senha e sair.
+        expect(person.get("/api/sessao"), 200)
+        for blocked in ("/api/avisos", "/api/pessoas", "/api/ferramentas", "/api/perfil/notificacoes"):
+            denied = expect(person.get(blocked), 403)
+            assert denied.headers.get("x-naap-password-change") == "1", blocked
+        expect(person.post("/api/presenca", headers=browser_headers(person), json={"active": True}), 403)
         path = "/api/perfil/senha"
         expect(person.post(path, json={"current_password": password, "new_password": new_password}, headers=ORIGIN), 409)
         headers = browser_headers(person)
@@ -411,6 +426,7 @@ def verify_password_change(settings, group, password):
         expect(person.post(path, headers=headers, json={"current_password": password, "new_password": password}), 422)
         expect(person.post(path, headers=headers, json={"current_password": password, "new_password": new_password}), 204)
         assert "must_change_password" not in expect(person.get("/api/minhas-carteiras"), 200).json()
+        expect(person.get("/api/avisos"), 200)
         # Fora da senha provisória, só a administração define senha de contador e líder.
         expect(person.post(path, headers=headers, json={"current_password": new_password, "new_password": password}), 403)
         expect(other.get("/api/sessao"), 401)
@@ -453,8 +469,9 @@ def verify_password_change(settings, group, password):
     with operator() as db:
         assert db.execute("SELECT count(*) FROM naap_portfolio.audit_event WHERE action = 'account.password_changed'"
                           ).fetchone() == (3,)
+        # Conta com senha provisória liberada pela administração em verify_general_admin: 1 evento a mais.
         assert db.execute("SELECT count(*) FROM naap_portfolio.audit_event WHERE action IN "
-                          "('account.password_set_by_admin', 'account.password_policy_changed')").fetchone() == (2,)
+                          "('account.password_set_by_admin', 'account.password_policy_changed')").fetchone() == (3,)
     print("PASS: troca da própria senha, senha provisória obrigatória, painel de acesso do administrador e sessões.")
 
 
@@ -498,7 +515,7 @@ def verify_staff_roles(settings, group, foreign_group, password):
 
         for name, display, role in ((leader, "Líder de teste", "team-lead"), (colleague, "Pessoa com carteira", "accountant")):
             change(other_admin, management, operation="create-account", group_id=group, username=name,
-                   name=display, password=password, role=role)
+                   name=display, password=password, role=role, change_on_login=False)
         change(other_admin, management, operation="assign", group_id=group, username=colleague,
                ibge="0000001", cnpj="00000000000102")
         login(lead, leader)

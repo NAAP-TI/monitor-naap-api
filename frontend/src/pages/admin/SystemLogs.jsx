@@ -30,7 +30,7 @@ function initialTab() {
 
 function Row({ kind, item }) {
   if (kind === "acessos") {
-    const [label, tone] = OUTCOME[item.outcome];
+    const [label, tone] = OUTCOME[item.outcome] ?? [item.outcome ?? "—", "neutral"];
     return (
       <tr>
         <td className="nowrap" data-label="Quando"><span title={formatDateTime(item.at)}>{formatDateTime(item.at)}</span></td>
@@ -75,7 +75,10 @@ const HEADERS = {
 
 export default function SystemLogs() {
   const [tab, setTab] = useState(initialTab);
-  const [items, setItems] = useState([]);
+  // A página carregada guarda a aba de origem: ao trocar de aba, o render seguinte ainda tem os itens da aba
+  // anterior (o efeito só limpa depois), e desenhar linhas de "envios" como "acessos" derrubava a tela.
+  const [page, setPage] = useState({ kind: tab, items: [] });
+  const items = page.kind === tab ? page.items : [];
   const [more, setMore] = useState(false);
   const [state, setState] = useState({ loading: true, error: null });
 
@@ -87,10 +90,10 @@ export default function SystemLogs() {
   useEffect(() => {
     let active = true;
     setState({ loading: true, error: null });
-    setItems([]);
+    setPage({ kind: tab, items: [] });
     history.replaceState(null, "", tab === "acessos" ? "/gestao/logs" : `/gestao/logs?tipo=${tab}`);
     fetchPage(tab).then(
-      (page) => { if (active) { setItems(page.items); setMore(page.more); setState({ loading: false, error: null }); } },
+      (result) => { if (active) { setPage({ kind: tab, items: result.items }); setMore(result.more); setState({ loading: false, error: null }); } },
       (error) => active && setState({ loading: false, error }),
     );
     return () => { active = false; };
@@ -99,9 +102,9 @@ export default function SystemLogs() {
   const loadMore = async () => {
     setState({ loading: true, error: null });
     try {
-      const page = await fetchPage(tab, items[items.length - 1].at);
-      setItems((current) => [...current, ...page.items]);
-      setMore(page.more);
+      const result = await fetchPage(tab, items[items.length - 1].at);
+      setPage((current) => (current.kind === tab ? { kind: tab, items: [...current.items, ...result.items] } : current));
+      setMore(result.more);
       setState({ loading: false, error: null });
     } catch (error) {
       setState({ loading: false, error });
@@ -125,7 +128,7 @@ export default function SystemLogs() {
           </button>
         ))}
       </div>
-      {state.loading && items.length === 0 ? <LoadingCard lines={6} /> : state.error && items.length === 0 ? (
+      {(state.loading || page.kind !== tab) && items.length === 0 ? <LoadingCard lines={6} /> : state.error && items.length === 0 ? (
         <Card><Empty title="Não foi possível carregar o log">{state.error.message}</Empty></Card>
       ) : items.length === 0 ? (
         <Card><Empty title="Nenhum registro ainda">
