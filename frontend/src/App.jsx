@@ -28,6 +28,7 @@ import RoutineStandards from "./pages/admin/RoutineStandards.jsx";
 import Permissions from "./pages/admin/Permissions.jsx";
 import SystemLogs from "./pages/admin/SystemLogs.jsx";
 import BidAgenda from "./pages/BidAgenda.jsx";
+import ClientPanel from "./pages/ClientPanel.jsx";
 import OrgChart from "./pages/OrgChart.jsx";
 import FiscalStatus from "./pages/FiscalStatus.jsx";
 import Profile from "./pages/Profile.jsx";
@@ -56,6 +57,7 @@ const EVERYONE = ["admin", ...MEMBERS];
 const ROUTES = {
   "/": { title: "Início", element: Home, roles: EVERYONE },
   "/carteira": { title: "Minha carteira", element: Portfolio, roles: ["lider", "contador", "diretor"] },
+  "/carteira/cliente": { title: "Painel do cliente", element: ClientPanel, roles: MEMBERS, feature: "consulta-pncp", prefix: true },
   "/diretoria/prazos": { title: "Prazos e contratos", element: BidAgenda, roles: ["diretor"] },
   "/licitacoes": { title: "Licitações", element: Bids, roles: EVERYONE, feature: "consulta-pncp" },
   "/licitacoes/ficha": { title: "Pontos de atenção", element: BidReview, roles: EVERYONE, feature: "consulta-pncp", prefix: true },

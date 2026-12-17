@@ -1975,6 +1975,43 @@ def verify_director_scope(settings, group_b, password):
 
 
 
+def verify_client_panel(settings, password):
+    """Painel do cliente da carteira (migração 0042): licitações gravadas pelo monitor e consulta ao vivo."""
+    director, plain, owner = "fixture-director", "fixture-plain", "fixture-scope-b"
+    path = "/api/carteira/cliente"
+    with httpx.Client(**settings) as boss, httpx.Client(**settings) as accountant, \
+            httpx.Client(**settings) as holder, httpx.Client(**settings) as admin:
+        expect(boss.get(path, params={"ibge": "0000009"}), 401)
+        for client, name in ((boss, director), (accountant, plain), (holder, owner), (admin, "fixture-general")):
+            expect(client.post("/api/sessao", json={"username": name, "password": password}), 204)
+        spa(holder, "/carteira/cliente/0000009")
+        spa(holder, "/carteira/cliente/0000009/00000000000909")
+        expect(holder.get(path, params={"ibge": "123"}), 422)
+        expect(holder.get(path, params={"ibge": "0000009", "cnpj": "x"}), 422)
+        expect(admin.get(path, params={"ibge": "0000009"}), 403)
+        expect(accountant.get(path, params={"ibge": "0000009"}), 403)  # sem Licitações liberada
+        expect(holder.get(path, params={"ibge": "0000003"}), 403)  # fora da carteira
+        expect(boss.get(path, params={"ibge": "0000003"}), 403)  # fora dos clientes da empresa
+        mine = expect(holder.get(path, params={"ibge": "0000009"}), 200).json()
+        assert mine["client"]["city"] == "Prefeitura Diretoria" and mine["client"]["whole"] and mine["monitored"]
+        controls = {row["control"] for row in mine["records"]}
+        assert "00000000000909-1-000001/2026" in controls and not any(c.startswith("00000000000303") for c in controls)
+        row = next(row for row in mine["records"] if row["control"] == "00000000000909-1-000001/2026")
+        assert row["kind"] == "compra" and row["deadline_at"] and row["value"] == 15000.5
+        # Município inteiro na carteira cobre as entidades dele.
+        entity = expect(holder.get(path, params={"ibge": "0000009", "cnpj": "00000000000909"}), 200).json()
+        assert entity["client"]["cnpj"] == "00000000000909" and not entity["client"]["whole"]
+        assert {row["cnpj"] for row in entity["records"]} == {"00000000000909"}
+        # O diretor abre qualquer cliente da empresa.
+        board = expect(boss.get(path, params={"ibge": "0000009"}), 200).json()
+        assert {row["control"] for row in board["records"]} == controls
+        # Consulta ao vivo: mesma regra de acesso; sem PNCP alcançável responde ok=false sem erro.
+        expect(accountant.get(f"{path}/pncp", params={"ibge": "0000009"}), 403)
+        live = expect(holder.get(f"{path}/pncp", params={"ibge": "0000009"}, timeout=60), 200).json()
+        assert isinstance(live["records"], list) and (live["ok"] or live["message"])
+    print("PASS: painel do cliente (licitações gravadas, consulta ao vivo, carteira, diretor e permissões).")
+
+
 CAUC_ITEMS = ("1.1", "1.2", "1.3", "3.3", "4.2")
 
 
@@ -2334,6 +2371,7 @@ def main():
     verify_access_profiles(settings, a, password)
     verify_org_chart(settings, a, password)
     verify_director_scope(settings, b, password)
+    verify_client_panel(settings, password)
     verify_fiscal_monitor(settings, a, password)
     verify_admin_console(settings, password)
 

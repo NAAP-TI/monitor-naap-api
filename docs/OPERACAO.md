@@ -397,6 +397,8 @@ Desde a migração 0036 os diretores ficam na **Diretoria**, que não é grupo: 
 
 Desde a migração 0041 o diretor tem **Minha carteira**: adiciona ali prefeituras e entidades que quer acompanhar além dos clientes da empresa. Elas aparecem no painel dele (como "Minha carteira"), em Prazos e contratos, na Situação fiscal e nos alertas dele; outros diretores e os grupos não veem. Remover da carteira só tira o acompanhamento próprio.
 
+**Painel do cliente (migração 0042).** Na carteira, o nome da prefeitura ou da entidade e o botão **Licitações e contratos** abrem o painel do cliente (quem tem Licitações liberada em Perfis e permissões). A tela junta o que o monitor gravou com uma consulta ao PNCP feita na hora; se o PNCP não responder, aparece um aviso e a lista do monitor. Cliente que ninguém acompanha com alertas de licitação ligados não entra no monitor: nesse caso o painel depende só da consulta na hora.
+
 ## 10. Organograma e presença (migração 0030)
 
 Menu **Organograma** para diretor financeiro, líderes e administração geral (contador só com ajuste em Perfis e permissões). O cargo de cada pessoa é preenchido em **Pessoas e acessos > Perfil e cargo**; sem cargo, aparece o perfil. Online/ausente/offline vem do sinal que o navegador envia a cada minuto: quem fecha a aba fica offline em até 3 minutos, e quem sai do sistema fica offline na hora.

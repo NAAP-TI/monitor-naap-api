@@ -13,6 +13,7 @@ import { TOOL_LIST } from "./Tools.jsx";
 import { ActivityItem } from "./admin/Activity.jsx";
 import { BidRow } from "./BidAgenda.jsx";
 import Console from "./admin/Console.jsx";
+import { clientPath } from "./ClientPanel.jsx";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const greeting = () => {
@@ -360,7 +361,7 @@ function DirectorHome() {
             </Card>
           </div>
           <div className="grid" style={{ alignContent: "start" }}>
-            <Card title="Municípios atendidos" description="Licitações por município e grupo responsável." flush>
+            <Card title="Municípios atendidos" description={bids ? "Clique no município para ver as licitações e os contratos dele." : "Licitações por município e grupo responsável."} flush>
               {panorama.cities.length === 0 ? <Empty title="Nenhum município nas carteiras" /> : (
                 <div className="table-wrap">
                   <table className="table">
@@ -368,7 +369,7 @@ function DirectorHome() {
                     <tbody>
                       {panorama.cities.slice(0, 12).map((city) => (
                         <tr key={city.code}>
-                          <td className="primary-cell"><strong>{city.name}</strong><span>{city.groups.join(", ")}{city.whole_city ? "" : ` · ${plural(city.entities, "entidade", "entidades")}`}</span></td>
+                          <td className="primary-cell"><strong>{bids ? <Link to={clientPath(city.code)} className="client-link">{city.name}</Link> : city.name}</strong><span>{city.groups.join(", ")}{city.whole_city ? "" : ` · ${plural(city.entities, "entidade", "entidades")}`}</span></td>
                           <td className="r">{city.open ? <Badge tone="warning">{number.format(city.open)}</Badge> : <span className="subtle">0</span>}</td>
                           <td className="r">{number.format(city.purchases_30d)}</td>
                         </tr>

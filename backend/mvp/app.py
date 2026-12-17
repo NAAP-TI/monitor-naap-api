@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import (access, accounts, admin_console, ai_usage, auth, backup, balance, bid_review, demo_admin, director, fiscal,
+from . import (access, accounts, admin_console, ai_usage, auth, backup, balance, bid_review, client_panel, demo_admin, director, fiscal,
                general_admin, note_templates, notes, notification_preferences, notifier, org_chart, permissions, pncp, portfolio_notes, routines, storage, suggestions, validation,
                workspace)
 
@@ -38,7 +38,7 @@ SPA_ROUTES = {
     "/situacao-fiscal", "/gestao/logs", "/gestao/operacao",
 }
 # Rotas com parâmetros no caminho (ex.: ficha de pontos de atenção /licitacoes/ficha/CNPJ/ANO/SEQUENCIAL).
-SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/", "/notas/")
+SPA_PREFIXES = ("/ferramentas/", "/licitacoes/ficha/", "/balancos/", "/notas/", "/carteira/")
 LEGACY_ROUTES = {"/minhas-carteiras": "/carteira", "/perfil/licitacoes": "/licitacoes", "/perfil/equipe": "/equipe"}
 
 
@@ -70,6 +70,7 @@ app.include_router(suggestions.router)
 app.include_router(routines.router)
 app.include_router(org_chart.router)
 app.include_router(director.router)
+app.include_router(client_panel.router)
 app.include_router(fiscal.router)
 if not auth.PUBLIC_ORIGIN:
     app.include_router(general_admin.router, dependencies=[Depends(auth.require_local_access)])

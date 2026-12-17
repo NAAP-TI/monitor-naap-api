@@ -20,12 +20,12 @@ function countdown(value) {
 
 // Chip de data à esquerda: prazo de propostas (com contagem) ou data de publicação.
 function DateChip({ item, mode }) {
-  const value = mode === "deadline" ? item.deadline_at : item.published_at;
+  const value = mode === "deadline" ? item.deadline_at : mode === "updated" ? item.updated_at ?? item.published_at : item.published_at;
   if (!value) return <span className="bid-date"><b>—</b></span>;
   const [day, month] = dayMonth.format(new Date(value)).replace(".", "").split(" de ");
   const due = mode === "deadline" ? countdown(value) : null;
   return (
-    <span className={`bid-date${due ? ` ${due.tone}` : ""}`} title={mode === "deadline" ? "Fim do recebimento de propostas" : "Publicação no PNCP"}>
+    <span className={`bid-date${due ? ` ${due.tone}` : ""}`} title={mode === "deadline" ? "Fim do recebimento de propostas" : mode === "updated" ? "Última atualização no PNCP" : "Publicação no PNCP"}>
       <b>{day}</b><small>{month}</small>
     </span>
   );
@@ -43,9 +43,13 @@ export function BidRow({ item, mode = "deadline" }) {
         <div className="meta">{[where, item.kind === "contrato" ? item.supplier && `Fornecedor: ${item.supplier}` : item.modality].filter(Boolean).join(" · ")}</div>
         <div className="bid-tags">
           {due && <Badge tone={due.tone}>Propostas até {due.text}</Badge>}
-          {mode !== "deadline" && item.published_at && <span className="subtle">Publicada {timeAgo(item.published_at)}</span>}
+          {mode === "published" && item.published_at && <span className="subtle">Publicada {timeAgo(item.published_at)}</span>}
+          {mode === "updated" && (item.updated_at && item.published_at && item.updated_at.slice(0, 10) !== item.published_at.slice(0, 10)
+            ? <span className="subtle">Atualizada {timeAgo(item.updated_at)}</span>
+            : item.published_at && <span className="subtle">Publicada {timeAgo(item.published_at)}</span>)}
+          {item.status && mode === "updated" && <Badge tone="neutral" plain>{item.status}</Badge>}
           {item.value !== null && item.value !== undefined && <span className="bid-value">{money.format(Number(item.value))}</span>}
-          {item.groups.map((group) => <Badge key={group} tone="neutral" plain>{group}</Badge>)}
+          {(item.groups ?? []).map((group) => <Badge key={group} tone="neutral" plain>{group}</Badge>)}
         </div>
       </div>
       {review ? (
