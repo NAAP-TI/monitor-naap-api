@@ -1324,3 +1324,5 @@ body:has(.app.role-admin) .toast { background: #151b21; }
 .bid-board-meta strong { font-size: 14px; }
 .bid-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3) var(--s5); border-top: 1px solid var(--border-subtle); font-size: 13px; }
 @media (max-width: 640px) { .bid-filters .select, .bid-filters .input-icon { flex: 1 1 100%; max-width: none; } }
+.client-sections { align-self: flex-start; }
+.client-sections button { display: inline-flex; align-items: center; gap: 6px; }

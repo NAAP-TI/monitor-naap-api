@@ -57,7 +57,7 @@ const EVERYONE = ["admin", ...MEMBERS];
 const ROUTES = {
   "/": { title: "Início", element: Home, roles: EVERYONE },
   "/carteira": { title: "Minha carteira", element: Portfolio, roles: ["lider", "contador", "diretor"] },
-  "/carteira/cliente": { title: "Painel do cliente", element: ClientPanel, roles: MEMBERS, feature: "consulta-pncp", prefix: true },
+  "/carteira/cliente": { title: "Painel do cliente", element: ClientPanel, roles: MEMBERS, prefix: true },
   "/diretoria/prazos": { title: "Prazos e contratos", element: BidAgenda, roles: ["diretor"] },
   "/licitacoes": { title: "Licitações", element: Bids, roles: EVERYONE, feature: "consulta-pncp" },
   "/licitacoes/ficha": { title: "Pontos de atenção", element: BidReview, roles: EVERYONE, feature: "consulta-pncp", prefix: true },

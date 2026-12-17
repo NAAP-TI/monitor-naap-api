@@ -56,7 +56,7 @@ export function QuickFill() {
   const ensureTemplate = async () => {
     if (!docx) return current.id;
     setBusy("Lendo o modelo do time…");
-    const query = new URLSearchParams({ nome: docx.name.replace(/\.(docx|doc|odt|rtf)$/i, "").slice(0, 120), demonstrativo: "bf", arquivo: docx.name });
+    const query = new URLSearchParams({ nome: docx.name.replace(/\.(docx|doc|odt|rtf|pdf)$/i, "").slice(0, 120), demonstrativo: "bf", arquivo: docx.name });
     const item = await api(`${TEMPLATES}?${query}`, { method: "POST", file: docx });
     setDocx(null);
     setSelected(item.id);
@@ -129,19 +129,19 @@ export function QuickFill() {
         <div className={`quick-slot as-box${docx || current ? " ready" : ""}`}>
           <FileUp size={22} aria-hidden="true" />
           <span>
-            <strong>2. Modelo do time (Word)</strong>
+            <strong>2. Modelo do time (Word ou PDF)</strong>
             {docx ? <span className="subtle">{docx.name} (novo)</span> : templates.length > 1 ? (
               <select className="select quick-select" aria-label="Modelo usado" value={current.id} onChange={(event) => setSelected(event.target.value)}>
                 {templates.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.count} campos)</option>)}
               </select>
-            ) : <span className="subtle">{current ? `${current.name} (${current.count} campos)` : "O Word padrão (.docx, .doc, .odt ou .rtf) com os campos a preencher grifados."}</span>}
-            <button type="button" className="link" onClick={() => docxInput.current.click()}>{current || docx ? "Enviar outro modelo" : "Escolher o Word"}</button>
+            ) : <span className="subtle">{current ? `${current.name} (${current.count} campos)` : "O modelo padrão em Word ou PDF, com os campos a preencher grifados."}</span>}
+            <button type="button" className="link" onClick={() => docxInput.current.click()}>{current || docx ? "Enviar outro modelo" : "Escolher o modelo"}</button>
           </span>
           {docx || current ? <CircleCheck size={18} className="ok" aria-hidden="true" /> : <Upload size={18} aria-hidden="true" />}
         </div>
       </div>
       <input ref={pdfInput} type="file" accept=".pdf,.doc,.docx,.odt,.rtf" multiple hidden onChange={(event) => { pick(event.target.files); event.target.value = ""; }} />
-      <input ref={docxInput} type="file" accept=".docx,.doc,.odt,.rtf" hidden onChange={(event) => { setDocx(event.target.files[0] ?? null); event.target.value = ""; }} />
+      <input ref={docxInput} type="file" accept=".docx,.doc,.odt,.rtf,.pdf" hidden onChange={(event) => { setDocx(event.target.files[0] ?? null); event.target.value = ""; }} />
 
       {pending ? (
         <form className="quick-pending" onSubmit={runOne}>
@@ -356,8 +356,8 @@ function UploadDialog({ onClose, onDone }) {
     <Dialog title="Enviar modelo do time" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" type="submit" form="template-form" icon={Upload} loading={busy} disabled={!file}>Enviar</Button></>}>
       <form id="template-form" className="stack" onSubmit={submit}>
-        <Field label="Arquivo do Word (.docx, .doc, .odt ou .rtf)" hint="O modelo padrão, com os campos a preencher grifados com o marca-texto. Até 5 MB.">
-          <input className="input" type="file" accept=".docx,.doc,.odt,.rtf" required
+        <Field label="Arquivo do modelo (Word ou PDF)" hint="O modelo padrão, com os campos a preencher grifados com o marca-texto. No PDF, salve pelo Word para os grifos virem junto. Até 5 MB.">
+          <input className="input" type="file" accept=".docx,.doc,.odt,.rtf,.pdf" required
             onChange={(event) => setFile(event.target.files[0] ?? null)} />
         </Field>
         <Field label="Nome do modelo">

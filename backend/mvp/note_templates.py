@@ -92,7 +92,7 @@ async def upload_template(request: Request, session: Session,
                           nome: Annotated[str, Query(min_length=1, max_length=120)],
                           arquivo: Annotated[str, Query(min_length=1, max_length=200)],
                           demonstrativo: Statement = "bf"):
-    """Recebe o modelo (corpo da requisição: .docx, .doc, .odt ou .rtf) e acha os campos grifados, já com o conteúdo sugerido."""
+    """Recebe o modelo (corpo da requisição: .docx, .doc, .odt, .rtf ou PDF) e acha os campos grifados, já com o conteúdo sugerido."""
     writing(request, session)
     file_name = arquivo.strip().replace("\x00", "").replace("/", "_").replace("\\", "_")
     body = bytearray()
@@ -117,19 +117,27 @@ async def upload_template(request: Request, session: Session,
                                    Jsonb(clean_fields(fields)))
 
 
-SIGNATURES = {".docx": b"PK\x03\x04", ".odt": b"PK\x03\x04", ".doc": b"\xd0\xcf\x11\xe0", ".rtf": b"{\\rtf"}
+SIGNATURES = {".docx": b"PK\x03\x04", ".odt": b"PK\x03\x04", ".doc": b"\xd0\xcf\x11\xe0", ".rtf": b"{\\rtf",
+              ".pdf": b"%PDF"}
 
 
 def as_docx(file_name: str, content: bytes) -> tuple[str, bytes]:
-    """Modelo em .doc, .odt ou .rtf vira .docx (LibreOffice), com os grifos; o .docx segue como veio."""
+    """Modelo em .doc, .odt ou .rtf vira .docx (LibreOffice) e em PDF é remontado (pdf_template), sempre com os
+    grifos; o .docx segue como veio."""
     stem, dot, suffix = file_name.rpartition(".")
     suffix = f".{suffix.lower()}" if dot else ""
     if suffix not in SIGNATURES:
-        raise HTTPException(415, "Envie o modelo em Word (.docx, .doc), .odt ou .rtf.")
+        raise HTTPException(415, "Envie o modelo em Word (.docx, .doc), PDF, .odt ou .rtf.")
     if not content.startswith(SIGNATURES[suffix]):
         raise HTTPException(415, f"O arquivo não é um documento {suffix} válido.")
     if suffix == ".docx":
         return file_name, content
+    if suffix == ".pdf":
+        from . import pdf_template  # noqa: PLC0415
+        try:
+            return f"{stem}.docx"[-200:], pdf_template.to_docx(content)
+        except pdf_template.InvalidPdf as exc:
+            raise HTTPException(422, str(exc)) from exc
     from . import pdf_export  # noqa: PLC0415
     try:
         converted = next(iter(pdf_export.convert({f"modelo{suffix}": content}, "docx").values()))

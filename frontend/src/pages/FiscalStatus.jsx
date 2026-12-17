@@ -1,5 +1,6 @@
 // Situação fiscal dos municípios (migração 0035): exigências do CAUC (Tesouro Nacional) e entregas no Siconfi.
 // Contador e líder veem os municípios da própria carteira; diretor e administração, todos os clientes da empresa.
+// Os detalhes por município também aparecem no painel do cliente (ClientPanel.jsx).
 import { useMemo, useState } from "react";
 import { AlertTriangle, CalendarClock, ChevronDown, ExternalLink, Landmark, Search, ShieldCheck } from "lucide-react";
 import { api } from "../api.js";
@@ -26,7 +27,7 @@ function tone(city) {
   return city.counts.vencendo ? "warning" : "success";
 }
 
-function CaucDetail({ city, items }) {
+export function CaucDetail({ city, items }) {
   const sections = useMemo(() => {
     const result = [];
     for (const item of items) {
@@ -57,7 +58,7 @@ function CaucDetail({ city, items }) {
 }
 
 // Extrato do Siconfi resumido por órgão e demonstrativo: períodos entregues e data da última entrega.
-function SiconfiDetail({ years }) {
+export function SiconfiDetail({ years }) {
   if (!years.length) {
     return <p className="subtle">O extrato de entregas do Siconfi deste município ainda não foi consultado. O monitor consulta uma vez por dia.</p>;
   }
@@ -94,7 +95,7 @@ function SiconfiDetail({ years }) {
   });
 }
 
-function History({ changes, items }) {
+export function History({ changes, items }) {
   if (!changes.length) return <p className="subtle">Nenhuma mudança registrada desde que o monitor começou a acompanhar este município.</p>;
   const label = Object.fromEntries(items.map((item) => [item.code, item.label]));
   return (

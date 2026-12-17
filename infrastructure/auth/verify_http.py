@@ -1233,6 +1233,36 @@ def synthetic_bf_pdf(entity="MUNICIPIO DE TESTE"):
     return out.getvalue()
 
 
+def synthetic_team_pdf():
+    """O mesmo modelo salvo em PDF: o marca-texto vira retângulo ciano atrás do texto."""
+    lines = [(60, 780, "Nome do orgao ou entidade:", None), (60, 760, None, "Nome do orgao"),
+             (60, 730, "NOTA 1 - RECEITA ORCAMENTARIA:", None),
+             (60, 710, "No exercicio foi arrecadada a receita orcamentaria de", "R$ ..........")]
+    stream = b""
+    for x, y, text, mark in lines:
+        if text:
+            stream += f"BT /F1 10 Tf 1 0 0 1 {x} {y} Tm ({text}) Tj ET\n".encode()
+        if mark:
+            start = 302 if text else x  # o texto da linha termina em x = 298 (Helvetica 10)
+            stream += f"0 1 1 rg {start - 1} {y - 3} {len(mark) * 6 + 2} 13 re f 0 0 0 rg\n".encode()
+            stream += f"BT /F1 10 Tf 1 0 0 1 {start} {y} Tm ({mark}) Tj ET\n".encode()
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+               b"/Resources << /Font << /F1 5 0 R >> >> >>",
+               b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+               b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, offsets = io.BytesIO(), []
+    out.write(b"%PDF-1.4\n")
+    for number, body in enumerate(objects, 1):
+        offsets.append(out.tell())
+        out.write(b"%d 0 obj\n" % number + body + b"\nendobj\n")
+    xref = out.tell()
+    out.write(b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1))
+    out.write(b"".join(b"%010d 00000 n \n" % offset for offset in offsets))
+    out.write(b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref))
+    return out.getvalue()
+
+
 def synthetic_team_docx():
     """Word mínimo com trechos grifados, como o modelo do time."""
     W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -1518,6 +1548,15 @@ def verify_team_templates(settings, tenant, stored, password):
             "{{info.nome_oficial}}", "{{bfa.receita_orcamentaria}}"], converted["fields"]
         assert expect(author.get(f"{templates}/{converted['id']}/arquivo"), 200).content.startswith(b"PK")
         expect(author.delete(f"{templates}/{converted['id']}", headers=mine), 204)
+        from_pdf = expect(author.post(templates, headers=mine, params={**query, "nome": "Modelo em PDF",
+                                                                        "arquivo": "modelo.pdf"},
+                                      content=synthetic_team_pdf()), 201).json()
+        assert from_pdf["file_name"] == "modelo.docx", from_pdf
+        assert [field["content"] for field in from_pdf["fields"]] == [
+            "{{info.nome_oficial}}", "{{bfa.receita_orcamentaria}}"], from_pdf["fields"]
+        expect(author.post(templates, headers=mine, params={**query, "arquivo": "modelo.pdf"},
+                           content=b"%PDF-1.4\nlixo"), 422)
+        expect(author.delete(f"{templates}/{from_pdf['id']}", headers=mine), 204)
 
         # Conferência dos campos: autora ou liderança; colega só usa.
         change = {"name": "BF do time", "statement": "bf",
@@ -1989,10 +2028,20 @@ def verify_client_panel(settings, password):
         expect(holder.get(path, params={"ibge": "123"}), 422)
         expect(holder.get(path, params={"ibge": "0000009", "cnpj": "x"}), 422)
         expect(admin.get(path, params={"ibge": "0000009"}), 403)
-        expect(accountant.get(path, params={"ibge": "0000009"}), 403)  # sem Licitações liberada
+        expect(accountant.get(path, params={"ibge": "0000009"}), 403)  # fora da carteira dele
         expect(holder.get(path, params={"ibge": "0000003"}), 403)  # fora da carteira
         expect(boss.get(path, params={"ibge": "0000003"}), 403)  # fora dos clientes da empresa
+        # Sem Licitações liberada o painel abre (situação fiscal), mas sem licitações (migração 0044).
+        with operator() as db:
+            db.execute("DELETE FROM naap_auth.account_feature WHERE username = %s AND feature_key = 'consulta-pncp'", (owner,))
+        bare = expect(holder.get(path, params={"ibge": "0000009"}), 200).json()
+        assert bare["bids"] is False and bare["records"] == [] and bare["client"]["city"] == "Prefeitura Diretoria"
+        expect(holder.get(f"{path}/pncp", params={"ibge": "0000009"}), 403)
+        with operator() as db:
+            db.execute("INSERT INTO naap_auth.account_feature (username, feature_key, enabled) VALUES (%s, 'consulta-pncp', true)",
+                       (owner,))
         mine = expect(holder.get(path, params={"ibge": "0000009"}), 200).json()
+        assert mine["bids"] is True
         assert mine["client"]["city"] == "Prefeitura Diretoria" and mine["client"]["whole"] and mine["monitored"]
         controls = {row["control"] for row in mine["records"]}
         assert "00000000000909-1-000001/2026" in controls and not any(c.startswith("00000000000303") for c in controls)

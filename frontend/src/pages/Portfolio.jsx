@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { BellOff, Building2, ChevronRight, FileSearch, Landmark, NotebookPen, Plus, Search, Trash2 } from "lucide-react";
+import { BellOff, Building2, ChevronRight, Landmark, NotebookPen, Plus, Search, Trash2 } from "lucide-react";
 import { api } from "../api.js";
-import { canUse, useProfile } from "../App.jsx";
+import { useProfile } from "../App.jsx";
 import { clientPath } from "./ClientPanel.jsx";
 import { Link } from "../router.jsx";
 import { Badge, Button, Card, Dialog, Empty, Field, IconButton, formatCnpj, number, useToast } from "../components/ui.jsx";
@@ -140,8 +140,8 @@ export default function Portfolio() {
   const cities = profile.municipalities;
   // Diretor: carteira própria, além dos clientes da empresa que já acompanha (migração 0041).
   const director = profile.role === "diretor";
-  // Com Licitações liberada, cada prefeitura e entidade abre o painel de licitações dela (migração 0042).
-  const panel = canUse(profile, "consulta-pncp");
+  // Cada prefeitura e entidade abre o painel do cliente (migrações 0042 e 0044): situação fiscal e, com
+  // Licitações liberada, licitações e contratos.
   // Clientes com alertas de licitação desligados pela pessoa (migração 0043).
   const [mutes, setMutes] = useState([]);
   useEffect(() => { api("/api/carteira/cliente/alertas").then(setMutes, () => setMutes([])); }, []);
@@ -203,7 +203,7 @@ export default function Portfolio() {
               <header>
                 <span className="client-seal" aria-hidden="true"><Landmark size={22} /></span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <h3>{panel ? <Link to={clientPath(city.code)} className="client-link">{city.name}</Link> : city.name}</h3>
+                  <h3><Link to={clientPath(city.code)} className="client-link">{city.name}</Link></h3>
                   <div className="row" style={{ gap: 8, marginTop: 6 }}>
                     <span className="subtle mono">IBGE {city.code}</span>
                     <Badge tone={city.municipal_scope ? "success" : "info"}>{city.municipal_scope ? "Município inteiro" : "Entidades específicas"}</Badge>
@@ -218,7 +218,7 @@ export default function Portfolio() {
                     <li key={entity.cnpj}>
                       <Building2 size={18} aria-hidden="true" className="subtle" />
                       <div>
-                        <strong>{panel ? <Link to={clientPath(city.code, entity.cnpj)} className="client-link">{entity.name}</Link> : entity.name}</strong>
+                        <strong><Link to={clientPath(city.code, entity.cnpj)} className="client-link">{entity.name}</Link></strong>
                         <span className="subtle mono">{formatCnpj(entity.cnpj)}</span>
                       </div>
                       {entity.monitoring_enabled && <Badge tone="success" plain>Monitorado</Badge>}
@@ -235,9 +235,7 @@ export default function Portfolio() {
               ) : <p className="subtle" style={{ fontSize: 14 }}>Nenhuma entidade cadastrada neste município ainda.</p>}
               <div className="row" style={{ marginTop: "auto" }}>
                 {city.municipal_scope && <Button size="sm" variant="secondary" icon={NotebookPen} onClick={() => setNote({ ibge: city.code, name: city.name })}>Anotações</Button>}
-                {panel && (
-                  <Link className="btn primary sm" to={clientPath(city.code)}><FileSearch size={16} aria-hidden="true" /> Licitações e contratos <ChevronRight size={16} aria-hidden="true" /></Link>
-                )}
+                <Link className="btn primary sm" to={clientPath(city.code)}><Landmark size={16} aria-hidden="true" /> Painel do cliente <ChevronRight size={16} aria-hidden="true" /></Link>
               </div>
             </article>
           ))}

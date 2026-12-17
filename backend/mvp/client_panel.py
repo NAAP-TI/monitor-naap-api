@@ -1,6 +1,7 @@
 """Painel do cliente da carteira (migração 0042, infrastructure/auth/client_panel.sql).
 
-GET /api/carteira/cliente devolve o que o monitor do PNCP já gravou para a prefeitura ou entidade.
+GET /api/carteira/cliente abre o cliente para qualquer perfil com ele na carteira (migração 0044) e devolve,
+para quem tem Licitações liberada, o que o monitor do PNCP já gravou para a prefeitura ou entidade.
 GET /api/carteira/cliente/pncp consulta o PNCP na hora (propostas em aberto e atualizações dos últimos
 dias) só para aquele cliente, sem gravar nada nem gerar alertas: serve para o cliente que o monitor ainda
 não acompanha e para conferir o que mudou desde a última coleta.
@@ -108,7 +109,10 @@ async def live_search(scopes: list[dict]) -> dict:
 @router.get("/pncp")
 async def live(session: Session, ibge: City, cnpj: Cnpj = None):
     # Confere acesso antes de ir ao PNCP (mesma regra do painel gravado).
-    client = (await asyncio.to_thread(panel, session, ibge, cnpj))["client"]
+    data = await asyncio.to_thread(panel, session, ibge, cnpj)
+    if not data["bids"]:
+        raise HTTPException(403, "As licitações não estão liberadas para o seu perfil. Peça à administração.")
+    client = data["client"]
     if cnpj:
         scopes = [{"cnpj": cnpj}]
     elif client["whole"]:

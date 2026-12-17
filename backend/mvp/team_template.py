@@ -179,6 +179,7 @@ def detect(content: bytes) -> list[dict]:
     fields, section, label = [], "", ""
     paragraphs = list(doc.body.iter(f"{Q}p"))
     position = {id(p): index for index, p in enumerate(paragraphs)}
+    titled = False  # o último parágrafo com texto foi um título de seção
     for paragraph in paragraphs:
         groups = _groups(paragraph)
         text = paragraph_text(paragraph)
@@ -186,11 +187,15 @@ def detect(content: bytes) -> list[dict]:
             clean = text.strip()
             cells = _table_cells(doc, paragraph)
             if clean.endswith(":") and cells <= 1:
-                if cells == 0:
+                if cells == 0 and not titled:
                     section = label = clean
                 else:
-                    label = clean
+                    label = clean  # subtítulo logo abaixo do título (no Word, às vezes num quadro de 1 célula)
+                titled = cells == 0 and label == section
+            elif clean:
+                titled = False
             continue
+        titled = False
         heading = section if label == section else f"{section} {label}".strip()
         row_label, header = _cell_context(doc, paragraph)
         full = text.strip()

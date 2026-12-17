@@ -1,11 +1,14 @@
-// Painel do cliente da carteira (migrações 0042 e 0043): licitações em aberto, publicadas e atualizadas
+// Painel do cliente da carteira (migrações 0042 a 0044). Abre para todos os perfis com o cliente na carteira e
+// mostra o que a pessoa tem liberado: situação fiscal (CAUC/Siconfi) e licitações em aberto, publicadas e atualizadas
 // recentemente e contratos de uma prefeitura ou entidade, com filtros, ordenação e páginas. Junta o que o
 // monitor do PNCP gravou com uma consulta ao PNCP feita na hora (sem gravar nem gerar alertas). A pessoa
 // pode desligar os alertas de licitação só deste cliente.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Bell, BellOff, CalendarClock, ExternalLink, FileSearch, Handshake, Landmark, RefreshCw, Search, X } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, CalendarClock, ShieldCheck, AlertTriangle, ExternalLink, FileSearch, Handshake, Landmark, RefreshCw, Search, X } from "lucide-react";
 import { api } from "../api.js";
 import { Link, useRouter } from "../router.jsx";
+import { canUse, useProfile } from "../App.jsx";
+import { CaucDetail, History, SiconfiDetail } from "./FiscalStatus.jsx";
 import { BidRow, daysUntil } from "./BidAgenda.jsx";
 import { Badge, Button, Card, Empty, LoadingCard, Metric, formatCnpj, number, timeAgo, useLoad, useToast } from "../components/ui.jsx";
 
@@ -59,6 +62,8 @@ export default function ClientPanel() {
   const [shown, setShown] = useState(PAGE);
   const [muted, setMuted] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [section, setSection] = useState(null);
+  const profile = useProfile();
 
   const refresh = useCallback(async () => {
     if (!ibge) return;
@@ -70,7 +75,13 @@ export default function ClientPanel() {
       setLive({ ok: false, message: failure.message, records: [] });
     }
   }, [ibge, query]);
-  useEffect(() => { refresh(); }, [refresh]);
+  const bids = stored.data?.bids;
+  useEffect(() => {
+    if (bids) refresh(); else if (bids === false) setLive({ loading: false, records: [] });
+  }, [refresh, bids]);
+  useEffect(() => {
+    if (stored.data) setSection((current) => current ?? (stored.data.bids ? "bids" : stored.data.fiscal ? "fiscal" : "none"));
+  }, [stored.data]);
   useEffect(() => { setShown(PAGE); }, [view, filters]);
   useEffect(() => { if (stored.data) setMuted(stored.data.muted); }, [stored.data]);
 
@@ -94,6 +105,8 @@ export default function ClientPanel() {
   }
 
   const client = data.client;
+  // Alertas de licitação: quem tem Licitações ou alguma notificação de licitação liberada.
+  const alertsAvailable = data.bids || ["notif-licitacao-nova", "notif-licitacao-alteracao", "notif-licitacao-prazo", "notif-contrato"].some((key) => canUse(profile, key));
   const name = client.entity ?? client.city ?? `IBGE ${client.ibge}`;
   // Por município, o PNCP traz também órgãos estaduais e federais sediados nele: por padrão ficam só os municipais.
   const mixed = !client.cnpj && records.some((item) => item.sphere && item.sphere !== "M");
@@ -163,7 +176,7 @@ export default function ClientPanel() {
           </div>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          {data.muted_by_city ? (
+          {!alertsAvailable ? null : data.muted_by_city ? (
             <span className="subtle" style={{ fontSize: 13, maxWidth: 260 }}>Alertas desligados pela prefeitura. Para religar, abra a prefeitura.</span>
           ) : (
             <Button icon={muted ? Bell : BellOff} onClick={toggleAlerts} loading={saving}
@@ -171,10 +184,31 @@ export default function ClientPanel() {
               {muted ? "Ligar alertas" : "Desligar alertas"}
             </Button>
           )}
-          <Button icon={RefreshCw} onClick={refresh} loading={live.loading}>Atualizar</Button>
+          {section === "bids" && <Button icon={RefreshCw} onClick={refresh} loading={live.loading}>Atualizar</Button>}
         </div>
       </header>
 
+      {[data.bids, data.fiscal].filter(Boolean).length > 1 && (
+        <div className="segmented client-sections" role="tablist" aria-label="Informações do cliente">
+          <button type="button" role="tab" aria-pressed={section === "bids"} aria-selected={section === "bids"} onClick={() => setSection("bids")}>
+            <FileSearch size={16} aria-hidden="true" /> Licitações e contratos
+          </button>
+          <button type="button" role="tab" aria-pressed={section === "fiscal"} aria-selected={section === "fiscal"} onClick={() => setSection("fiscal")}>
+            <Landmark size={16} aria-hidden="true" /> Situação fiscal
+          </button>
+        </div>
+      )}
+
+      {section === "fiscal" && <FiscalSection ibge={client.ibge} entity={Boolean(client.cnpj)} />}
+      {section === "none" && (
+        <Card>
+          <Empty title="Nenhuma informação liberada para este cliente">
+            A situação fiscal (CAUC) e as licitações não estão liberadas para o seu perfil. Peça à administração para liberar em Perfis e permissões.
+          </Empty>
+        </Card>
+      )}
+
+      {section === "bids" && <>
       <div className="client-metrics enter">
         <Metric icon={FileSearch} label="Propostas em aberto" value={number.format(count("open"))} onClick={() => setView("open")} />
         <Metric icon={CalendarClock} tone="gold" label="Prazos em 7 dias" value={number.format(closing)} hint="Fim do recebimento de propostas"
@@ -255,6 +289,7 @@ export default function ClientPanel() {
           </div>
         )}
       </Card>
+      </>}
 
       {!client.cnpj && client.entities.length > 0 && (
         <Card title="Entidades do município" description="Abra uma entidade para ver só as licitações e os contratos dela.">
@@ -269,5 +304,48 @@ export default function ClientPanel() {
         </Card>
       )}
     </div>
+  );
+}
+
+// Situação fiscal do município (CAUC e Siconfi), a partir da mesma consulta da página Situação fiscal.
+function FiscalSection({ ibge, entity }) {
+  const load = useLoad(() => api("/api/situacao-fiscal"));
+  const [tab, setTab] = useState("cauc");
+  if (load.loading && !load.data) return <LoadingCard lines={6} />;
+  if (load.error && !load.data) return <Card><Empty title="Não foi possível carregar a situação fiscal">{load.error.message}</Empty></Card>;
+  const city = load.data.municipalities.find((item) => item.code === ibge);
+  const items = load.data.items ?? [];
+  const cauc = load.data.sources?.cauc ?? {};
+  if (!city) {
+    return <Card><Empty title="Município fora da sua situação fiscal">A situação fiscal mostra os municípios da sua carteira. Abra a página Situação fiscal para ver os seus.</Empty></Card>;
+  }
+  return (
+    <>
+      <div className="client-metrics enter">
+        <Metric icon={AlertTriangle} label="Exigências pendentes" value={city.searched_on ? number.format(city.counts.pendente) : "—"} hint="No CAUC" />
+        <Metric icon={CalendarClock} tone="gold" label="Vencendo" value={city.searched_on ? number.format(city.counts.vencendo) : "—"} hint="Comprovações que vencem em até 15 dias" />
+        <Metric icon={ShieldCheck} tone="success" label="Em dia" value={city.searched_on ? number.format(city.counts.regular) : "—"} />
+        <Metric icon={Landmark} tone="info" label="Relatório do CAUC" value={city.searched_on ? city.searched_on.split("-").reverse().join("/") : "—"} hint={cauc.last_ok_at ? `Atualizado ${timeAgo(cauc.last_ok_at)}` : "Ainda não carregado"} />
+      </div>
+      <Card flush className="bid-board">
+        <div className="bid-board-head">
+          <div className="segmented" role="group" aria-label="Detalhes da situação fiscal">
+            <button type="button" aria-pressed={tab === "cauc"} onClick={() => setTab("cauc")}>Exigências do CAUC</button>
+            <button type="button" aria-pressed={tab === "history"} onClick={() => setTab("history")}>Mudanças <span className="subtle">{city.changes.length}</span></button>
+            <button type="button" aria-pressed={tab === "siconfi"} onClick={() => setTab("siconfi")}>Entregas no Siconfi</button>
+          </div>
+        </div>
+        <div className="bid-board-meta">
+          <strong>{city.name}{city.uf ? `-${city.uf}` : ""}</strong>
+          <span className="subtle">{entity ? "Situação do município ao qual a entidade pertence. " : ""}Dados públicos do Tesouro Nacional (CAUC e Siconfi).</span>
+        </div>
+        <div className="fiscal-body" style={{ paddingTop: "var(--s4)" }}>
+          {tab === "cauc" && (city.searched_on ? <CaucDetail city={city} items={items} />
+            : <p className="subtle">O relatório do CAUC ainda não trouxe este município.</p>)}
+          {tab === "history" && <History changes={city.changes} items={items} />}
+          {tab === "siconfi" && <SiconfiDetail years={city.siconfi} />}
+        </div>
+      </Card>
+    </>
   );
 }
