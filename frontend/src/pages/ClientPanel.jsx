@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Bell, BellOff, CalendarClock, ExternalLink, FileSearch, Handshake, Landmark, RefreshCw, Search, X } from "lucide-react";
 import { api } from "../api.js";
 import { Link, useRouter } from "../router.jsx";
-import { BidRow } from "./BidAgenda.jsx";
+import { BidRow, daysUntil } from "./BidAgenda.jsx";
 import { Badge, Button, Card, Empty, LoadingCard, Metric, formatCnpj, number, timeAgo, useLoad, useToast } from "../components/ui.jsx";
 
 const DAY = 86400000;
@@ -105,7 +105,7 @@ export default function ClientPanel() {
   const sort = filters.sort || SORTS[view][0][0];
   const inWindow = (item) => {
     if (view !== "open" || !filters.window) return true;
-    const days = (new Date(item.deadline_at).getTime() - now) / DAY;
+    const days = daysUntil(item.deadline_at);
     return filters.window === "7" ? days <= 7 : filters.window === "30" ? days > 7 && days <= 30 : days > 30;
   };
   const items = base
@@ -117,7 +117,7 @@ export default function ClientPanel() {
   const active = Boolean(filters.term || filters.org || filters.modality || filters.status || filters.window);
   const set = (key) => (event) => setFilters((current) => ({ ...current, [key]: event?.target ? event.target.value : event }));
   const clear = () => setFilters((current) => ({ ...current, term: "", org: "", modality: "", status: "", window: "", sort: "" }));
-  const closing = lists.open.filter(local).filter((item) => new Date(item.deadline_at).getTime() <= now + 7 * DAY).length;
+  const closing = lists.open.filter(local).filter((item) => daysUntil(item.deadline_at) <= 7).length;
   const count = (key) => lists[key].filter(local).length;
 
   const VIEWS = [

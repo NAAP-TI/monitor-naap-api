@@ -11,10 +11,19 @@ const DAY = 86400000;
 const dayMonth = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", timeZone: "America/Sao_Paulo" });
 const hourMinute = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
+const calendarDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" });
+
+// Dias de calendário (horário de Brasília) entre hoje e a data: 0 = hoje, 1 = amanhã. Conta pela data,
+// não por blocos de 24 horas (um prazo amanhã às 08:30 é "amanhã", mesmo faltando menos de um dia).
+export function daysUntil(value) {
+  return Math.round((Date.parse(calendarDay.format(new Date(value))) - Date.parse(calendarDay.format(new Date()))) / DAY);
+}
+
 function countdown(value) {
-  const days = Math.floor((new Date(value).getTime() - Date.now()) / DAY);
-  if (days <= 0) return { text: `hoje, ${hourMinute.format(new Date(value))}`, tone: "danger" };
-  if (days === 1) return { text: "amanhã", tone: "danger" };
+  const days = daysUntil(value);
+  const time = hourMinute.format(new Date(value));
+  if (days <= 0) return { text: `hoje, ${time}`, tone: "danger" };
+  if (days === 1) return { text: `amanhã, ${time}`, tone: "danger" };
   return { text: `em ${days} dias`, tone: days <= 7 ? "warning" : "neutral" };
 }
 
