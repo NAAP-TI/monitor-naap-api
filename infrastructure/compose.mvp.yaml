@@ -1,5 +1,7 @@
 services:
   postgres:
+    # Volta sozinho quando o servidor reinicia (a homologação não usa compose.production.yaml).
+    restart: unless-stopped
     volumes:
       - ./mvp/init.sh:/docker-entrypoint-initdb.d/01-naap-mvp.sh:ro
     secrets:
@@ -7,6 +9,7 @@ services:
 
   mvp:
     image: ${NAAP_APP_IMAGE:-naap-monitor:local}
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/mvp/Dockerfile
