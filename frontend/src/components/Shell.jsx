@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Bell, BarChart3, Briefcase, Building2, Calculator, CalendarClock, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, FileText, Home, Inbox, LayoutGrid,
+  Bell, BarChart3, Briefcase, Building2, Calculator, CalendarClock, ChevronDown, ChevronsLeft, ChevronsRight, Cpu, DatabaseBackup, FileSearch, FileSpreadsheet, FileText, Home, Inbox, LayoutGrid,
   ClipboardCheck, Gauge, History, ScrollText, Landmark, Lightbulb, ListChecks, LogOut, Megaphone, Menu, MoreHorizontal, Network, ShieldCheck, SlidersHorizontal, Users, Workflow, Wrench,
 } from "lucide-react";
 import { api, signOut } from "../api.js";
@@ -78,9 +78,9 @@ const NAV = {
     WORK.equipe,
     WORK.consulta,
   ],
-  // Diretor financeiro: sem carteira; licitações e contratos de todos os clientes da empresa.
+  // Diretor financeiro: licitações e contratos de todos os clientes da empresa, mais a carteira própria.
   diretor: [
-    [null, [["/", "Painel da diretoria", LayoutGrid], FISCAL]],
+    [null, [["/", "Painel da diretoria", LayoutGrid], CARTEIRA, FISCAL]],
     ["Licitações e contratos", [
       ["/diretoria/prazos", "Prazos e contratos", CalendarClock],
       BIDS,
@@ -179,6 +179,12 @@ export default function Shell({ title, children }) {
   const visible = (links) => links.filter((link) => canUse(profile, link[4]));
   const nav = NAV[profile.role].map(([group, links]) => [group, visible(links)]).filter(([, links]) => links.length);
   const isCurrent = (href) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
+  // Seções em acordeão: só o grupo da tela atual abre sozinho; os demais abrem com um clique.
+  // Fora de qualquer seção (ex.: Painel), abre a primeira, que é a de trabalho do dia a dia.
+  const currentGroup = nav.find(([group, links]) => group && links.some(([href]) => isCurrent(href)))?.[0] ?? null;
+  const defaultGroup = currentGroup ?? nav.find(([group]) => group)?.[0] ?? null;
+  const [openGroup, setOpenGroup] = useState(defaultGroup);
+  useEffect(() => { setOpenGroup(defaultGroup); }, [defaultGroup, path]);
 
   useEffect(() => { setOpen(false); }, [path]);
   useEffect(() => {
@@ -217,10 +223,11 @@ export default function Shell({ title, children }) {
           <span className="brand-name">NAAP <b>Monitor</b></span>
         </Link>
         <nav>
-          {nav.map(([group, links], index) => (
-            <div className={`nav-group${group ? "" : " top"}`} key={group ?? index}>
-              {group && <span className="overline">{group}</span>}
-              {links.map(([href, label, Icon, badge]) => (
+          {nav.map(([group, links], index) => {
+            const panelId = `nav-${index}`;
+            const expanded = !group || collapsed || openGroup === group;
+            const pending = links.reduce((sum, [, , , badge]) => sum + count(badge), 0);
+            const renderLinks = () => links.map(([href, label, Icon, badge]) => (
                 <a
                   key={href}
                   href={href}
@@ -239,9 +246,27 @@ export default function Shell({ title, children }) {
                   <span>{label}</span>
                   {count(badge) > 0 && <b className="nav-count" aria-label={`${count(badge)} novos`}>{count(badge)}</b>}
                 </a>
-              ))}
-            </div>
-          ))}
+              ));
+            if (!group) return <div className="nav-group top" key={index}>{renderLinks()}</div>;
+            return (
+              <div className={`nav-group${expanded ? " expanded" : ""}${group === currentGroup ? " has-current" : ""}`} key={group}>
+                <button
+                  type="button"
+                  className="nav-section"
+                  aria-expanded={expanded}
+                  aria-controls={panelId}
+                  onClick={() => setOpenGroup((value) => (value === group ? null : group))}
+                >
+                  <span className="overline">{group}</span>
+                  {!expanded && pending > 0 && <b className="nav-count" aria-label={`${pending} novos`}>{pending}</b>}
+                  <ChevronDown size={14} strokeWidth={2.25} aria-hidden="true" />
+                </button>
+                <div className="nav-panel" id={panelId} inert={!expanded}>
+                  <div>{renderLinks()}</div>
+                </div>
+              </div>
+            );
+          })}
         </nav>
         <div className="sidebar-foot">
           {profile.role !== "admin" && (

@@ -393,7 +393,9 @@ SELECT username, feature_key, enabled, updated_by, updated_at FROM naap_auth.acc
 
 Desde a migração 0031 o diretor financeiro não usa carteira: recebe os alertas e vê no painel as licitações de todos os clientes cadastrados nas carteiras dos grupos. Não é preciso atribuir clientes a ele; para tirar os alertas, bloqueie para ele as notificações de licitação (seção Notificações) em Perfis e permissões.
 
-Desde a migração 0036 os diretores ficam na **Diretoria**, que não é grupo: aparece no topo do Mapa de grupos e não entra nas contagens. Diretores cadastrados antes dentro de um grupo são movidos sozinhos no deploy. Ao mudar o perfil para diretor (Pessoas e acessos > Perfil e cargo) a pessoa vai para a Diretoria; ao voltar para contador ou líder, escolha o grupo de trabalho na mesma janela. A Diretoria não recebe clientes nem contadores.
+Desde a migração 0036 os diretores ficam na **Diretoria**, que não é grupo: aparece no topo do Mapa de grupos e não entra nas contagens. Diretores cadastrados antes dentro de um grupo são movidos sozinhos no deploy. Ao mudar o perfil para diretor (Pessoas e acessos > Perfil e cargo) a pessoa vai para a Diretoria; ao voltar para contador ou líder, escolha o grupo de trabalho na mesma janela. A Diretoria não recebe contadores, e a administração não cadastra clientes nela.
+
+Desde a migração 0041 o diretor tem **Minha carteira**: adiciona ali prefeituras e entidades que quer acompanhar além dos clientes da empresa. Elas aparecem no painel dele (como "Minha carteira"), em Prazos e contratos, na Situação fiscal e nos alertas dele; outros diretores e os grupos não veem. Remover da carteira só tira o acompanhamento próprio.
 
 ## 10. Organograma e presença (migração 0030)
 
@@ -427,7 +429,7 @@ A primeira carga não gera alertas (é a linha de base); os alertas começam no 
 
 ## 12. Central técnica e logs do administrador (migração 0038)
 
-Ao entrar como administrador geral, a tela inicial é a **Central técnica**: rotinas e coletores (PNCP, envio de notificações, backup agendado, CAUC, Siconfi, fila de balanços) com último sucesso e último erro, entradas no sistema dos últimos 14 dias, notificações por canal, banco, backups, consumo de IA e pontos de atenção. A visão antiga de grupos e pessoas ficou em **Visão da operação**. **Logs técnicos** lista acessos, envios e ações administrativas.
+Ao entrar como administrador geral, a tela inicial é a **Central técnica**: rotinas e coletores (PNCP, envio de notificações, backup agendado, CAUC, Siconfi, fila de balanços) com último sucesso e último erro, entradas no sistema dos últimos 14 dias, notificações por canal, banco, backups, consumo de IA e pontos de atenção. A visão antiga de grupos e pessoas ficou em **Visão da operação**. **Logs técnicos** lista acessos, envios e ações administrativas, agrupados por dia, com busca (usuário, nome, IP, notificação, ação), período (padrão: últimos 7 dias), área ou canal e atalhos por resultado com a contagem de cada um (migração 0040).
 
 O registro de entradas e das rotinas internas começa com esta versão: logo após o deploy os painéis mostram "sem registro" até a primeira execução (coleta PNCP em minutos, backup no próximo ciclo). Entradas ficam guardadas 90 dias.
 

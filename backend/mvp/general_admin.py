@@ -215,7 +215,7 @@ CLIENT_STATE_MESSAGES = {
     "Client status unchanged": "O cliente já está nessa situação. Atualize a página.",
     "Archive the client before deleting it": "Arquive o cliente antes de excluí-lo.",
     "Choose the destination group": "Escolha o grupo para onde a pessoa vai ao sair da diretoria.",
-    "The directorate has no clients": "A Diretoria não tem clientes nem carteiras. Escolha um grupo de trabalho.",
+    "The directorate has no clients": "Os clientes da Diretoria são escolhidos pelo próprio diretor, em Minha carteira. Escolha um grupo de trabalho.",
     "Directorate holds only finance directors": "Na Diretoria ficam só diretores. Cadastre a pessoa em um grupo ou com o perfil de diretor financeiro.",
 }
 

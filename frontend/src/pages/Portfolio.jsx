@@ -6,7 +6,7 @@ import { Link } from "../router.jsx";
 import { Badge, Button, Card, Dialog, Empty, Field, IconButton, formatCnpj, number, useToast } from "../components/ui.jsx";
 import { CnpjField, MunicipalityPicker, cityLabel, cnpjMismatch } from "../components/ClientFields.jsx";
 
-function AddClient({ onClose, onDone }) {
+function AddClient({ onClose, onDone, director }) {
   const toast = useToast();
   const [kind, setKind] = useState("municipio");
   const [city, setCity] = useState(null);
@@ -75,7 +75,9 @@ function AddClient({ onClose, onDone }) {
           </>
         )}
         <p className="subtle" style={{ fontSize: 13 }}>
-          {kind === "municipio" ? "Prefeitura: você passa a acompanhar todas as entidades do município cadastradas no grupo." : "Entidade: você acompanha apenas este órgão (câmara, fundo, autarquia, consórcio)."}
+          {kind === "municipio"
+            ? director ? "Prefeitura: você acompanha as licitações e os contratos de todos os órgãos do município." : "Prefeitura: você passa a acompanhar todas as entidades do município cadastradas no grupo."
+            : "Entidade: você acompanha apenas este órgão (câmara, fundo, autarquia, consórcio)."}
         </p>
       </form>
     </Dialog>
@@ -135,6 +137,8 @@ export default function Portfolio() {
   const [query, setQuery] = useState("");
   const [removing, setRemoving] = useState(null);
   const cities = profile.municipalities;
+  // Diretor: carteira própria, além dos clientes da empresa que já acompanha (migração 0041).
+  const director = profile.role === "diretor";
   const entities = cities.reduce((sum, city) => sum + city.entities.length, 0);
   const monitored = cities.reduce((sum, city) => sum + city.entities.filter((entity) => entity.monitoring_enabled).length, 0);
 
@@ -160,8 +164,9 @@ export default function Portfolio() {
     <div className="page">
       <header className="page-head">
         <div>
-          <p className="overline">{profile.group}</p>
+          <p className="overline">{director ? "Diretoria financeira" : profile.group}</p>
           <h1>Minha carteira</h1>
+          {director && <p>Prefeituras e entidades que você quer acompanhar além dos clientes da empresa. Elas entram no seu painel, em Prazos e contratos, na situação fiscal e nos seus alertas. Só você vê esta carteira.</p>}
           <p>{number.format(cities.length)} {cities.length === 1 ? "município" : "municípios"} · {number.format(entities)} {entities === 1 ? "entidade" : "entidades"} · {number.format(monitored)} com monitoramento ativo</p>
         </div>
         <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Adicionar cliente</Button>
@@ -177,7 +182,9 @@ export default function Portfolio() {
       {cities.length === 0 ? (
         <Card>
           <Empty title="Sua carteira ainda está vazia" action={<Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Adicionar a primeira prefeitura</Button>}>
-            Adicione as prefeituras e entidades públicas que você atende para acompanhar licitações, prazos e anotações de cada uma.
+            {director
+              ? "Os clientes da empresa você já acompanha pelo painel. Adicione aqui outras prefeituras e entidades que quer monitorar."
+              : "Adicione as prefeituras e entidades públicas que você atende para acompanhar licitações, prazos e anotações de cada uma."}
           </Empty>
         </Card>
       ) : visible.length === 0 ? (
@@ -228,7 +235,7 @@ export default function Portfolio() {
         </div>
       )}
 
-      {adding && <AddClient onClose={() => { setAdding(false); history.replaceState(null, "", "/carteira"); }} onDone={async () => { setAdding(false); history.replaceState(null, "", "/carteira"); await profile.reload(); }} />}
+      {adding && <AddClient director={director} onClose={() => { setAdding(false); history.replaceState(null, "", "/carteira"); }} onDone={async () => { setAdding(false); history.replaceState(null, "", "/carteira"); await profile.reload(); }} />}
       {note && <NoteDrawer target={note} onClose={() => setNote(null)} />}
       {removing && (
         <Dialog
@@ -236,7 +243,7 @@ export default function Portfolio() {
           onClose={() => setRemoving(null)}
           footer={<><Button onClick={() => setRemoving(null)}>Cancelar</Button><Button variant="danger" icon={Trash2} onClick={release}>Remover</Button></>}
         >
-          <p><strong>{removing.name}</strong> deixa de aparecer na sua carteira. O cadastro continua no grupo e a administração pode atribuí-lo de novo.</p>
+          <p><strong>{removing.name}</strong> deixa de aparecer na sua carteira. {director ? "Se for cliente de algum grupo, continua no seu painel como cliente da empresa." : "O cadastro continua no grupo e a administração pode atribuí-lo de novo."}</p>
         </Dialog>
       )}
     </div>

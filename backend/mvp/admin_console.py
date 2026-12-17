@@ -5,10 +5,11 @@ da API (tempo no ar, laços ligados, canais e chaves configurados). Nada é esti
 """
 import os
 import platform
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import psycopg
+from psycopg.types.json import Jsonb
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from . import access, accounts, auth, balance_ai, fiscal, notifier
@@ -51,9 +52,30 @@ def console(request: Request):
     return {**call(digest, "SELECT naap_auth.general_admin_console(%s)"), "runtime": runtime()}
 
 
+PERIODS = {"24h": timedelta(hours=24), "7d": timedelta(days=7), "30d": timedelta(days=30), "90d": timedelta(days=90)}
+RESULTS = {
+    "acessos": {"sucesso", "senha_incorreta", "bloqueado"},
+    "envios": {"sent", "failed", "pending", "sending"},
+    "administracao": {"success", "denied", "failure"},
+}
+
+
 @router.get("/logs")
 def logs(request: Request, tipo: Literal["acessos", "envios", "administracao"] = "acessos",
-         antes: datetime | None = None, limite: int = Query(50, ge=1, le=200)):
+         antes: datetime | None = None, limite: int = Query(50, ge=1, le=200),
+         busca: str = Query("", max_length=100), resultado: str = "",
+         area: Literal["", "equipe", "gestao", "desconhecida"] = "",
+         canal: Literal["", "email", "telegram", "slack", "whatsapp"] = "",
+         periodo: Literal["", "24h", "7d", "30d", "90d"] = ""):
+    """Logs técnicos com filtros (migração 0040). A primeira página traz o resumo do recorte por resultado."""
+    if resultado and resultado not in RESULTS[tipo]:
+        raise HTTPException(422, "Resultado inválido para este log.")
     digest = session_digest(request)
-    items = call(digest, "SELECT naap_auth.general_admin_console_log(%s, %s, %s, %s)", tipo, antes, limite + 1)
-    return {"items": items[:limite], "more": len(items) > limite}
+    filters = {"q": busca.strip(), "result": resultado, "area": area if tipo == "acessos" else "",
+               "channel": canal if tipo == "envios" else ""}
+    if periodo:
+        filters["since"] = (datetime.now(timezone.utc) - PERIODS[periodo]).isoformat()
+    page = call(digest, "SELECT naap_auth.general_admin_console_log(%s, %s, %s, %s, %s)",
+                tipo, antes, limite + 1, Jsonb(filters))
+    items = page["items"]
+    return {"items": items[:limite], "more": len(items) > limite, "summary": page["summary"]}

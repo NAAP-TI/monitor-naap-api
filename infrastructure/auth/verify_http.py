@@ -1935,7 +1935,43 @@ def verify_director_scope(settings, group_b, password):
             assert owner in got and director not in got
         expect(admin.put(f"/api/gestao/permissoes/pessoas/{director}/notif-licitacao-nova", headers=browser_headers(admin),
                          json={"enabled": None}), 204)
-    print("PASS: diretor financeiro sem carteira (alertas e panorama de todos os grupos, ficha e permissão).")
+        # Carteira própria do diretor (migração 0041): outra prefeitura fora das carteiras dos grupos.
+        other = "fixture-director-2"
+        expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
+            "operation": "create-account", "group_id": str(group_b), "username": other, "name": "Outra Diretora",
+            "password": password, "role": "finance-director", "change_on_login": False}), 204)
+        spa(boss, "/carteira")
+        mine = {"ibge": "2611606"}
+        expect(boss.post("/api/minhas-carteiras/clientes", json=mine), 403)  # sem cabeçalhos do navegador
+        expect(boss.post("/api/minhas-carteiras/clientes", headers=browser_headers(boss), json=mine), 204)
+        expect(boss.post("/api/minhas-carteiras/clientes", headers=browser_headers(boss), json=mine), 409)
+        cities = expect(boss.get("/api/minhas-carteiras"), 200).json()["municipalities"]
+        assert [city["code"] for city in cities] == ["2611606"] and cities[0]["name"] == "Recife"
+        with operator() as db:
+            assert "2611606" in db.execute("SELECT naap_auth.notifier_targets()").fetchone()[0]["cities"]
+            assert "2611606" in db.execute("SELECT naap_auth.fiscal_targets()").fetchone()[0]
+            assert not db.execute("SELECT 1 FROM naap_auth.company_clients() WHERE municipality_code = '2611606'").fetchone()
+            db.execute("SELECT naap_auth.notifier_ingest(%s)",
+                       (Jsonb([record("00000000000611-1-000001/2026", "00000000000611", "2611606")]),))
+            got = {row[0] for row in db.execute("SELECT username FROM naap_auth.alert WHERE dedupe_key = %s",
+                                                ("pub:00000000000611-1-000001/2026",)).fetchall()}
+            assert got == {director}, got  # nem a outra diretora nem os grupos recebem
+        data = expect(boss.get("/api/diretoria/panorama"), 200).json()
+        assert data["scope"]["own"] == 1 and data["scope"]["groups"] >= 2
+        city = next(row for row in data["cities"] if row["code"] == "2611606")
+        assert city["groups"] == ["Minha carteira"] and city["whole_city"] and city["open"] == 1
+        with httpx.Client(**settings) as colleague:
+            expect(colleague.post("/api/sessao", json={"username": other, "password": password}), 204)
+            theirs = expect(colleague.get("/api/diretoria/panorama"), 200).json()
+            assert theirs["scope"]["own"] == 0 and all(row["code"] != "2611606" for row in theirs["cities"])
+            assert expect(colleague.get("/api/minhas-carteiras"), 200).json()["municipalities"] == []
+        # A administração não cadastra clientes na Diretoria; a carteira é do próprio diretor.
+        expect(admin.post("/api/gestao", headers=browser_headers(admin), json={
+            "operation": "create-municipality", "group_id": next(item["id"] for item in expect(admin.get("/api/gestao"), 200).json()
+                                                                if item["directorate"]), "ibge": "2611606", "name": "Recife"}), 409)
+        expect(boss.post("/api/minhas-carteiras/clientes/remover", headers=browser_headers(boss), json={"ibge": "2611606"}), 204)
+        assert expect(boss.get("/api/diretoria/panorama"), 200).json()["scope"]["own"] == 0
+    print("PASS: diretor financeiro (alertas e panorama de todos os grupos, carteira própria, ficha e permissão).")
 
 
 
@@ -2105,6 +2141,23 @@ def verify_admin_console(settings, password):
         expect(admin.get(logs, params={"tipo": "qualquer"}), 422)
         expect(admin.get(logs, params={"limite": 500}), 422)
         assert isinstance(expect(admin.get(logs, params={"tipo": "envios"}), 200).json()["items"], list)
+        # Filtros e resumo (migração 0040): resultado, área, busca literal e período; resumo só na primeira página.
+        full = expect(admin.get(logs, params={"tipo": "acessos", "limite": 200}), 200).json()
+        counts = full["summary"]["by_result"]
+        assert full["summary"]["total"] == sum(counts.values()) and counts.get("senha_incorreta")
+        assert len(full["items"]) == min(full["summary"]["total"], 200)
+        failed = expect(admin.get(logs, params={"tipo": "acessos", "resultado": "senha_incorreta", "limite": 200}), 200).json()
+        assert failed["items"] and {item["outcome"] for item in failed["items"]} == {"senha_incorreta"}
+        assert len(failed["items"]) == min(counts["senha_incorreta"], 200) and failed["summary"]["by_result"] == counts
+        mine = expect(admin.get(logs, params={"tipo": "acessos", "busca": owner.upper(), "area": "gestao", "periodo": "24h"}), 200).json()
+        assert mine["items"] and {item["username"] for item in mine["items"]} == {owner}
+        assert expect(admin.get(logs, params={"tipo": "acessos", "busca": "%"}), 200).json()["items"] == []
+        assert older["summary"] is None
+        expect(admin.get(logs, params={"tipo": "acessos", "resultado": "sent"}), 422)
+        expect(admin.get(logs, params={"tipo": "acessos", "periodo": "1ano"}), 422)
+        expect(admin.get(logs, params={"busca": "x" * 101}), 422)
+        actions = expect(admin.get(logs, params={"tipo": "administracao", "resultado": "success", "busca": "administrador"}), 200).json()
+        assert all(item["outcome"] == "success" for item in actions["items"])
 
         # Novo administrador com senha provisória: entra, mas a Gestão fica bloqueada no banco até trocar a senha.
         administrators = "/api/gestao/administradores"

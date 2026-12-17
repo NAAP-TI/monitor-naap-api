@@ -43,7 +43,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .sidebar {
   position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: var(--s2);
-  padding: var(--s5) var(--s3) var(--s4); color: var(--on-brand-muted); overflow: hidden auto;
+  padding: var(--s5) var(--s3) var(--s4); color: var(--on-brand-muted); overflow: hidden;
   background:
     radial-gradient(120% 60% at 0% 0%, rgba(145, 71, 109, .35), transparent 60%),
     linear-gradient(180deg, var(--plum-900), var(--plum-950));
@@ -57,8 +57,47 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .emblem i:nth-child(2) { height: 68%; opacity: .82; }
 .emblem i:nth-child(3) { height: 100%; background: var(--gold-500); }
 .nav-group { display: grid; gap: 2px; margin-top: var(--s3); }
-.nav-group .overline { color: rgba(233, 214, 226, .62); padding: 0 var(--s3) var(--s2); white-space: nowrap; }
+.nav-group .overline { color: rgba(233, 214, 226, .62); white-space: nowrap; }
 .nav-group.top { margin-top: 0; }
+/* Só a lista rola: marca e rodapé (usuário, sair) ficam fixos. A barra é fina, na cor do tema e só aparece
+   com o ponteiro sobre o menu; o degradê nas bordas indica que há mais itens. */
+.sidebar > nav {
+  --nav-thumb: rgba(255, 255, 255, .22);
+  flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain;
+  margin-inline: calc(var(--s3) * -1); padding: 2px var(--s3) var(--s3);
+  scrollbar-width: thin; scrollbar-color: transparent transparent; scrollbar-gutter: stable;
+  mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
+  transition: scrollbar-color var(--t-base) var(--ease);
+}
+.sidebar > nav:hover, .sidebar > nav:focus-within { scrollbar-color: var(--nav-thumb) transparent; }
+.sidebar > nav::-webkit-scrollbar { width: 6px; }
+.sidebar > nav::-webkit-scrollbar-track { background: transparent; }
+.sidebar > nav::-webkit-scrollbar-thumb { background: transparent; border-radius: 6px; }
+.sidebar > nav:hover::-webkit-scrollbar-thumb { background: var(--nav-thumb); }
+.app.role-admin .sidebar > nav { --nav-thumb: rgba(95, 212, 181, .32); }
+.app.role-diretor .sidebar > nav { --nav-thumb: rgba(111, 190, 200, .32); }
+/* Seções em acordeão: título vira botão; a altura anima de 0 ao conteúdo (grid 0fr → 1fr). */
+.nav-section {
+  display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 30px; padding: 0 var(--s3);
+  border: 0; border-radius: var(--r-ctl); background: none; color: inherit; cursor: pointer; text-align: left;
+  transition: background var(--t-fast) var(--ease);
+}
+.nav-section:hover { background: rgba(255, 255, 255, .05); }
+.nav-section:hover .overline, .nav-group.expanded .nav-section .overline { color: rgba(255, 255, 255, .82); }
+.nav-section:focus-visible { outline: 2px solid var(--gold-500); outline-offset: -2px; }
+.nav-section svg { flex: none; margin-left: auto; opacity: .55; transition: transform var(--t-base) var(--ease), opacity var(--t-fast); }
+.nav-section:hover svg { opacity: .9; }
+.nav-section .nav-count { margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; font-size: 10.5px; }
+.nav-section .nav-count + svg { margin-left: 0; }
+.nav-group.expanded .nav-section svg { transform: rotate(180deg); }
+/* Seção fechada que contém a tela atual: um ponto discreto avisa onde você está. */
+.nav-group.has-current:not(.expanded) .nav-section .overline::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-radius: 50%; background: var(--gold-500); vertical-align: 1px; }
+.app.role-admin .nav-group.has-current:not(.expanded) .nav-section .overline::after { background: #3cc7a4; }
+.nav-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-base) var(--ease); }
+.nav-group.expanded .nav-panel { grid-template-rows: 1fr; }
+.nav-panel > div { display: grid; gap: 2px; min-height: 0; overflow: hidden; margin-inline: calc(var(--s3) * -1); padding-inline: var(--s3); padding-top: 2px; }
+.nav-group:not(.expanded) .nav-panel > div { visibility: hidden; transition: visibility 0s var(--t-base); }
+@media (prefers-reduced-motion: reduce) { .nav-panel, .nav-section svg { transition: none; } }
 .nav-link {
   position: relative; display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: 0 var(--s3);
   border-radius: var(--r-ctl); color: var(--on-brand-muted); text-decoration: none; font-weight: 600; font-size: 14px;
@@ -73,7 +112,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (min-width: 768px) and (max-height: 960px) {
   .nav-link { min-height: 38px; }
   .nav-group { margin-top: var(--s2); }
-  .nav-group .overline { padding-bottom: 4px; }
 }
 .nav-count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: var(--r-pill); background: var(--gold-500); color: var(--plum-900); font-size: 12px; font-weight: 800; display: grid; place-items: center; }
 .sidebar-foot { margin-top: auto; display: grid; gap: var(--s2); padding-top: var(--s4); border-top: 1px solid rgba(255,255,255,.1); }
@@ -83,9 +121,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .avatar { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; background: linear-gradient(145deg, var(--gold-500), var(--gold-600)); color: var(--plum-900); }
 .avatar.sm { width: 32px; height: 32px; font-size: 12px; }
 .avatar.plum { background: linear-gradient(145deg, var(--wine-400), var(--plum-700)); color: #fff; }
-.collapsed .brand-name, .collapsed .nav-group .overline, .collapsed .nav-link span, .collapsed .user-chip > div, .collapsed .nav-count { display: none; }
+.collapsed .nav-section, .collapsed .brand-name, .collapsed .nav-group .overline, .collapsed .nav-link span, .collapsed .user-chip > div, .collapsed .nav-count { display: none; }
 .collapsed .nav-link, .collapsed .brand { justify-content: center; padding-inline: 0; }
 .collapsed .nav-group .overline + .nav-link { margin-top: 0; }
+.collapsed .nav-group:not(.top) { padding-top: var(--s2); border-top: 1px solid rgba(255, 255, 255, .08); }
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar {
@@ -1258,3 +1297,15 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .login-chart { padding-bottom: 20px; }
 /* Avisos flutuantes ficam fora do .app: herdam o grafite do admin por :has(). */
 body:has(.app.role-admin) .toast { background: #151b21; }
+/* Logs técnicos: filtros, contagem por resultado e linhas agrupadas por dia (migração 0040). */
+.log-filters { display: grid; gap: var(--s3); padding: var(--s5) var(--s6) var(--s4); border-bottom: 1px solid var(--border-subtle); }
+.log-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.log-filter-row .select { width: auto; min-width: 160px; }
+.log-search { flex: 1 1 280px; max-width: 420px; }
+.log-filters .chip b { font-weight: 800; color: var(--text-2); margin-left: 2px; }
+.log-filters .chip[aria-pressed="true"] b { color: inherit; }
+.log-table .log-day th { padding: 10px var(--s4); background: var(--sunken); color: var(--text); font-size: 12.5px; font-weight: 800; text-align: left; letter-spacing: 0; text-transform: none; border-top: 1px solid var(--border-subtle); }
+.log-table .log-day th span { margin-left: 8px; color: var(--text-3); font-weight: 600; }
+.log-table td { padding-top: 10px; padding-bottom: 10px; }
+.log-ip { font-size: 12px; }
+@media (max-width: 767px) { .log-filters { padding: var(--s4); } .log-search { max-width: none; } .log-filter-row .select { flex: 1 1 140px; } }

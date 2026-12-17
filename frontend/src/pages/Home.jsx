@@ -300,7 +300,7 @@ export function AdminOverview() {
   );
 }
 
-// Diretor financeiro: sem carteira. Panorama das licitações de todos os clientes da empresa.
+// Diretor financeiro: panorama das licitações de todos os clientes da empresa e da carteira própria.
 function DirectorHome() {
   const profile = useProfile();
   const { navigate } = useRouter();
@@ -324,13 +324,14 @@ function DirectorHome() {
           title={`${greeting()}, ${displayName(profile.account).split(" ")[0]}.`}
           actions={<>
             <Link to="/diretoria/prazos" className="btn highlight lg"><CalendarClock size={18} aria-hidden="true" /> Prazos e contratos</Link>
+            <Link to="/carteira">Minha carteira</Link>
             {bids && <Link to="/licitacoes">Consultar o PNCP</Link>}
           </>}
         >
           {!scope ? null
             : scope.municipalities === 0
-              ? "Nenhum cliente nas carteiras dos grupos ainda. Quando contadores e líderes cadastrarem prefeituras e entidades, as licitações delas aparecem aqui e nos seus alertas."
-              : `Licitações e contratos de ${plural(scope.municipalities, "município", "municípios")}${scope.entities ? ` e ${plural(scope.entities, "entidade", "entidades")}` : ""} atendidos por ${plural(scope.groups, "grupo", "grupos")}. ${panorama.monitor.last_seen_at ? `Monitor do PNCP atualizado ${timeAgo(panorama.monitor.last_seen_at)}.` : "O monitor do PNCP ainda não gravou registros."}`}
+              ? "Nenhum cliente nas carteiras dos grupos ainda. Quando contadores e líderes cadastrarem prefeituras e entidades, as licitações delas aparecem aqui e nos seus alertas. Para acompanhar outras, use Minha carteira."
+              : `Licitações e contratos de ${plural(scope.municipalities, "município", "municípios")}${scope.entities ? ` e ${plural(scope.entities, "entidade", "entidades")}` : ""} (${[scope.groups ? `clientes de ${plural(scope.groups, "grupo", "grupos")}` : null, scope.own ? `${plural(scope.own, "cliente", "clientes")} da sua carteira` : null].filter(Boolean).join(" e ")}). ${panorama.monitor.last_seen_at ? `Monitor do PNCP atualizado ${timeAgo(panorama.monitor.last_seen_at)}.` : "O monitor do PNCP ainda não gravou registros."}`}
         </Hero>
         <div className="metrics enter">
           <Metric icon={CalendarClock} tone="gold" label="Prazos em 7 dias" value={value("closing_7d")} hint="Fim do recebimento de propostas" onClick={() => navigate("/diretoria/prazos")} />

@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="Status" src="https://img.shields.io/badge/status-piloto%20em%20uso-2e7d32">
-  <img alt="Migrações" src="https://img.shields.io/badge/migra%C3%A7%C3%B5es-0038-455a64">
+  <img alt="Migrações" src="https://img.shields.io/badge/migra%C3%A7%C3%B5es-0040-455a64">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776ab">
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.165-009688">
   <img alt="React" src="https://img.shields.io/badge/React-19-61dafb">
@@ -49,7 +49,7 @@ O Monitor NAAP existe para:
 | Situação fiscal dos municípios (CAUC e Siconfi) | ✅ Pronto | 0035 |
 | Perfis e permissões por função | ✅ Pronto | 0029 |
 | Backup e restauração pela Gestão | ✅ Pronto | 0018 |
-| Central técnica do administrador e logs | ✅ Pronto | 0038 |
+| Central técnica do administrador e logs | ✅ Pronto | 0038, 0040 |
 | Calculadoras (prazos, dispensa, reajuste, índices, CNPJ) | ✅ Pronto | — |
 | Telegram, Slack e WhatsApp como canais de aviso | 🟡 Opcional, não ativado | — |
 | Remetente de e-mail com domínio próprio | 🟡 Documentado, pendente | — |

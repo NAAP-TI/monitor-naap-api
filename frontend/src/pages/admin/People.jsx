@@ -310,7 +310,7 @@ export default function People() {
                 </header>
                 {assignments.length === 0 ? (
                   <p className="subtle" style={{ fontSize: 14 }}>{!person.enabled ? "Conta sem acesso. Use a lixeira para excluir a conta e os dados dela."
-                    : group.directorate ? "Sem carteira: acompanha as licitações de todos os clientes da empresa." : "Sem carteira atribuída."}</p>
+                    : group.directorate ? "Acompanha as licitações de todos os clientes da empresa. A carteira própria dele está vazia." : "Sem carteira atribuída."}</p>
                 ) : (
                   <ul className="entity-list">
                     {assignments.map((item) => (
