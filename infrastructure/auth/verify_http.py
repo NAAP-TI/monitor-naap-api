@@ -262,8 +262,19 @@ def verify_general_admin(settings, foreign_group, stored, password):
         assert [(item["action"], item["target"], item["role"]) for item in log["items"]] == [
             ("notice.created", "Aviso da conta", "contador")], log
         assert log["more"] is False
+        # Filtros e separação por pessoa (migração 0045): resumo com pessoas e assuntos, busca literal e assunto.
+        summary = log["summary"]
+        assert summary["total"] == 1 and summary["areas"] == {"avisos": 1}
+        assert [(p["username"], p["count"], p["role"]) for p in summary["people"]] == [(user["username"], 1, "contador")]
+        by_person = expect(admin.get("/api/gestao/atividade", params={"pessoa": user["username"], "assunto": "avisos",
+                                                                      "periodo": "24h", "busca": "AVISO DA"}), 200).json()
+        assert [item["area"] for item in by_person["items"]] == ["avisos"]
+        assert expect(admin.get("/api/gestao/atividade", params={"grupo": group, "assunto": "carteira"}), 200).json()["items"] == []
+        assert expect(admin.get("/api/gestao/atividade", params={"grupo": group, "busca": "%"}), 200).json()["items"] == []
+        expect(admin.get("/api/gestao/atividade", params={"assunto": "licitacoes"}), 422)
+        expect(admin.get("/api/gestao/atividade", params={"pessoa": "Fulano Maiúsculo"}), 422)
         recent = expect(admin.get("/api/gestao/visao-geral"), 200).json()["recent_activity"]
-        assert all(item["role"] in ("lider", "contador") for item in recent) and recent
+        assert all(item["role"] in ("lider", "contador", "diretor") for item in recent) and recent
         # Avisos arquivados: só a Gestão consulta, restaura e exclui de vez (junto com os alertas do sino).
         archived = "/api/gestao/avisos-arquivados"
         expect(member.get(archived), 403)
@@ -2010,6 +2021,11 @@ def verify_director_scope(settings, group_b, password):
                                                                 if item["directorate"]), "ibge": "2611606", "name": "Recife"}), 409)
         expect(boss.post("/api/minhas-carteiras/clientes/remover", headers=browser_headers(boss), json={"ibge": "2611606"}), 204)
         assert expect(boss.get("/api/diretoria/panorama"), 200).json()["scope"]["own"] == 0
+        # Atividade das equipes marca o diretor como diretor (antes aparecia como contador).
+        acts = expect(admin.get("/api/gestao/atividade", params={"pessoa": director, "assunto": "carteira"}), 200).json()
+        assert acts["items"] and {item["role"] for item in acts["items"]} == {"diretor"}
+        # A lista de pessoas ignora a pessoa escolhida (serve para trocar de pessoa) e traz o papel certo.
+        assert {p["username"]: p["role"] for p in acts["summary"]["people"]}[director] == "diretor"
     print("PASS: diretor financeiro (alertas e panorama de todos os grupos, carteira própria, ficha e permissão).")
 
 

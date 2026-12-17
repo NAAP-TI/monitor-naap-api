@@ -1,6 +1,6 @@
 """Avisos, solicitações entre contadores, carteira gerida pelo contador, relatórios e ferramentas."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -219,10 +219,21 @@ def overview(session: Session):
     return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_overview(%s)", session.digest)
 
 
+ACTIVITY_PERIODS = {"24h": timedelta(hours=24), "7d": timedelta(days=7), "30d": timedelta(days=30), "90d": timedelta(days=90)}
+
+
 @router.get("/gestao/atividade")
 def activity(session: Session, antes: datetime | None = None, grupo: UUID | None = None,
-             limite: int = Query(50, ge=1, le=200)):
-    """Log das ações de contadores e líderes (sem ações da administração), do mais recente ao mais antigo."""
+             limite: int = Query(50, ge=1, le=200),
+             pessoa: str = Query("", max_length=64, pattern=r"^[a-z0-9._-]*$"),
+             assunto: Literal["", "carteira", "balancos", "notas", "avisos", "solicitacoes", "rotinas", "sugestoes",
+                              "conta", "outros"] = "",
+             busca: str = Query("", max_length=100), periodo: Literal["", "24h", "7d", "30d", "90d"] = ""):
+    """Ações de contadores, líderes e diretores (sem a administração), do mais recente ao mais antigo, com filtros.
+    A primeira página traz o resumo do recorte: pessoas com quantidade de ações e contagem por assunto (migração 0045)."""
     general(session)
-    return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_activity(%s, %s, %s, %s)",
-                session.digest, antes, grupo, limite)
+    filters = {"group": str(grupo) if grupo else "", "user": pessoa, "area": assunto, "q": busca.strip()}
+    if periodo:
+        filters["since"] = (datetime.now(timezone.utc) - ACTIVITY_PERIODS[periodo]).isoformat()
+    return call(accounts.connect_general_admin, "SELECT naap_auth.general_admin_activity_search(%s, %s, %s, %s)",
+                session.digest, antes, limite, Jsonb(filters))
